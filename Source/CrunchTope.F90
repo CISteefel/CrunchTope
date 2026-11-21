@@ -3493,6 +3493,7 @@ END IF
 !!!           reaction_calls_wall_total - neighbor_alf_wall_total - primary_alf_wall_total
       WRITE(*,*) ' Other local computation   = ', &
            local_wall_total - fx_wall_total - ion_water_wall_total
+      WRITE(*,*)
       
       
 

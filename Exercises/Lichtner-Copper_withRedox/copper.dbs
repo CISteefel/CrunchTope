@@ -3063,7 +3063,7 @@ Chalcocite
   dependence :  
   affinitydependence = 1.d0  1.d0  1.d0
 +---------------------------------------------------
-Covellite   !Fe(III)-dependent law after Martens et al. 2021 Eq.10 (Ea from exp(-8948/T))
+Covellite   ! Fe(III)-dependent law after Martens et al. 2021 Eq.10 (Ea from exp(-8948/T))
   label = Fe_depend
   type  = tst
   rate(25C) = -8.0

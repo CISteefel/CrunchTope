@@ -35,13 +35,13 @@ END
 
 OUTPUT
 time_units               years
-spatial_profile_at_time  3.05
+spatial_profile_at_time  3.50
 !!!4.0  5.0 
 !!! 6.0 7.0 8.0 9.0 10.0
 !!! 1.00  1.50  2.00 2.50 3.00
-time_series_at_node      CopperLeach.out  30 30 1
-time_series_at_node      output1.out        2 2 1
-time_series_at_node      output2.out        3 3 1
+!!! time_series_at_node      CopperLeach.out  30 30 1
+!!! time_series_at_node      output1.out        2 2 1
+!!! time_series_at_node      output2.out        3 3 1
 
 time_series_print        Cu++  pH
 time_series_interval     1  
@@ -50,8 +50,8 @@ END
 
 MINERALS
 Chalcopyrite    -label acero               -rate  -5.52
-Pyrite          -label williamson          -rate  -8.9 
-Pyrite          -label testing_inhibition  -rate  -8.9
+Pyrite          -label williamson          -rate  -8.90 
+Pyrite          -label testing_inhibition  -rate  -8.90
 Chalcocite      -label simpleTST           -rate  -9.00
 Covellite       -label simpleTST           -rate  -6.00
 Bornite         -label simpleTST           -rate  -5.30
