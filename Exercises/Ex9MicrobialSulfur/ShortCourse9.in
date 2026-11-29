@@ -5,7 +5,7 @@ END
 RUNTIME
 time_units              days
 timestep_max            0.001
-timestep_init           1.E-10
+timestep_init           1.E-11
 time_tolerance          0.0001
 hindmarsh               false
 correction_max          2.0
@@ -37,7 +37,9 @@ time_series_interval  1
 END
 
 MINERALS
-Ferrihydrite_DIRB    -label  DIRB  -rate    -8.20
+Ferrihydrite_DIRB    -label  DIRB     -rate    -8.20
+Fe(OH)3              -label  default -rate  -10.20  -associate Ferrihydrite_DIRB
+!!! Fe(OH)3              -label  default  -rate    -10.20
 Goethite_DIRB        -label  DIRB  -rate    -35.00   
 Goethite             -label  default -rate  -35.00
 CalciteRifle         -label  default -rate  -4.1
@@ -46,16 +48,16 @@ FeS(am)              -label  default -rate  -6.0
 FeS34(am)            -label  default -rate  -6.0
 S32                  -label  default -rate  -3.0
 S34                  -label  default -rate  -3.0
-Fe(OH)3              -label  default -rate  -9.43  -associate Ferrihydrite_DIRB
 C5H7O2NFe(s)         -label  default -rate  -2.0
 C5H7O2NSO4(s)        -label  default -rate  -2.0
-Quartz               -label  default -rate  -5.5
+Quartz               -label  default -rate  -12.0
 decay_b_so4(s)       -label  default -rate  -4.3   -associate  C5H7O2NSO4(s)
 END
 
 AQUEOUS_KINETICS
 Sulfate_reduction       -pathway Sulfate_reduction     0.92  -pathway C5H7O2N_RCH2_Ace_NH4_SR  0.08    -rate 37500.00
 Sulfate34_reduction     -pathway Sulfate34_reduction   0.92  -pathway C5H7O2N_RCH2_Ace_NH4_SR  0.08    -rate 36937.50
+END
 END
 
 ISOTOPES
@@ -65,31 +67,30 @@ mineral    S34             S32           none
 mineral    FeS34(am)       FeS(am)       none
 END
 
-condition   initial
-units            mmol/kg             
+condition   initial             
 temperature      25.0         
 pH               7.2            
-Fe++             1.0-08
-!!!Fe+++            Fe(OH)3
-Fe+++            1.0E-10
-SiO2(aq)         0.35
-Na+              10.6
-Ca++             4.48
-Mg++             4.4
-SO4--            8.80
-S34O4--          3.9107925E-1
-Cl-              3.00
-CO2(aq)          8.66
-Acetate          0.00
-H2S(aq)          1.0E-15
-H2S34(aq)        4.44083904E-17
-O2(aq)           15.6E-3
-NH4+             1.5
+Fe++             1.0E-11
+!!!Fe+++         Fe(OH)3
+Fe+++            1.0E-13
+SiO2(aq)         3.50E-04
+Na+              1.06E-02
+Ca++             4.48E-03
+Mg++             4.40E-03
+SO4--            8.80E-03
+S34O4--          3.9107925E-04
+Cl-              3.00E-03
+CO2(aq)          8.66E-03
+Acetate          1.0D-13
+H2S(aq)          1.0E-18
+H2S34(aq)        4.44083904E-20
+O2(aq)           1.56E-05
+NH4+             1.50E-03
 Br-              0.00
-H2O              55.50843506 
-C5H7O2NFe        1.0E-12
-C5H7O2NSO4       1.0E-12
-decay_b_so4      1.0E-12
+H2O              55.50843506
+C5H7O2NFe        1.0E-15
+C5H7O2NSO4       1.0E-15
+decay_b_so4      1.0E-15
 
 !!!XRifle-      -cec    5.1E-05
 XRifle-      -cec    1.0E-06
@@ -97,6 +98,8 @@ SolidDensity     2650
 
 ! Mineral name <volume fraction m3/m3>
 Ferrihydrite_DIRB        0.00076     specific_surface_area  79.8
+Fe(OH)3                  0.00076     specific_surface_area  79.8
+!!! Fe(OH)3                  0.000939526  1.00
 Goethite_DIRB            0.000904485 specific_surface_area  55.2
 Goethite                 3.63E-4     specific_surface_area  55.2
 CalciteRifle             0.04817579  bulk_surface_area 1.333E-02
@@ -105,7 +108,6 @@ FeS(am)                  0.00  1.0
 FeS34(am)                0.00  1.0
 S32                      0.00  1.0
 S34                      0.00  1.0
-Fe(OH)3                  0.000939526  1.00
 C5H7O2NFe(s)             5.0E-5
 C5H7O2NSO4(s)            1.0E-7
 Quartz                   0.6318451311
@@ -116,27 +118,27 @@ condition   amendment
 units            mmol/kg             
 temperature      25.0         
 pH               7.2            
-Fe++             1.0-08
-!!!Fe+++            Fe(OH)3
-Fe+++            1.0E-10
-SiO2(aq)         0.35
-Na+              22.0
-Ca++             5.4
-Mg++             4.34
-SO4--            8.80
-S34O4--          3.9107925E-1
-Cl-              3.00
+Fe++             1.0E-11
+!!!Fe+++         Fe(OH)3
+Fe+++            1.0E-13
+SiO2(aq)         3.50E-04
+Na+              2.20E-02
+Ca++             5.40E-03
+Mg++             4.34E-03
+SO4--            8.80E-03
+S34O4--          3.9107925E-04
+Cl-              3.00E-03
 CO2(aq)          CO2(g)   0.0325
-Acetate          9.70
-H2S(aq)          1.0E-15
-H2S34(aq)        4.44083904E-17
-O2(aq)           15.6E-3
-NH4+             1.5
-Br-              1.32
-H2O              55.50843506 
+Acetate          9.70E-03
+H2S(aq)          1.0E-18
+H2S34(aq)        4.44083904E-20
+O2(aq)           1.56E-05
+NH4+             1.50E-03
+Br-              1.32E-03
+H2O              55.50843506
 C5H7O2NFe        0.00
 C5H7O2NSO4       0.00
-decay_b_so4      1.0E-12
+decay_b_so4      1.0E-15
 
 XRifle-      -cec    1.0E-05
 END

@@ -1,17 +1,17 @@
 !!! *** Copyright Notice ***
-!!! �CrunchFlow�, Copyright (c) 2016, The Regents of the University of California, through Lawrence Berkeley National Laboratory
-!!! (subject to receipt of any required approvals from the U.S. Dept. of Energy).� All rights reserved.
-!!!�
+!!! CrunchFlow, Copyright (c) 2016, The Regents of the University of California, through Lawrence Berkeley National Laboratory
+!!! (subject to receipt of any required approvals from the U.S. Dept. of Energy). All rights reserved.
+!!!
 !!! If you have questions about your rights to use or distribute this software, please contact
-!!! Berkeley Lab's Innovation & Partnerships Office at��IPO@lbl.gov.
-!!!�
-!!! NOTICE.� This Software was developed under funding from the U.S. Department of Energy and the U.S. Government
+!!! Berkeley Lab's Innovation & Partnerships Office atIPO@lbl.gov.
+!!!
+!!! NOTICE. This Software was developed under funding from the U.S. Department of Energy and the U.S. Government
 !!! consequently retains certain rights. As such, the U.S. Government has been granted for itself and others acting
 !!! on its behalf a paid-up, nonexclusive, irrevocable, worldwide license in the Software to reproduce, distribute copies to the public,
 !!! prepare derivative works, and perform publicly and display publicly, and to permit other to do so.
 !!!
 !!! *** License Agreement ***
-!!! �CrunchFlow�, Copyright (c) 2016, The Regents of the University of California, through Lawrence Berkeley National Laboratory)
+!!! CrunchFlow, Copyright (c) 2016, The Regents of the University of California, through Lawrence Berkeley National Laboratory)
 !!! subject to receipt of any required approvals from the U.S. Dept. of Energy).  All rights reserved."
 !!!
 !!! Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
@@ -1941,7 +1941,7 @@ END DO
         icvg = 1
         iterat = 0 ! number of Newton iterations
 
-        newtonloop:  DO WHILE (icvg == 1 .AND. iterat <= 15)
+        newtonloop:  DO WHILE (icvg == 1 .AND. iterat <= 8)
           NE = NE + 1
           iterat = iterat + 1
           
@@ -2018,7 +2018,7 @@ END DO
           endif
 
           CALL AssembleGlobal(nx,ny,nz,ncomp,nspec,nkin,nrct,ngas,ikin,                   &
-             nexchange,nexch_sec,nsurf,nsurf_sec,npot,ndecay,nn,dt_GIMRT,time, &
+             nexchange,nexch_sec,nsurf,nsurf_sec,npot,ndecay,nn,ikph,iko2,dt_GIMRT,time, &
              amatpetsc,nBoundaryConditionZone,igamma)
 
           if ( (nn.eq.1) .and. (ne.eq.1) .and. petscon ) then
@@ -2231,15 +2231,24 @@ END DO
                 j = (jy-1)*nx+jx
                 
                 DO i = 1,ncomp
-                  ind = (j-1)*(neqn) + i
+
+                  ind = (j-1)*neqn + i
+
+                  MaximumCorrection = corrmax
+
+                  IF (i == ikph) MaximumCorrection = 1.0D0
+                  IF (i == iko2) MaximumCorrection = 10.0D0
+
                   IF (DABS(xn(ind)) > MaximumCorrection) THEN
                     xn(ind) = SIGN(MaximumCorrection,xn(ind))
-                  ELSE
-                    CONTINUE
                   END IF
+
                   sp(i,jx,jy,jz) = sp(i,jx,jy,jz) + xn(ind)
                   sp10(i,jx,jy,jz) = DEXP(sp(i,jx,jy,jz))
+
                 END DO
+
+                MaximumCorrection = corrmax
 
                 DO ix = 1,nexchange
                   ind = (j-1)*(neqn) + ix+ncomp
@@ -2335,10 +2344,10 @@ END DO
               END DO
               
               DO ix = 1,nexchange
-                tolmax = 1.e-10
+                tolmax = atol
                 ind = (j-1)*(neqn) + ix+ncomp
-!!!                IF (DABS(delt*fxx(ind)) > tolmax) THEN
-                IF (fxx(ind) > tolmax) THEN
+                IF (DABS(delt*fxx(ind)) > tolmax) THEN
+!!!                IF (fxx(ind) > tolmax) THEN
                     icvg = 1
                     FxxFail = Max( DABS( fxx(ind) ),FxxFail )
                 END IF
@@ -2421,7 +2430,7 @@ END DO
               IF (ierode == 1) THEN
                 CALL exchange(ncomp,nexchange,nexch_sec,jx,jy,jz)
               END IF
-              CALL reaction(ncomp,nkin,nrct,nspec,nexchange,nsurf,ndecay,jx,jy,jz,dt_GIMRT,time)
+              CALL reaction(ncomp,nkin,nrct,nspec,nexchange,nsurf,ndecay,jx,jy,jz,ikph,iko2,dt_GIMRT,time)
               IF (isaturate == 1) THEN
                 CALL gases(ncomp,ngas,jx,jy,jz)
               END IF
@@ -2489,7 +2498,7 @@ DO jz = 1,nz
   DO jy = 1,ny
     DO jx = 1,nx
       
-      CALL reaction(ncomp,nkin,nrct,nspec,nexchange,nsurf,ndecay,jx,jy,jz,delt,time)
+      CALL reaction(ncomp,nkin,nrct,nspec,nexchange,nsurf,ndecay,jx,jy,jz,ikph,iko2,delt,time)
         
       IF (BatchReactor .OR. BatchReactor2) THEN
         

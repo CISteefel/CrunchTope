@@ -8,7 +8,7 @@ END
 
 RUNTIME
 time_units          days
-timestep_max        0.1
+timestep_max        0.001
 timestep_init       1.d-13
 correction_max      2.0
 time_tolerance      0.0002
@@ -29,13 +29,13 @@ GIMRT_solver        gmres
 screen_output       50
 ResidualTolerance   1.0E-08
 aqueousdatabase     Fe_redox_aqueous_v5_5_kunits.dbs
-restart             coppersulfide4.rst  append
-save_restart        coppersulfide5.rst
+!!! restart             coppersulfide4.rst  append
+save_restart        coppersulfide1.rst
 END
 
 OUTPUT
 time_units               years
-spatial_profile_at_time  3.50
+spatial_profile_at_time  0.001
 !!!4.0  5.0 
 !!! 6.0 7.0 8.0 9.0 10.0
 !!! 1.00  1.50  2.00 2.50 3.00

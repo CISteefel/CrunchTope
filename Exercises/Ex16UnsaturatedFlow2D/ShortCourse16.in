@@ -5,8 +5,8 @@ END
 RUNTIME
 time_units       days
 timestep_max     0.01
-timestep_init    0.01
-time_tolerance   10.0
+timestep_init    0.00001
+time_tolerance   0.1
 ResidualTolerance   1.0E-9 
 correction_max   2
 debye-huckel     yes

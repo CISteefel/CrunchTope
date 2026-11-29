@@ -1,50 +1,49 @@
-
 !!! *** Copyright Notice ***
-!!! �CrunchFlow�, Copyright (c) 2016, The Regents of the University of California, through Lawrence Berkeley National Laboratory 
-!!! (subject to receipt of any required approvals from the U.S. Dept. of Energy).� All rights reserved.
-!!!�
-!!! If you have questions about your rights to use or distribute this software, please contact 
-!!! Berkeley Lab's Innovation & Partnerships Office at��IPO@lbl.gov.
-!!!�
-!!! NOTICE.� This Software was developed under funding from the U.S. Department of Energy and the U.S. Government 
-!!! consequently retains certain rights. As such, the U.S. Government has been granted for itself and others acting 
-!!! on its behalf a paid-up, nonexclusive, irrevocable, worldwide license in the Software to reproduce, distribute copies to the public, 
+!!! CrunchFlow, Copyright (c) 2016, The Regents of the University of California, through Lawrence Berkeley National Laboratory
+!!! (subject to receipt of any required approvals from the U.S. Dept. of Energy). All rights reserved.
+!!!
+!!! If you have questions about your rights to use or distribute this software, please contact
+!!! Berkeley Lab's Innovation & Partnerships Office atIPO@lbl.gov.
+!!!
+!!! NOTICE. This Software was developed under funding from the U.S. Department of Energy and the U.S. Government
+!!! consequently retains certain rights. As such, the U.S. Government has been granted for itself and others acting
+!!! on its behalf a paid-up, nonexclusive, irrevocable, worldwide license in the Software to reproduce, distribute copies to the public,
 !!! prepare derivative works, and perform publicly and display publicly, and to permit other to do so.
 !!!
 !!! *** License Agreement ***
-!!! �CrunchFlow�, Copyright (c) 2016, The Regents of the University of California, through Lawrence Berkeley National Laboratory)
+!!! CrunchFlow, Copyright (c) 2016, The Regents of the University of California, through Lawrence Berkeley National Laboratory)
 !!! subject to receipt of any required approvals from the U.S. Dept. of Energy).  All rights reserved."
-!!! 
+!!!
 !!! Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
-!!! 
+!!!
 !!! (1) Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
 !!!
-!!! (2) Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer 
+!!! (2) Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer
 !!! in the documentation and/or other materials provided with the distribution.
 !!!
-!!! (3) Neither the name of the University of California, Lawrence Berkeley National Laboratory, U.S. Dept. of Energy nor the names of 
+!!! (3) Neither the name of the University of California, Lawrence Berkeley National Laboratory, U.S. Dept. of Energy nor the names of
 !!! its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
 !!!
-!!! THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, 
-!!! BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT 
-!!! SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL 
-!!! DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; 
-!!! OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF 
-!!! LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF 
+!!! THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING,
+!!! BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT
+!!! SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+!!! DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS;
+!!! OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+!!! LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF
 !!! THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 !!!
-!!! You are under no obligation whatsoever to provide any bug fixes, patches, or upgrades to the features, functionality or 
+!!! You are under no obligation whatsoever to provide any bug fixes, patches, or upgrades to the features, functionality or
 !!! performance of the source code ("Enhancements") to anyone; however, if you choose to make your
-!!! Enhancements available either publicly, or directly to Lawrence Berkeley National Laboratory, without 
-!!! imposing a separate written license agreement for such 
-!!! Enhancements, then you hereby grant the following license: a  non-exclusive, royalty-free perpetual license to install, use, 
-!!! modify, prepare derivative works, incorporate into other computer software, distribute, and sublicense such enhancements or 
+!!! Enhancements available either publicly, or directly to Lawrence Berkeley National Laboratory, without
+!!! imposing a separate written license agreement for such
+!!! Enhancements, then you hereby grant the following license: a  non-exclusive, royalty-free perpetual license to install, use,
+!!! modify, prepare derivative works, incorporate into other computer software, distribute, and sublicense such enhancements or
 !!! derivative works thereof, in binary and source code form.
 
 !!!      ****************************************
     
 SUBROUTINE AssembleGlobal(nx,ny,nz,ncomp,nspec,nkin,nrct,ngas,ikin,  &
-        nexchange,nexch_sec,nsurf,nsurf_sec,npot,ndecay,nn,delt,time,&
+        nexchange,nexch_sec,nsurf,nsurf_sec,npot,ndecay,nn,ikph,iko2,delt,time,&
         amatpetsc,nBoundaryConditionZone,igamma)
 USE crunchtype
 USE params
@@ -67,6 +66,12 @@ USE petscmat
 !**************************** End PETSc include statements **************
 IMPLICIT NONE
 
+INTEGER, PARAMETER :: JAC_WEST = 1
+INTEGER, PARAMETER :: JAC_CENTER = 2
+INTEGER, PARAMETER :: JAC_EAST = 3
+INTEGER, PARAMETER :: JAC_SOUTH = 4
+INTEGER, PARAMETER :: JAC_NORTH = 5
+
 INTEGER(I4B), INTENT(IN)                      :: nx
 INTEGER(I4B), INTENT(IN)                      :: ny
 INTEGER(I4B), INTENT(IN)                      :: nz
@@ -83,6 +88,8 @@ INTEGER(I4B), INTENT(IN)                      :: nsurf_sec
 INTEGER(I4B), INTENT(IN)                      :: npot
 INTEGER(I4B), INTENT(IN)                      :: ndecay
 INTEGER(I4B), INTENT(IN)                      :: nn
+INTEGER(I4B), INTENT(IN)                      :: ikph
+INTEGER(I4B), INTENT(IN)                      :: iko2
 REAL(DP), INTENT(IN)                          :: delt
 REAL(DP), INTENT(IN)                          :: time
 INTEGER(I4B), INTENT(IN)                      :: nBoundaryConditionZone
@@ -316,6 +323,7 @@ TempFlux = 0.0d0
 !!!  Do the boundaries first
 
 !!!  ***** Nernst-Planck ******
+blk_boundary_diffusion: BLOCK
 IF (species_diffusion) THEN
 
   IF (nBoundaryConditionZone > 0) THEN
@@ -411,10 +419,11 @@ IF (species_diffusion) THEN
   END IF
 
 END IF
+END BLOCK blk_boundary_diffusion
 !!!  ***** Nernst-Planck ******
 
 jz = 1
-DO jy = 1,ny
+loop_grid_y: DO jy = 1,ny
   DO jx = 1,nx
     CALL SYSTEM_CLOCK(COUNT=phase_start)
     j = (jz-1)*nx*ny + (jy-1)*nx + jx
@@ -431,6 +440,7 @@ DO jy = 1,ny
     satgas = 1.0d0 - satl
     satlold = satliqold(jx,jy,jz)
     
+    blk_geometry: BLOCK
     IF (cylindrical) THEN
       CellVolume = dyy(jy)*pi*( (x(jx)+dxx(jx)/2.0d0 )**2.0d0 - ( x(jx)-dxx(jx)/2.0d0 )**2.0d0  )
       df = 1.0d0
@@ -456,6 +466,7 @@ DO jy = 1,ny
 !!      df = 1.0/CellVolume
 !!      MultiplyCell = 1.0
     END IF
+    END BLOCK blk_geometry
     
     alf = 0.0d0
     IF (ihindmarsh == 1 .AND. nxyz == nx .AND. nxyz /= 1) THEN
@@ -492,16 +503,17 @@ DO jy = 1,ny
       END IF
     END IF
         
+    blk_reaction_calls: BLOCK
     CALL SYSTEM_CLOCK(COUNT=reaction_start)
     IF (nrct > 0) THEN
       CALL SYSTEM_CLOCK(COUNT=individual_start)
-      CALL reaction(ncomp,nkin,nrct,nspec,nexchange,nsurf,ndecay,jx,jy,jz,delt,time)
+      CALL reaction(ncomp,nkin,nrct,nspec,nexchange,nsurf,ndecay,jx,jy,jz,ikph,iko2,delt,time)
       CALL SYSTEM_CLOCK(COUNT=individual_end)
       reaction_call_wall_total = reaction_call_wall_total + &
         REAL(individual_end-individual_start,REAL64)/REAL(count_rate,REAL64)
       round = 1
       CALL SYSTEM_CLOCK(COUNT=individual_start)
-      CALL jacmin(ncomp,nspec,nexchange,nsurf,nkin,nrct,jx,jy,jz,time,round)
+      CALL jacmin(ncomp,nspec,nexchange,nsurf,nkin,nrct,jx,jy,jz,ikph,iko2,time,round)
       CALL SYSTEM_CLOCK(COUNT=individual_end)
       jacmin_call_wall_total = jacmin_call_wall_total + &
         REAL(individual_end-individual_start,REAL64)/REAL(count_rate,REAL64)
@@ -522,11 +534,14 @@ DO jy = 1,ny
     CALL SYSTEM_CLOCK(COUNT=reaction_end)
     reaction_calls_wall_total = reaction_calls_wall_total + &
       REAL(reaction_end-reaction_start,REAL64)/REAL(count_rate,REAL64)
+    END BLOCK blk_reaction_calls
 
-    IF (activecell(jx,jy,jz) == 0) GO TO 800
+    blk_active_jacobian: BLOCK
+    IF (activecell(jx,jy,jz) == 0) EXIT blk_active_jacobian
     
     CALL SYSTEM_CLOCK(COUNT=neighbor_start)
-    IF (nx == 1) GO TO 100
+    blk_x_neighbors: BLOCK
+    IF (nx == 1) EXIT blk_x_neighbors
     
 !    IF (species_diffusion) THEN
 !      dgradw1 = 0.0
@@ -566,14 +581,12 @@ DO jy = 1,ny
             DO i = 1,ncomp
               term1 = a_d(jx,jy,jz)*fjac_d(i2,i,jdum,jy,jz)
               term2 = 0.5*dstar(jdum,jy,jz)*fjac_chg(i2,i,jdum,jy,jz)
-              term3 = -1.0/(sumsigma_w*sumsigma_w) * fjwtchg
-              
-              term2_deriv_bulk = term2*dgradw/sumsigma_w
-              term3_deriv_bulk = term3*sigma_w(i)*dgradw
-              term4_deriv_bulk = fgradsum*sigma_w(i)/sumsigma_w
+
+
+
               
               fanalyt(i,i2) = df*(term1     &
-               - ( term2*dgradw/sumsigma_w + term3*sigma_w(i)*dgradw + fgradsum*sigma_w(i)/sumsigma_w ))
+               - migration_deriv(sumsigma_w,sigma_w(i),dgradw,term2,fjwtchg,fgradsum))
 !              fanalyt(i,i2) = df*term1  
              continue
             END DO
@@ -652,9 +665,9 @@ DO jy = 1,ny
             DO i = 1,ncomp
               term1 = c_d(jx,jy,jz)*fjac_d(i2,i,jdum,jy,jz)
               term2 = 0.5*dstar(jdum,jy,jz)*fjac_chg(i2,i,jdum,jy,jz)
-              term3 = -1.0/(sumsigma_e*sumsigma_e) * fjwtchg
+
               fanalyt(i,i2) = df*(term1  &
-                - (term2*dgrade/sumsigma_e + term3*sigma_e(i)*dgrade + fgradsum*sigma_e(i)/sumsigma_e ))
+                - migration_deriv(sumsigma_e,sigma_e(i),dgrade,term2,fjwtchg,fgradsum))
 !              fanalyt(i,i2) = df*term1 
             END DO
           END DO
@@ -735,9 +748,9 @@ DO jy = 1,ny
             DO i = 1,ncomp
               term1 = a_d(jx,jy,jz)*fjac_d(i2,i,jdum,jy,jz)
               term2 = 0.5*dstar(jdum,jy,jz)*fjac_chg(i2,i,jdum,jy,jz)
-              term3 = -1.0/(sumsigma_w*sumsigma_w) * fjwtchg
+
               fanalyt(i,i2) = df*(term1      &
-                - (term2*dgradw/sumsigma_w + term3*sigma_w(i)*dgradw + fgradsum*sigma_w(i)/sumsigma_w ))
+                - migration_deriv(sumsigma_w,sigma_w(i),dgradw,term2,fjwtchg,fgradsum))
 !              fanalyt(i,i2) = df*term1
             END DO
           END DO
@@ -748,43 +761,43 @@ DO jy = 1,ny
           
           DO i2 = 1,ncomp
             ind2 = i2
-            alf(ind2,i,1) = xgram(jdum,jy,jz)*df*a(jx,jy,jz)*fjac(i2,i,jdum,jy,jz)
+            alf(ind2,i,JAC_WEST) = xgram(jdum,jy,jz)*df*a(jx,jy,jz)*fjac(i2,i,jdum,jy,jz)
           END DO
 
           IF (ierode == 1) THEN
             DO i2 = 1,ncomp
               ind2 = i2
-              alf(ind2,i,1) = alf(ind2,i,1) + df*abu(jx,jy,jz)*fch(i,i2,jdum,jy,jz)
+              alf(ind2,i,JAC_WEST) = alf(ind2,i,JAC_WEST) + df*abu(jx,jy,jz)*fch(i,i2,jdum,jy,jz)
             END DO
           END IF
 
           IF (isaturate == 1) THEN
             DO i2 = 1,ncomp
               ind2 = i2
-              alf(ind2,i,1) = alf(ind2,i,1) + df*ag(jx,jy,jz)*fgas(i2,i,jdum,jy,jz)
+              alf(ind2,i,JAC_WEST) = alf(ind2,i,JAC_WEST) + df*ag(jx,jy,jz)*fgas(i2,i,jdum,jy,jz)
             END DO
           END IF
 
           IF (species_diffusion) THEN
             DO i2 = 1,ncomp
               ind2 = i2
-              alf(ind2,i,1) = alf(ind2,i,1) + fanalyt(i,i2)
+              alf(ind2,i,JAC_WEST) = alf(ind2,i,JAC_WEST) + fanalyt(i,i2)
             END DO
           END IF
           
           IF (ierode == 1) THEN
             DO ix2 = 1,nexchange
               ind2 = ix2+ncomp
-              alf(ind2,i,1) = df*abu(jx,jy,jz)*fch(i,ix2+ncomp,jdum,jy,jz)
+              alf(ind2,i,JAC_WEST) = df*abu(jx,jy,jz)*fch(i,ix2+ncomp,jdum,jy,jz)
             END DO
             DO is2 = 1,nsurf
               ind2 = is2+ncomp+nexchange
-              alf(ind2,i,1) = df*abu(jx,jy,jz)*         &
+              alf(ind2,i,JAC_WEST) = df*abu(jx,jy,jz)*         &
                  fch(i,is2+ncomp+nexchange,jdum,jy,jz)
             END DO
             DO npt2 = 1,npot
               ind2 = npt2+ncomp+nexchange+nsurf
-              alf(ind2,i,1) = df*abu(jx,jy,jz)*         &
+              alf(ind2,i,JAC_WEST) = df*abu(jx,jy,jz)*         &
                  fjpotncomp(npt2,i,jdum,jy,jz)
             END DO
           END IF
@@ -796,17 +809,17 @@ DO jy = 1,ny
             ind = (j-1)*(neqn) + is+ncomp+nexchange
             DO i2 = 1,ncomp
               ind2 = i2
-              alf(ind2,is+ncomp+nexchange,1) = df*abu(jx,jy,jz)*   &
+              alf(ind2,is+ncomp+nexchange,JAC_WEST) = df*abu(jx,jy,jz)*   &
                  fsurf(is,i2,jdum,jy,jz)
             END DO
             DO is2 = 1,nsurf
               ind2 = is2+ncomp+nexchange
-              alf(ind2,is+ncomp+nexchange,1) = df*abu(jx,jy,jz)*   &
+              alf(ind2,is+ncomp+nexchange,JAC_WEST) = df*abu(jx,jy,jz)*   &
                  fsurf(is,is2+ncomp,jdum,jy,jz)
             END DO
             DO npt2 = 1,npot
               ind2 = npt2+ncomp+nexchange+nsurf
-              alf(ind2,is+ncomp+nexchange,1) = df*abu(jx,jy,jz)*   &
+              alf(ind2,is+ncomp+nexchange,JAC_WEST) = df*abu(jx,jy,jz)*   &
                  fjpotnsurf(npt2,is,jdum,jy,jz)
             END DO
           END DO
@@ -828,9 +841,9 @@ DO jy = 1,ny
             DO i = 1,ncomp
               term1 = c_d(jx,jy,jz)*fjac_d(i2,i,jdum,jy,jz)
               term2 = 0.5*dstar(jdum,jy,jz)*fjac_chg(i2,i,jdum,jy,jz)
-              term3 = -1.0/(sumsigma_e*sumsigma_e) * fjwtchg
+
               fanalyt(i,i2) = df*(term1        &
-                - (term2*dgrade/sumsigma_e + term3*sigma_e(i)*dgrade + fgradsum*sigma_e(i)/sumsigma_e ))
+                - migration_deriv(sumsigma_e,sigma_e(i),dgrade,term2,fjwtchg,fgradsum))
 !              fanalyt(i,i2) = df*term1
             END DO
           END DO
@@ -841,13 +854,13 @@ DO jy = 1,ny
 
           DO i2 = 1,ncomp
             ind2 = i2
-            alf(ind2,i,3) = xgram(jdum,jy,jz)*df*c(jx,jy,jz)*fjac(i2,i,jdum,jy,jz)
+            alf(ind2,i,JAC_EAST) = xgram(jdum,jy,jz)*df*c(jx,jy,jz)*fjac(i2,i,jdum,jy,jz)
           END DO
 
           IF (ierode == 1) THEN
             DO i2 = 1,ncomp
               ind2 = i2
-              alf(ind2,i,3) = alf(ind2,i,3) + df*cbu(jx,jy,jz)*      &
+              alf(ind2,i,JAC_EAST) = alf(ind2,i,JAC_EAST) + df*cbu(jx,jy,jz)*      &
                  fch(i,i2,jdum,jy,jz)
             END DO
           END IF
@@ -855,30 +868,30 @@ DO jy = 1,ny
           IF (isaturate == 1) THEN
             DO i2 = 1,ncomp
               ind2 = i2
-              alf(ind2,i,3) = alf(ind2,i,3) + df*cg(jx,jy,jz)*fgas(i2,i,jdum,jy,jz)
+              alf(ind2,i,JAC_EAST) = alf(ind2,i,JAC_EAST) + df*cg(jx,jy,jz)*fgas(i2,i,jdum,jy,jz)
             END DO
           END IF
 
           IF (species_diffusion) THEN
             DO i2 = 1,ncomp
               ind2 = i2
-              alf(ind2,i,3) = alf(ind2,i,3) + fanalyt(i,i2)
+              alf(ind2,i,JAC_EAST) = alf(ind2,i,JAC_EAST) + fanalyt(i,i2)
             END DO
           END IF
           
           IF (ierode == 1) THEN
             DO ix2 = 1,nexchange
               ind2 =ix2+ncomp
-              alf(ind2,i,3) = df*cbu(jx,jy,jz)*fch(i,ix2+ncomp,jdum,jy,jz)
+              alf(ind2,i,JAC_EAST) = df*cbu(jx,jy,jz)*fch(i,ix2+ncomp,jdum,jy,jz)
             END DO
             DO is2 = 1,nsurf
               ind2 = is2+ncomp+nexchange
-              alf(ind2,i,3) = df*cbu(jx,jy,jz)*              &
+              alf(ind2,i,JAC_EAST) = df*cbu(jx,jy,jz)*              &
                  fch(i,is2+ncomp+nexchange,jdum,jy,jz)
             END DO
             DO npt2 = 1,npot
               ind2 = npt2+ncomp+nexchange+nsurf
-              alf(ind2,i,3) = df*cbu(jx,jy,jz)*              &
+              alf(ind2,i,JAC_EAST) = df*cbu(jx,jy,jz)*              &
                  fjpotncomp(npt2,i,jdum,jy,jz)
             END DO
           END IF
@@ -890,17 +903,17 @@ DO jy = 1,ny
             ind = (j-1)*(neqn) + is+ncomp+nexchange
             DO i2 = 1,ncomp
               ind2 = i2
-              alf(ind2,is+ncomp+nexchange,3) = df*cbu(jx,jy,jz)*     &
+              alf(ind2,is+ncomp+nexchange,JAC_EAST) = df*cbu(jx,jy,jz)*     &
                  fsurf(is,i2,jdum,jy,jz)
             END DO
             DO is2 = 1,nsurf
               ind2 = is2+ncomp+nexchange
-              alf(ind2,is+ncomp+nexchange,3) = df*cbu(jx,jy,jz)*     & 
+              alf(ind2,is+ncomp+nexchange,JAC_EAST) = df*cbu(jx,jy,jz)*     & 
                  fsurf(is,is2+ncomp,jdum,jy,jz)
             END DO
             DO npt2 = 1,npot
               ind2 = npt2+ncomp+nexchange+nsurf
-              alf(ind2,is+ncomp+nexchange,3) = df*cbu(jx,jy,jz)*     & 
+              alf(ind2,is+ncomp+nexchange,JAC_EAST) = df*cbu(jx,jy,jz)*     & 
                  fjpotnsurf(npt2,is,jdum,jy,jz)
             END DO
           END DO
@@ -909,8 +922,9 @@ DO jy = 1,ny
       END IF
     END IF
     
-    100     CONTINUE
-    IF (ny == 1) GO TO 200
+    END BLOCK blk_x_neighbors
+    blk_y_neighbors: BLOCK
+    IF (ny == 1) EXIT blk_y_neighbors
     
     IF (jy /= ny) THEN
       jdum=jy+1
@@ -926,9 +940,9 @@ DO jy = 1,ny
           DO i = 1,ncomp
             term1 = d_d(jx,jy,jz)*fjac_d(i2,i,jx,jdum,jz)
             term2 = 0.5*dstar(jx,jdum,jz)*fjac_chg(i2,i,jx,jdum,jz)
-            term3 = -1.0/(sumsigma_n*sumsigma_n) * fjwtchg
+
             fanalyt(i,i2) = df*(term1      &
-              - (term2*dgradn/sumsigma_n + term3*sigma_n(i)*dgradn + fgradsum*sigma_n(i)/sumsigma_n ))
+              - migration_deriv(sumsigma_n,sigma_n(i),dgradn,term2,fjwtchg,fgradsum))
 !            fanalyt(i,i2) = df*term1
           END DO
         END DO
@@ -939,42 +953,42 @@ DO jy = 1,ny
 
         DO i2 = 1,ncomp
           ind2 = i2
-          alf(ind2,i,5) = xgram(jx,jdum,jz)*df*d(jx,jy,jz)*fjac(i2,i,jx,jdum,jz)
+          alf(ind2,i,JAC_NORTH) = xgram(jx,jdum,jz)*df*d(jx,jy,jz)*fjac(i2,i,jx,jdum,jz)
         END DO
         
         IF (ierode == 1) THEN
           DO i2 = 1,ncomp
             ind2 = i2
-            alf(ind2,i,5) = alf(ind2,i,5) + df*dbu(jx,jy,jz)*fch(i,i2,jx,jdum,jz)
+            alf(ind2,i,JAC_NORTH) = alf(ind2,i,JAC_NORTH) + df*dbu(jx,jy,jz)*fch(i,i2,jx,jdum,jz)
           END DO
         END IF
 
         IF (isaturate == 1) THEN
           DO i2 = 1,ncomp
             ind2 = i2
-            alf(ind2,i,5) = alf(ind2,i,5) + df*dg(jx,jy,jz)*fgas(i2,i,jx,jdum,jz)
+            alf(ind2,i,JAC_NORTH) = alf(ind2,i,JAC_NORTH) + df*dg(jx,jy,jz)*fgas(i2,i,jx,jdum,jz)
           END DO
         END IF
 
         IF (species_diffusion) THEN
           DO i2 = 1,ncomp
             ind2 = i2
-            alf(ind2,i,5) = alf(ind2,i,5) + fanalyt(i,i2)
+            alf(ind2,i,JAC_NORTH) = alf(ind2,i,JAC_NORTH) + fanalyt(i,i2)
           END DO
         END IF
         
         IF (ierode == 1) THEN
           DO ix2 = 1,nexchange
             ind2 = ix2+ncomp
-            alf(ind2,i,5) = df*dbu(jx,jy,jz)*fch(i,ix2+ncomp,jx,jdum,jz)
+            alf(ind2,i,JAC_NORTH) = df*dbu(jx,jy,jz)*fch(i,ix2+ncomp,jx,jdum,jz)
           END DO
           DO is2 = 1,nsurf
             ind2 = is2+ncomp+nexchange
-            alf(ind2,i,5) = df*dbu(jx,jy,jz)*fch(i,is2+ncomp+nexchange,jx,jdum,jz)
+            alf(ind2,i,JAC_NORTH) = df*dbu(jx,jy,jz)*fch(i,is2+ncomp+nexchange,jx,jdum,jz)
           END DO
           DO npt2 = 1,npot
             ind2 = npt2+ncomp+nexchange+nsurf
-            alf(ind2,i,5) = df*dbu(jx,jy,jz)*   &
+            alf(ind2,i,JAC_NORTH) = df*dbu(jx,jy,jz)*   &
                fjpotncomp(npt2,i,jx,jdum,jz)
           END DO
         END IF
@@ -986,15 +1000,15 @@ DO jy = 1,ny
           ind = (j-1)*neqn + is+ncomp+nexchange
           DO i2 = 1,ncomp
             ind2 = i2
-            alf(ind2,is+ncomp+nexchange,5) = df*dbu(jx,jy,jz)*fsurf(is,i2,jx,jdum,jz)
+            alf(ind2,is+ncomp+nexchange,JAC_NORTH) = df*dbu(jx,jy,jz)*fsurf(is,i2,jx,jdum,jz)
           END DO
           DO is2 = 1,nsurf
             ind2 = is2+ncomp+nexchange
-            alf(ind2,is+ncomp+nexchange,5) = df*dbu(jx,jy,jz)*fsurf(is,is2+ncomp,jx,jdum,jz)
+            alf(ind2,is+ncomp+nexchange,JAC_NORTH) = df*dbu(jx,jy,jz)*fsurf(is,is2+ncomp,jx,jdum,jz)
           END DO
           DO npt2 = 1,npot
             ind2 = npt2+ncomp+nexchange+nsurf
-            alf(ind2,is+ncomp+nexchange,5) = df*dbu(jx,jy,jz)*   &
+            alf(ind2,is+ncomp+nexchange,JAC_NORTH) = df*dbu(jx,jy,jz)*   &
                  fjpotnsurf(npt2,is,jx,jdum,jz)
           END DO
         END DO
@@ -1016,9 +1030,9 @@ DO jy = 1,ny
           DO i = 1,ncomp
             term1 = f_d(jx,jy,jz)*fjac_d(i2,i,jx,jdum,jz)
             term2 = 0.5*dstar(jx,jdum,jz)*fjac_chg(i2,i,jx,jdum,jz)
-            term3 = -1.0/(sumsigma_s*sumsigma_s) * fjwtchg
+
             fanalyt(i,i2) = df*(term1      &
-              - (term2*dgrads/sumsigma_s + term3*sigma_s(i)*dgrads + fgradsum*sigma_s(i)/sumsigma_s ))
+              - migration_deriv(sumsigma_s,sigma_s(i),dgrads,term2,fjwtchg,fgradsum))
 !            fanalyt(i,i2) = df*term1
           END DO
         END DO
@@ -1029,27 +1043,27 @@ DO jy = 1,ny
 
         DO i2 = 1,ncomp
           ind2 = i2
-          alf(ind2,i,4) = xgram(jx,jdum,jz)*df*f(jx,jy,jz)*fjac(i2,i,jx,jdum,jz)
+          alf(ind2,i,JAC_SOUTH) = xgram(jx,jdum,jz)*df*f(jx,jy,jz)*fjac(i2,i,jx,jdum,jz)
         END DO
 
         IF (ierode == 1) THEN
           DO i2 = 1,ncomp
             ind2 = i2
-            alf(ind2,i,4) = alf(ind2,i,4) + df*fbu(jx,jy,jz)*fch(i,i2,jx,jdum,jz)
+            alf(ind2,i,JAC_SOUTH) = alf(ind2,i,JAC_SOUTH) + df*fbu(jx,jy,jz)*fch(i,i2,jx,jdum,jz)
           END DO
         END IF
 
         IF (isaturate == 1) THEN
           DO i2 = 1,ncomp
             ind2 = i2
-            alf(ind2,i,4) = alf(ind2,i,4) + df*fg(jx,jy,jz)*fgas(i2,i,jx,jdum,jz)
+            alf(ind2,i,JAC_SOUTH) = alf(ind2,i,JAC_SOUTH) + df*fg(jx,jy,jz)*fgas(i2,i,jx,jdum,jz)
           END DO
         END IF
 
         IF (species_diffusion) THEN
           DO i2 = 1,ncomp
             ind2 = i2
-            alf(ind2,i,4) = alf(ind2,i,4) + fanalyt(i,i2)
+            alf(ind2,i,JAC_SOUTH) = alf(ind2,i,JAC_SOUTH) + fanalyt(i,i2)
           END DO
         END IF
         
@@ -1057,15 +1071,15 @@ DO jy = 1,ny
 
           DO ix2 = 1,nexchange
             ind2= ix2+ncomp
-            alf(ind2,i,4) = df*fbu(jx,jy,jz)*fch(i,ix2+ncomp,jx,jdum,jz)
+            alf(ind2,i,JAC_SOUTH) = df*fbu(jx,jy,jz)*fch(i,ix2+ncomp,jx,jdum,jz)
           END DO
           DO is2 = 1,nsurf
             ind2 =is2+ncomp+nexchange
-            alf(ind2,i,4) = df*fbu(jx,jy,jz)*fch(i,is2+ncomp+nexchange,jx,jdum,jz)
+            alf(ind2,i,JAC_SOUTH) = df*fbu(jx,jy,jz)*fch(i,is2+ncomp+nexchange,jx,jdum,jz)
           END DO
           DO npt2 = 1,npot
             ind2 =npt2+ncomp+nexchange+nsurf
-            alf(ind2,i,4) = df*fbu(jx,jy,jz)*    &
+            alf(ind2,i,JAC_SOUTH) = df*fbu(jx,jy,jz)*    &
                 fjpotncomp(npt2,i,jx,jdum,jz)
           END DO
         END IF
@@ -1076,15 +1090,15 @@ DO jy = 1,ny
           ind = (j-1)*neqn + is+ncomp+nexchange
           DO i2 = 1,ncomp
             ind2 = i2
-            alf(ind2,is+ncomp+nexchange,4) = df*fbu(jx,jy,jz)*fsurf(is,i2,jx,jdum,jz)
+            alf(ind2,is+ncomp+nexchange,JAC_SOUTH) = df*fbu(jx,jy,jz)*fsurf(is,i2,jx,jdum,jz)
           END DO
           DO is2 = 1,nsurf
             ind2 = is2+ncomp+nexchange
-            alf(ind2,is+ncomp+nexchange,4) = df*fbu(jx,jy,jz)*fsurf(is,is2+ncomp,jx,jdum,jz)
+            alf(ind2,is+ncomp+nexchange,JAC_SOUTH) = df*fbu(jx,jy,jz)*fsurf(is,is2+ncomp,jx,jdum,jz)
           END DO
           DO npt2 = 1,npot
             ind2 = npt2+ncomp+nexchange+nsurf
-            alf(ind2,is+ncomp+nexchange,4) = df*fbu(jx,jy,jz)*   &
+            alf(ind2,is+ncomp+nexchange,JAC_SOUTH) = df*fbu(jx,jy,jz)*   &
                 fjpotnsurf(npt2,is,jx,jdum,jz)
           END DO
         END DO
@@ -1092,11 +1106,12 @@ DO jy = 1,ny
       
     END IF
     
-200 CONTINUE
+    END BLOCK blk_y_neighbors
     CALL SYSTEM_CLOCK(COUNT=neighbor_end)
     neighbor_alf_wall_total = neighbor_alf_wall_total + &
       REAL(neighbor_end-neighbor_start,REAL64)/REAL(count_rate,REAL64)
     
+    blk_sources: BLOCK
     source = 0.0d0
 
     !IF ((transpifix .OR. transpitimeseries) .AND. Richards) THEN
@@ -1133,9 +1148,13 @@ DO jy = 1,ny
       END IF
     END IF
     
+    END BLOCK blk_sources
+    blk_diffusion_jacobian: BLOCK
     IF (species_diffusion) THEN
+      fanalyt = 0.0d0
 
-      IF (nx > 1 .AND. ny == 1) THEN
+      SELECT CASE (MERGE(1,0,nx > 1) + MERGE(2,0,ny > 1))
+      CASE (1)
 
         DO i2 = 1,ncomp
           fgradsume = 0.0
@@ -1149,30 +1168,48 @@ DO jy = 1,ny
           DO i = 1,ncomp
             term1 = -fjac_d(i2,i,jx,jy,jz)*( a_d(jx,jy,jz)+c_d(jx,jy,jz) )
             term2 = 0.5*dstar(jx,jy,jz)*fjac_chg(i2,i,jx,jy,jz)
-            term3a = -1.0/(sumsigma_w*sumsigma_w) * fjwtchg
-            term3b = -1.0/(sumsigma_e*sumsigma_e) * fjwtchg
-            term3 = term3a + term3b
+
             fgradsum = fgradsumw + fgradsume
-            term1_w = -fjac_d(i2,i,jx,jy,jz)*( a_d(jx,jy,jz) )
-            
-              check1 = term1_w
-              check2 = term2*dgradw/sumsigma_w
-              check3 = term3a*sigma_w(i)*dgradw
-              check4 = fgradsumw*sigma_w(i)/sumsigma_w
+
+
+
+
+
               
             fanalyt(i,i2) = df*(  term1  &
-              - (term2*dgradw/sumsigma_w + term3a*sigma_w(i)*dgradw + fgradsumw*sigma_w(i)/sumsigma_w)  &
-              - (term2*dgrade/sumsigma_e + term3b*sigma_e(i)*dgrade + fgradsume*sigma_e(i)/sumsigma_e)  )
+              - migration_deriv(sumsigma_w,sigma_w(i),dgradw,term2,fjwtchg,fgradsumw)  &
+              - migration_deriv(sumsigma_e,sigma_e(i),dgrade,term2,fjwtchg,fgradsume)  )
 
-            fanalyt_w = df*(  check1  &
-              - (term2*dgradw/sumsigma_w + term3a*sigma_w(i)*dgradw + fgradsumw*sigma_w(i)/sumsigma_w)  )
               
 !            fanalyt(i,i2) = df* term1  
 
           END DO
         END DO
 
-      ELSE IF (nx > 1 .AND. ny > 1) THEN             !  2d PROBLEM
+      CASE (2)  ! Y-direction only
+        DO i2 = 1,ncomp
+          fgradsumn = 0.0
+          fgradsums = 0.0
+          fjwtchg = 0.0
+          DO i = 1,ncomp
+            fgradsumn = fgradsumn - d_d(jx,jy,jz)*chg(i)*fjac_d(i2,i,jx,jy,jz)
+            fgradsums = fgradsums - f_d(jx,jy,jz)*chg(i)*fjac_d(i2,i,jx,jy,jz)
+            fjwtchg = fjwtchg + 0.5*dstar(jx,jy,jz)*chg(i)*fjac_chg(i2,i,jx,jy,jz)
+          END DO
+          DO i = 1,ncomp
+            term1 = -fjac_d(i2,i,jx,jy,jz)*( d_d(jx,jy,jz)+f_d(jx,jy,jz) )
+            term2 = 0.5*dstar(jx,jy,jz)*fjac_chg(i2,i,jx,jy,jz)
+
+            fanalyt(i,i2) = df*(  term1  &
+              - migration_deriv(sumsigma_s,sigma_s(i),dgrads,term2,fjwtchg,fgradsums)  &
+              - migration_deriv(sumsigma_n,sigma_n(i),dgradn,term2,fjwtchg,fgradsumn)  )
+
+            
+!            fanalyt(i,i2) = df* term1  
+            continue
+          END DO
+        END DO
+      CASE (3)  ! 2-D problem
         DO i2 = 1,ncomp
           fgradsume = 0.0
           fgradsumw = 0.0
@@ -1189,24 +1226,22 @@ DO jy = 1,ny
           DO i = 1,ncomp
             term1 = -fjac_d(i2,i,jx,jy,jz)*( a_d(jx,jy,jz)+c_d(jx,jy,jz)+d_d(jx,jy,jz)+f_d(jx,jy,jz) )
             term2 = 0.5*dstar(jx,jy,jz)*fjac_chg(i2,i,jx,jy,jz)
-            term3a = -1.0/(sumsigma_w*sumsigma_w) * fjwtchg
-            term3b = -1.0/(sumsigma_e*sumsigma_e) * fjwtchg
-            term3c = -1.0/(sumsigma_s*sumsigma_s) * fjwtchg
-            term3d = -1.0/(sumsigma_n*sumsigma_n) * fjwtchg
+
             fanalyt(i,i2) = df*(  term1  &
-              - (term2*dgradw/sumsigma_w + term3a*sigma_w(i)*dgradw + fgradsumw*sigma_w(i)/sumsigma_w)  &
-              - (term2*dgrade/sumsigma_e + term3b*sigma_e(i)*dgrade + fgradsume*sigma_e(i)/sumsigma_e)  &
-              - (term2*dgrads/sumsigma_s + term3c*sigma_s(i)*dgrads + fgradsums*sigma_s(i)/sumsigma_s)  &
-              - (term2*dgradn/sumsigma_n + term3d*sigma_n(i)*dgradn + fgradsumn*sigma_n(i)/sumsigma_n)  )
+              - migration_deriv(sumsigma_w,sigma_w(i),dgradw,term2,fjwtchg,fgradsumw)  &
+              - migration_deriv(sumsigma_e,sigma_e(i),dgrade,term2,fjwtchg,fgradsume)  &
+              - migration_deriv(sumsigma_s,sigma_s(i),dgrads,term2,fjwtchg,fgradsums)  &
+              - migration_deriv(sumsigma_n,sigma_n(i),dgradn,term2,fjwtchg,fgradsumn)  )
 
             
 !            fanalyt(i,i2) = df* term1  
             continue
           END DO
         END DO
-      END IF
+      END SELECT
 
     END IF
+    END BLOCK blk_diffusion_jacobian
 
 !  Surface charge calculation
 
@@ -1222,6 +1257,7 @@ DO jy = 1,ny
       fxx(ind) = 0.1174*sqrt_sion*HyperbolicSine - surfcharge( k )
     END DO
     
+    blk_primary_jacobian: BLOCK
     CALL SYSTEM_CLOCK(COUNT=primary_start)
     DO i = 1,ncomp
       ind = (j-1)*(neqn) + i
@@ -1311,7 +1347,7 @@ DO jy = 1,ny
           source_jac = source*fjac(i2,i,jx,jy,jz)  
           ex_accum = r*fch(i,i2,jx,jy,jz)
           ex_transport = df*(ebu(jx,jy,jz)+bbu(jx,jy,jz))*fch(i,i2,jx,jy,jz)
-          alf(ind2,i,2) = MultiplyCell*(rxnmin + rxnaq + aq_accum + ex_accum - source_jac)         &
+          alf(ind2,i,JAC_CENTER) = MultiplyCell*(rxnmin + rxnaq + aq_accum + ex_accum - source_jac)         &
                + xgram(jx,jy,jz)*df*(e(jx,jy,jz)+b(jx,jy,jz))*fjac(i2,i,jx,jy,jz) + ex_transport  
 
         END DO   ! end of I2 loop
@@ -1321,7 +1357,7 @@ DO jy = 1,ny
           rxnmin = sumrd(ix2+ncomp)
           ex_accum =r*fch(i,ix2+ncomp,jx,jy,jz)
           ex_transport = df*( ebu(jx,jy,jz) + bbu(jx,jy,jz) )*fch(i,ix2+ncomp,jx,jy,jz)
-          alf(ind2,i,2) = MultiplyCell*(ex_accum + rxnmin) + ex_transport
+          alf(ind2,i,JAC_CENTER) = MultiplyCell*(ex_accum + rxnmin) + ex_transport
         END DO
 
         DO is2 = 1,nsurf
@@ -1330,7 +1366,7 @@ DO jy = 1,ny
           surf_accum = r*fch(i,is2+ncomp+nexchange,jx,jy,jz)
           surf_transport = df*      &
              ( ebu(jx,jy,jz) + bbu(jx,jy,jz) )*fch(i,is2+ncomp+nexchange,jx,jy,jz)
-          alf(ind2,i,2) = MultiplyCell*(surf_accum + rxnmin) + surf_transport 
+          alf(ind2,i,JAC_CENTER) = MultiplyCell*(surf_accum + rxnmin) + surf_transport 
         END DO
 
 !!  Dependence of the total aqueous concentration on the potential
@@ -1340,7 +1376,7 @@ DO jy = 1,ny
           pot_accum = r*fjpotncomp(npt2,i,jx,jy,jz)
           pot_transport = df*      &
              ( ebu(jx,jy,jz) + bbu(jx,jy,jz) )*fjpotncomp(npt2,i,jx,jy,jz)
-          alf(ind2,i,2) = MultiplyCell*pot_accum + pot_transport !  + rxnmin
+          alf(ind2,i,JAC_CENTER) = MultiplyCell*pot_accum + pot_transport !  + rxnmin
 
 !  NOTE:  Need to add dependence of reaction rate on potentials (if surface complex is in 
 !         reaction rate
@@ -1365,7 +1401,7 @@ DO jy = 1,ny
 
           source_jac = source*fjac(i2,i,jx,jy,jz) 
           ex_accum = r*fch_local(i,i2) 
-          alf(ind2,i,2) = MultiplyCell*(rxnmin + rxnaq + aq_accum + ex_accum - source_jac)   &
+          alf(ind2,i,JAC_CENTER) = MultiplyCell*(rxnmin + rxnaq + aq_accum + ex_accum - source_jac)   &
                + xgram(jx,jy,jz)*df*(e(jx,jy,jz)+b(jx,jy,jz))*fjac(i2,i,jx,jy,jz) 
           continue
 
@@ -1375,14 +1411,14 @@ DO jy = 1,ny
           ind2 = ix2+ncomp
           rxnmin = sumrd(ix2+ncomp)
           ex_accum = r*fch_local(i,ix2+ncomp)
-          alf(ind2,i,2) = MultiplyCell*(ex_accum + rxnmin)
+          alf(ind2,i,JAC_CENTER) = MultiplyCell*(ex_accum + rxnmin)
         END DO
 
         DO is2 = 1,nsurf
           ind2 = is2+ncomp+nexchange
           rxnmin = sumrd(is2+ncomp+nexchange)
           surf_accum = r*fch_local(i,is2+ncomp+nexchange)
-          alf(ind2,i,2) = MultiplyCell*(surf_accum + rxnmin)
+          alf(ind2,i,JAC_CENTER) = MultiplyCell*(surf_accum + rxnmin)
         END DO
 
 !!  Dependence of the total aqueous concentration on the potential
@@ -1390,8 +1426,8 @@ DO jy = 1,ny
           ind2 = npt2+ncomp+nexchange+nsurf
 !          rxnmin = sumrd(is2+ncomp+nexchange)
           pot_accum = fjpotncomp(npt2,i,jx,jy,jz)/delt
-          alf(ind2,i,2) = MultiplyCell*pot_accum  !  + rxnmin
-!!!          alf(ind2,i,2) = 0.0d0
+          alf(ind2,i,JAC_CENTER) = MultiplyCell*pot_accum  !  + rxnmin
+!!!          alf(ind2,i,JAC_CENTER) = 0.0d0
 !  NOTE:  Need to add dependence of reaction rate on potentials (if surface complex is in 
 !         reaction rate
         END DO 
@@ -1402,7 +1438,7 @@ DO jy = 1,ny
       IF (isaturate == 1) THEN
         DO i2 = 1,ncomp     
           ind2 = i2      
-          alf(ind2,i,2) = alf(ind2,i,2) + MultiplyCell*satgas*portemp*r*fgas(i2,i,jx,jy,jz)    &
+          alf(ind2,i,JAC_CENTER) = alf(ind2,i,JAC_CENTER) + MultiplyCell*satgas*portemp*r*fgas(i2,i,jx,jy,jz)    &
              + df*(bg(jx,jy,jz)+eg(jx,jy,jz))*fgas(i2,i,jx,jy,jz)
         END DO   ! end of I2 loop
       END IF
@@ -1410,13 +1446,13 @@ DO jy = 1,ny
       IF (species_diffusion) THEN
         DO i2 = 1,ncomp
           ind2 = i2
-          alf(ind2,i,2) = alf(ind2,i,2) + fanalyt(i,i2)
+          alf(ind2,i,JAC_CENTER) = alf(ind2,i,JAC_CENTER) + fanalyt(i,i2)
         END DO
       END IF
 
       IF (ihindmarsh == 1 .AND. nxyz == nx .AND. nx /= 1) THEN
         DO i2 = 1,neqn
-          aah(i,i2,jx) = alf(i2,i,2)
+          aah(i,i2,jx) = alf(i2,i,JAC_CENTER)
         END DO
       END IF
       
@@ -1424,6 +1460,7 @@ DO jy = 1,ny
     CALL SYSTEM_CLOCK(COUNT=primary_end)
     primary_alf_wall_total = primary_alf_wall_total + &
       REAL(primary_end-primary_start,REAL64)/REAL(count_rate,REAL64)
+    END BLOCK blk_primary_jacobian
 
 !!! Start of IX exchange loop
     
@@ -1450,14 +1487,14 @@ DO jy = 1,ny
 
       DO i2 = 1,ncomp+nexchange
         ind2 = i2
-        alf(ind2,ix+ncomp,2) = fexch(ix+ncomp,i2)
-!!        alf(ind2,ix+ncomp,2) = fexch(ix+ncomp,i2)
+        alf(ind2,ix+ncomp,JAC_CENTER) = fexch(ix+ncomp,i2)
+!!        alf(ind2,ix+ncomp,JAC_CENTER) = fexch(ix+ncomp,i2)
       END DO
 
       IF (nxyz == nx .AND. ihindmarsh == 1 .AND. nxyz /= 1) THEN
         DO i2 = 1,ncomp+nexchange
           ind2 = i2
-          aah(ix+ncomp,i2,jx) = alf(ind2,ix+ncomp,2)
+          aah(ix+ncomp,i2,jx) = alf(ind2,ix+ncomp,JAC_CENTER)
         END DO
       END IF
 
@@ -1475,14 +1512,14 @@ DO jy = 1,ny
           ind2 = i2
           surf_accum = r*fsurf(is,i2,jx,jy,jz)
           surf_transport = df*(bbu(jx,jy,jz)+ebu(jx,jy,jz))*fsurf(is,i2,jx,jy,jz)
-          alf(ind2,is+ncomp+nexchange,2) = MultiplyCell*(surf_accum) + surf_transport
+          alf(ind2,is+ncomp+nexchange,JAC_CENTER) = MultiplyCell*(surf_accum) + surf_transport
         END DO
 
         DO is2 = 1,nsurf
           ind2 = is2+ncomp+nexchange
           surf_accum = r* fsurf(is,is2+ncomp,jx,jy,jz)
           surf_transport = df*(bbu(jx,jy,jz)+ebu(jx,jy,jz))*fsurf(is,is2+ncomp,jx,jy,jz)
-          alf(ind2,is+ncomp+nexchange,2) = MultiplyCell*(surf_accum) + surf_transport
+          alf(ind2,is+ncomp+nexchange,JAC_CENTER) = MultiplyCell*(surf_accum) + surf_transport
         END DO
 
 !!  Dependence of the total surface complex concentration on the potential
@@ -1491,7 +1528,7 @@ DO jy = 1,ny
           pot_accum = r*fjpotnsurf(npt2,is,jx,jy,jz)
           pot_transport = df*(bbu(jx,jy,jz)+ebu(jx,jy,jz))*     &
                fjpotnsurf(npt2,is,jx,jy,jz)
-          alf(ind2,is+ncomp+nexchange,2) = MultiplyCell*(pot_accum) + pot_transport
+          alf(ind2,is+ncomp+nexchange,JAC_CENTER) = MultiplyCell*(pot_accum) + pot_transport
         END DO
 !!  ***********************************************************************
       
@@ -1500,20 +1537,20 @@ DO jy = 1,ny
         DO i2 = 1,ncomp
           ind2 = i2
           surf_accum = r*fsurf_local(is,i2)
-          alf(ind2,is+ncomp+nexchange,2) = MultiplyCell*(surf_accum)
+          alf(ind2,is+ncomp+nexchange,JAC_CENTER) = MultiplyCell*(surf_accum)
         END DO
 
         DO is2 = 1,nsurf
           ind2 = is2+ncomp+nexchange
           surf_accum = r*fsurf_local(is,is2+ncomp)
-          alf(ind2,is+ncomp+nexchange,2) = MultiplyCell*(surf_accum)
+          alf(ind2,is+ncomp+nexchange,JAC_CENTER) = MultiplyCell*(surf_accum)
         END DO
 
 !!  Dependence of the total surface complex concentration on the potential
         DO npt2 = 1,npot
           ind2 = npt2+ncomp+nexchange+nsurf
           pot_accum = fjpotnsurf(npt2,is,jx,jy,jz)/delt
-          alf(ind2,is+ncomp+nexchange,2) = MultiplyCell*(pot_accum) 
+          alf(ind2,is+ncomp+nexchange,JAC_CENTER) = MultiplyCell*(pot_accum) 
         END DO
 !!  ***********************************************************************
 
@@ -1521,7 +1558,7 @@ DO jy = 1,ny
       
       IF (nxyz == nx .AND. ihindmarsh == 1 .AND. nxyz /= 1) THEN
         DO i2 = 1,neqn
-          aah(is+ncomp+nexchange,i2,jx) = alf(i2,is+ncomp+nexchange,2)
+          aah(is+ncomp+nexchange,i2,jx) = alf(i2,is+ncomp+nexchange,JAC_CENTER)
         END DO
       END IF
       
@@ -1556,7 +1593,7 @@ DO jy = 1,ny
             sum = sum - musurf(ns,i2)*zsurf(ns+nsurf)*spsurf10(ns+nsurf,jx,jy,jz)*faraday/correct
           END IF
         END DO
-        alf(ind2,ncol,2) = sum
+        alf(ind2,ncol,JAC_CENTER) = sum
       END DO
 
 !!  Dependence of the potential on surface complex concentrations
@@ -1569,10 +1606,10 @@ DO jy = 1,ny
             sum = sum - musurf(ns,is2+ncomp)*zsurf(ns+nsurf)*spsurf10(ns+nsurf,jx,jy,jz)*faraday/correct
           END IF
         END DO
-        alf(ind2,ncol,2) = sum
+        alf(ind2,ncol,JAC_CENTER) = sum
 !!      Add on primary surface complex if it is associated with the npt potential
         IF (ksurf(is2) == kpot(npt)) THEN
-          alf(ind2,ncol,2) =  alf(ind2,ncol,2) - zsurf(is2)*spsurf10(is2,jx,jy,jz)*faraday/correct
+          alf(ind2,ncol,JAC_CENTER) =  alf(ind2,ncol,JAC_CENTER) - zsurf(is2)*spsurf10(is2,jx,jy,jz)*faraday/correct
         END IF
 
       END DO        !!  End of is2 loop
@@ -1589,10 +1626,10 @@ DO jy = 1,ny
           END DO
 
         IF (nrow == ncol) THEN
-           alf(nrow,ncol,2) = 0.1174d0*sqrt_sion*COSH(LogPotential(npt,jx,jy,jz)) - sum*faraday/correct
+           alf(nrow,ncol,JAC_CENTER) = 0.1174d0*sqrt_sion*COSH(LogPotential(npt,jx,jy,jz)) - sum*faraday/correct
         ELSE
-!!!           alf(nrow,ncol,2) =  -sum*faraday/correct
-          alf(nrow,ncol,2) = 0.0d0
+!!!           alf(nrow,ncol,JAC_CENTER) =  -sum*faraday/correct
+          alf(nrow,ncol,JAC_CENTER) = 0.0d0
         END IF
 
       END DO    !!!  End of npt2 (potential) loop
@@ -1601,7 +1638,7 @@ DO jy = 1,ny
 
       IF (nxyz == nx .AND. ihindmarsh == 1 .AND. nxyz /= 1) THEN
         DO i2 = 1,neqn
-          aah(ncol,i2,jx) = alf(i2,ncol,2)
+          aah(ncol,i2,jx) = alf(i2,ncol,JAC_CENTER)
         END DO
       END IF
 
@@ -1609,6 +1646,7 @@ DO jy = 1,ny
     
 !!! +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
       
+    blk_solution_chemistry: BLOCK
     CALL SYSTEM_CLOCK(COUNT=chemistry_start)
 !!! --> Start of new functionality section (Ionic Strength and Activity of Water)
     
@@ -1748,18 +1786,18 @@ DO jy = 1,ny
 !!! ---> First, residual for ionic strength
       
       do icomp2 = 1,ncomp
-        alf(icomp2,pos_IonS,2)  = der_residuals(pos_IonS,icomp2)
+        alf(icomp2,pos_IonS,JAC_CENTER)  = der_residuals(pos_IonS,icomp2)
         IF (nxyz == nx .AND. ihindmarsh == 1 .AND. nxyz /= 1) THEN
           aah(pos_IonS,icomp2,jx) = der_residuals(pos_IonS,icomp2)
         endif 
       end do
       
-      alf(pos_IonS,pos_IonS,2)  = der_residuals(pos_IonS,pos_IonS)
+      alf(pos_IonS,pos_IonS,JAC_CENTER)  = der_residuals(pos_IonS,pos_IonS)
       IF (nxyz == nx .AND. ihindmarsh == 1 .AND. nxyz /= 1) THEN
         aah(pos_IonS,pos_IonS,jx) = der_residuals(pos_IonS,pos_IonS)
       endif
       
-      alf(pos_gammawater,pos_IonS,2)  = der_residuals(pos_IonS,pos_gammawater)
+      alf(pos_gammawater,pos_IonS,JAC_CENTER)  = der_residuals(pos_IonS,pos_gammawater)
       IF (nxyz == nx .AND. ihindmarsh == 1 .AND. nxyz /= 1) THEN
         aah(pos_IonS,pos_gammawater,jx) = der_residuals(pos_IonS,pos_gammawater) 
       endif
@@ -1767,18 +1805,18 @@ DO jy = 1,ny
 !!! Then, residual for gammawater
       
       do icomp2 = 1,ncomp
-        alf(icomp2,pos_gammawater,2)  = der_residuals(pos_gammawater,icomp2)
+        alf(icomp2,pos_gammawater,JAC_CENTER)  = der_residuals(pos_gammawater,icomp2)
         IF (nxyz == nx .AND. ihindmarsh == 1 .AND. nxyz /= 1) THEN
           aah(pos_gammawater,icomp2,jx) = der_residuals(pos_gammawater,icomp2)
         endif
       end do
       
-      alf(pos_gammawater,pos_gammawater,2)  = der_residuals(pos_gammawater,pos_gammawater)
+      alf(pos_gammawater,pos_gammawater,JAC_CENTER)  = der_residuals(pos_gammawater,pos_gammawater)
       IF (nxyz == nx .AND. ihindmarsh == 1 .AND. nxyz /= 1) THEN
         aah(pos_gammawater,pos_gammawater,jx) = der_residuals(pos_gammawater,pos_gammawater)
       endif
       
-      alf(pos_IonS,pos_gammawater,2)  = der_residuals(pos_gammawater,pos_IonS)
+      alf(pos_IonS,pos_gammawater,JAC_CENTER)  = der_residuals(pos_gammawater,pos_IonS)
       IF (nxyz == nx .AND. ihindmarsh == 1 .AND. nxyz /= 1) THEN
         aah(pos_gammawater,pos_IonS,jx) = der_residuals(pos_gammawater,pos_IonS)
       endif
@@ -1786,6 +1824,7 @@ DO jy = 1,ny
     CALL SYSTEM_CLOCK(COUNT=chemistry_end)
     ion_water_wall_total = ion_water_wall_total + &
       REAL(chemistry_end-chemistry_start,REAL64)/REAL(count_rate,REAL64)
+    END BLOCK blk_solution_chemistry
 
 !  Case where nxyz = 1
     
@@ -1793,15 +1832,17 @@ DO jy = 1,ny
       DO i = 1,neqn
         DO i2 = 1,neqn
           ind2 = i2
-          aaa(i,i2) = alf(ind2,i,2)
+          aaa(i,i2) = alf(ind2,i,JAC_CENTER)
         END DO
       END DO
-      GO TO 900
+      EXIT loop_grid_y
     END IF
     
+    END BLOCK blk_active_jacobian
 !  For fixed concentration boundary conditions
     
-800 IF (activecell(jx,jy,jz) == 0) THEN
+blk_inactive_jacobian: BLOCK
+    IF (activecell(jx,jy,jz) == 0) THEN
       
       DO ix = 1,nexchange
         ind = (j-1)*(neqn) + ix+ncomp
@@ -1811,30 +1852,32 @@ DO jy = 1,ny
       
       DO i = 1,ncomp
         ind2 = i
-        alf(ind2,i,2) = sp10(i,jx,jy,jz)
+        alf(ind2,i,JAC_CENTER) = sp10(i,jx,jy,jz)
         IF (nxyz == nx .AND. ihindmarsh == 1 .AND. nxyz /= 1) THEN
-          aah(i,i,jx) = alf(ind2,i,2)
+          aah(i,i,jx) = alf(ind2,i,JAC_CENTER)
         END IF
       END DO
       
       DO ix = 1,nexchange
         ind2 =  ix+ncomp
-        alf(ind2,ix+ncomp,2) = spex10(ix,jx,jy,jz)
+        alf(ind2,ix+ncomp,JAC_CENTER) = spex10(ix,jx,jy,jz)
         IF (nxyz == nx .AND. ihindmarsh == 1 .AND. nxyz /= 1) THEN
-          aah(ix+ncomp,ix+ncomp,jx) = alf(ind2,ix+ncomp,2)
+          aah(ix+ncomp,ix+ncomp,jx) = alf(ind2,ix+ncomp,JAC_CENTER)
         END IF
       END DO
       
       DO is = 1,nsurf
         ind2 = is+ncomp+nexchange
-        alf(ind2,is+ncomp+nexchange,2) = spsurf10(is,jx,jy,jz)
+        alf(ind2,is+ncomp+nexchange,JAC_CENTER) = spsurf10(is,jx,jy,jz)
         IF (nxyz == nx .AND. ihindmarsh == 1 .AND. nxyz /= 1) THEN
-          aah(is+ncomp+nexchange,is+ncomp+nexchange,jx) = alf(ind2,is+ncomp+nexchange,2)
+          aah(is+ncomp+nexchange,is+ncomp+nexchange,jx) = alf(ind2,is+ncomp+nexchange,JAC_CENTER)
         END IF
       END DO
       
     END IF
+END BLOCK blk_inactive_jacobian
     
+    blk_matrix_insertion: BLOCK
     CALL SYSTEM_CLOCK(COUNT=phase_end)
     dt_local = REAL(phase_end-phase_start,REAL64)/REAL(count_rate,REAL64)
     local_wall_total = local_wall_total + dt_local
@@ -1850,8 +1893,8 @@ DO jy = 1,ny
          if(jx.eq.1) then
              do irow =1,neqn
              do jcol = 1,neqn
-               blockm(irow,jcol)=alf(jcol,irow,2)
-               blockr(irow,jcol)=alf(jcol,irow,3)
+               blockm(irow,jcol)=alf(jcol,irow,JAC_CENTER)
+               blockr(irow,jcol)=alf(jcol,irow,JAC_EAST)
              end do
              end do
              call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc,blockm,INSERT_VALUES,ierr)
@@ -1859,8 +1902,8 @@ DO jy = 1,ny
          elseif(jx.eq.nx) then
              do irow =1,neqn
              do jcol = 1,neqn
-              blockl(irow,jcol)=alf(jcol,irow,1)
-              blockm(irow,jcol)=alf(jcol,irow,2)    
+              blockl(irow,jcol)=alf(jcol,irow,JAC_WEST)
+              blockm(irow,jcol)=alf(jcol,irow,JAC_CENTER)    
              end do
              end do
              call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc-1,blockl,INSERT_VALUES,ierr)
@@ -1868,9 +1911,9 @@ DO jy = 1,ny
          else
              do irow =1,neqn
              do jcol = 1,neqn
-              blockl(irow,jcol)=alf(jcol,irow,1)
-              blockm(irow,jcol)=alf(jcol,irow,2)
-              blockr(irow,jcol)=alf(jcol,irow,3)
+              blockl(irow,jcol)=alf(jcol,irow,JAC_WEST)
+              blockm(irow,jcol)=alf(jcol,irow,JAC_CENTER)
+              blockr(irow,jcol)=alf(jcol,irow,JAC_EAST)
              end do
              end do
              call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc-1,blockl,INSERT_VALUES,ierr)
@@ -1881,9 +1924,9 @@ DO jy = 1,ny
           IF (Switcheroo) THEN
             do ind  = 1,neqn
               do ind2 = 1,neqn
-                cch(ind,ind2,jx) = alf(ind2,ind,1)
-                aah(ind,ind2,jx) = alf(ind2,ind,2)
-                bbh(ind,ind2,jx) = alf(ind2,ind,3)
+                cch(ind,ind2,jx) = alf(ind2,ind,JAC_WEST)
+                aah(ind,ind2,jx) = alf(ind2,ind,JAC_CENTER)
+                bbh(ind,ind2,jx) = alf(ind2,ind,JAC_EAST)
               end do
             end do
           END IF
@@ -1895,9 +1938,9 @@ DO jy = 1,ny
          if (jy ==1) then
             do irow =1,neqn
             do jcol = 1,neqn
-             blockm(irow,jcol)=alf(jcol,irow,2)
-             blockr(irow,jcol)=alf(jcol,irow,3)
-             blockfr(irow,jcol)=alf(jcol,irow,5)
+             blockm(irow,jcol)=alf(jcol,irow,JAC_CENTER)
+             blockr(irow,jcol)=alf(jcol,irow,JAC_EAST)
+             blockfr(irow,jcol)=alf(jcol,irow,JAC_NORTH)
             end do
             end do
             call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc,blockm,INSERT_VALUES,ierr)
@@ -1906,9 +1949,9 @@ DO jy = 1,ny
          elseif (jy == ny) then
             do irow =1,neqn
             do jcol = 1,neqn
-             blockfl(irow,jcol)=alf(jcol,irow,4)
-             blockm(irow,jcol)=alf(jcol,irow,2)
-             blockr(irow,jcol)=alf(jcol,irow,3)
+             blockfl(irow,jcol)=alf(jcol,irow,JAC_SOUTH)
+             blockm(irow,jcol)=alf(jcol,irow,JAC_CENTER)
+             blockr(irow,jcol)=alf(jcol,irow,JAC_EAST)
             end do
             end do
             call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc-nx,blockfl,INSERT_VALUES,ierr)
@@ -1917,10 +1960,10 @@ DO jy = 1,ny
          else
             do irow =1,neqn
             do jcol = 1,neqn
-             blockfl(irow,jcol)=alf(jcol,irow,4)
-             blockm(irow,jcol)=alf(jcol,irow,2)
-             blockr(irow,jcol)=alf(jcol,irow,3)
-             blockfr(irow,jcol)=alf(jcol,irow,5)
+             blockfl(irow,jcol)=alf(jcol,irow,JAC_SOUTH)
+             blockm(irow,jcol)=alf(jcol,irow,JAC_CENTER)
+             blockr(irow,jcol)=alf(jcol,irow,JAC_EAST)
+             blockfr(irow,jcol)=alf(jcol,irow,JAC_NORTH)
             end do
             end do
             call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc-nx,blockfl,INSERT_VALUES,ierr)
@@ -1934,9 +1977,9 @@ DO jy = 1,ny
          if (jy ==1) then
             do irow =1,neqn
             do jcol = 1,neqn
-             blockl(irow,jcol)=alf(jcol,irow,1)
-             blockm(irow,jcol)=alf(jcol,irow,2)
-             blockfr(irow,jcol)=alf(jcol,irow,5)
+             blockl(irow,jcol)=alf(jcol,irow,JAC_WEST)
+             blockm(irow,jcol)=alf(jcol,irow,JAC_CENTER)
+             blockfr(irow,jcol)=alf(jcol,irow,JAC_NORTH)
             end do
             end do
             call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc-1,blockl,INSERT_VALUES,ierr)
@@ -1945,9 +1988,9 @@ DO jy = 1,ny
          elseif (jy == ny) then
             do irow =1,neqn
             do jcol = 1,neqn
-             blockfl(irow,jcol)=alf(jcol,irow,4)
-             blockl(irow,jcol)=alf(jcol,irow,1)
-             blockm(irow,jcol)=alf(jcol,irow,2)
+             blockfl(irow,jcol)=alf(jcol,irow,JAC_SOUTH)
+             blockl(irow,jcol)=alf(jcol,irow,JAC_WEST)
+             blockm(irow,jcol)=alf(jcol,irow,JAC_CENTER)
             end do
             end do
             call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc-nx,blockfl,INSERT_VALUES,ierr)
@@ -1956,10 +1999,10 @@ DO jy = 1,ny
          else
             do irow =1,neqn
             do jcol = 1,neqn
-             blockfl(irow,jcol)=alf(jcol,irow,4)
-             blockl(irow,jcol)=alf(jcol,irow,1)
-             blockm(irow,jcol)=alf(jcol,irow,2)
-             blockfr(irow,jcol)=alf(jcol,irow,5)
+             blockfl(irow,jcol)=alf(jcol,irow,JAC_SOUTH)
+             blockl(irow,jcol)=alf(jcol,irow,JAC_WEST)
+             blockm(irow,jcol)=alf(jcol,irow,JAC_CENTER)
+             blockfr(irow,jcol)=alf(jcol,irow,JAC_NORTH)
             end do
             end do
             call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc-nx,blockfl,INSERT_VALUES,ierr)
@@ -1973,10 +2016,10 @@ DO jy = 1,ny
          if (jy ==1) then
             do irow =1,neqn
             do jcol = 1,neqn
-             blockl(irow,jcol)=alf(jcol,irow,1)
-             blockm(irow,jcol)=alf(jcol,irow,2)
-             blockr(irow,jcol)=alf(jcol,irow,3)
-             blockfr(irow,jcol)=alf(jcol,irow,5)
+             blockl(irow,jcol)=alf(jcol,irow,JAC_WEST)
+             blockm(irow,jcol)=alf(jcol,irow,JAC_CENTER)
+             blockr(irow,jcol)=alf(jcol,irow,JAC_EAST)
+             blockfr(irow,jcol)=alf(jcol,irow,JAC_NORTH)
             end do
             end do
             call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc-1,blockl,INSERT_VALUES,ierr)
@@ -1986,10 +2029,10 @@ DO jy = 1,ny
          elseif (jy == ny) then
             do irow =1,neqn
             do jcol = 1,neqn
-             blockfl(irow,jcol)=alf(jcol,irow,4)
-             blockl(irow,jcol)=alf(jcol,irow,1)
-             blockm(irow,jcol)=alf(jcol,irow,2)
-             blockr(irow,jcol)=alf(jcol,irow,3)
+             blockfl(irow,jcol)=alf(jcol,irow,JAC_SOUTH)
+             blockl(irow,jcol)=alf(jcol,irow,JAC_WEST)
+             blockm(irow,jcol)=alf(jcol,irow,JAC_CENTER)
+             blockr(irow,jcol)=alf(jcol,irow,JAC_EAST)
             end do
             end do
             call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc-nx,blockfl,INSERT_VALUES,ierr)
@@ -1999,11 +2042,11 @@ DO jy = 1,ny
          else
             do irow =1,neqn
             do jcol = 1,neqn
-             blockfl(irow,jcol)=alf(jcol,irow,4)
-             blockl(irow,jcol)=alf(jcol,irow,1)
-             blockm(irow,jcol)=alf(jcol,irow,2)
-             blockr(irow,jcol)=alf(jcol,irow,3)
-             blockfr(irow,jcol)=alf(jcol,irow,5)
+             blockfl(irow,jcol)=alf(jcol,irow,JAC_SOUTH)
+             blockl(irow,jcol)=alf(jcol,irow,JAC_WEST)
+             blockm(irow,jcol)=alf(jcol,irow,JAC_CENTER)
+             blockr(irow,jcol)=alf(jcol,irow,JAC_EAST)
+             blockfr(irow,jcol)=alf(jcol,irow,JAC_NORTH)
             end do
             end do
             call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc-nx,blockfl,INSERT_VALUES,ierr)
@@ -2030,10 +2073,10 @@ DO jy = 1,ny
     CALL SYSTEM_CLOCK(COUNT=phase_end)
     dt_insert = REAL(phase_end-phase_start,REAL64)/REAL(count_rate,REAL64)
     insert_wall_total = insert_wall_total + dt_insert
+    END BLOCK blk_matrix_insertion
   END DO  ! End of JX loop
-END DO    ! End of JY loop
+END DO loop_grid_y
 
-900 CONTINUE
 
 1077 FORMAT(12(1X,1PE10.3))
 
@@ -2060,4 +2103,15 @@ END DO    ! End of JY loop
 ! ******************end construction for PETSc matrix ********************
 
 RETURN
+
+CONTAINS
+  FUNCTION migration_deriv(conductivity, sigma, gradient, dsigma, dconductivity, dgradient) RESULT(value)
+    REAL(DP), INTENT(IN) :: conductivity, sigma, gradient, dsigma, dconductivity, dgradient
+    REAL(DP) :: value, fraction
+    value = 0.0d0
+    IF (conductivity > 0.0d0) THEN
+      fraction = sigma/conductivity
+      value = (dsigma - fraction*dconductivity)*(gradient/conductivity) + fraction*dgradient
+    END IF
+  END FUNCTION migration_deriv
 END SUBROUTINE AssembleGlobal

@@ -45,7 +45,7 @@
     
 SUBROUTINE os3d_newton(ncomp,nspec,nkin,nrct,ngas,ikin,       &
     nexchange,nexch_sec,nsurf,nsurf_sec,npot,ndecay,neqn,igamma,   & 
-    delt,corrmax,jx,jy,jz,iterat,icvg,nx,ny,nz,time,AqueousToBulk)
+    delt,corrmax,jx,jy,jz,ikph,iko2,iterat,icvg,nx,ny,nz,time,AqueousToBulk)
 USE crunchtype
 USE runtime, ONLY: H2Opresent, Duan, Duan2006
 USE params
@@ -100,6 +100,8 @@ INTEGER(I4B), INTENT(IN)                      :: igamma
 INTEGER(I4B), INTENT(IN)                      :: jx
 INTEGER(I4B), INTENT(IN)                      :: jy
 INTEGER(I4B), INTENT(IN)                      :: jz
+INTEGER(I4B), INTENT(IN)                      :: ikph
+INTEGER(I4B), INTENT(IN)                      :: iko2
 INTEGER(I4B), INTENT(OUT)                     :: iterat
 INTEGER(I4B), INTENT(OUT)                     :: icvg
 
@@ -183,8 +185,8 @@ DO ne = 1,newton
   CALL jacsurf_local(ncomp,nsurf,nsurf_sec,jx,jy,jz)
   CALL JacPotentialLocal(ncomp,nsurf,nsurf_sec,npot,jx,jy,jz)
 
-  CALL reaction(ncomp,nkin,nrct,nspec,nexchange,nsurf,ndecay,jx,jy,jz,delt,time)
-  CALL jacmin(ncomp,nspec,nexchange,nsurf,nkin,nrct,jx,jy,jz,time,round)
+  CALL reaction(ncomp,nkin,nrct,nspec,nexchange,nsurf,ndecay,jx,jy,jz,ikph,iko2,delt,time)
+  CALL jacmin(ncomp,nspec,nexchange,nsurf,nkin,nrct,jx,jy,jz,ikph,iko2,time,round)
     
   CALL reactkin(ncomp,nspec,nrct,ikin,jx,jy,jz,AqueousToBulk,time)
   CALL jacrkin(ncomp,nspec,nrct,ikin,jx,jy,jz,AqueousToBulk)

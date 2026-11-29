@@ -300,7 +300,7 @@ DO k=1,nrct
    DO jx=1,nx
       DO jy=1,ny
          DO jz=1,nz
-            CALL reaction(ncomp,nkin,nrct,nspec,nexchange,nsurf,ndecay,jx,jy,jz,delt,realtime)
+            CALL reaction(ncomp,nkin,nrct,nspec,nexchange,nsurf,ndecay,jx,jy,jz,ikph,iko2,delt,realtime)
             CALL satcalc(ncomp,nrct,jx,jy,jz)
             WRITE(33,432) silog(1,k)
          END DO

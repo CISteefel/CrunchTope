@@ -130,8 +130,8 @@ DO ne = 1,newton
   CALL jacsurf_local(ncomp,nsurf,nsurf_sec,jx,jy,jz)
   CALL JacPotentialLocal(ncomp,nsurf,nsurf_sec,npot,jx,jy,jz)
 
-  CALL reaction(ncomp,nkin,nrct,nspec,nexchange,nsurf,ndecay,jx,jy,jz,delt,time)
-  CALL jacmin(ncomp,nspec,nexchange,nsurf,nkin,nrct,jx,jy,jz,time)
+  CALL reaction(ncomp,nkin,nrct,nspec,nexchange,nsurf,ndecay,jx,jy,jz,ikph,iko2,delt,time)
+  CALL jacmin(ncomp,nspec,nexchange,nsurf,nkin,nrct,jx,jy,jz,ikph,iko2,time,round)
     
   CALL reactkin(ncomp,nspec,nrct,ikin,jx,jy,jz,AqueousToBulk,time)
   CALL jacrkin(ncomp,nspec,nrct,ikin,jx,jy,jz,AqueousToBulk)

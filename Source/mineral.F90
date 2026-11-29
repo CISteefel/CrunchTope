@@ -270,6 +270,7 @@ MODULE mineral
   LOGICAL(LGT)                              :: SaltCreep
   LOGICAL(LGT)                              :: CalciteCreep
   LOGICAL(LGT)                              :: SerpentineFracture
+  LOGICAL(LGT)                              :: Stillwater
   LOGICAL(LGT)                              :: MeterScaleFracture_Veins
   LOGICAL(LGT)                              :: BatchReactor
   LOGICAL(LGT)                              :: BatchReactor2

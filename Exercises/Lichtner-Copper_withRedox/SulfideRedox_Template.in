@@ -1,0 +1,304 @@
+TITLE
+Template for sulfide oxidation (2D section)
+END
+
+DATABASE
+Stillwater.dbs
+END
+
+RUNTIME
+time_units          days
+timestep_max        0.1
+timestep_init       1.d-13
+correction_max      2.0
+time_tolerance      0.0002
+debye-huckel        true
+database_sweep      false
+speciate_only       false
+lag_activity        false
+gimrt               true
+graphics            tecplot
+master_variable     O2(aq)
+hindmarsh           false
+solver              direct
+PC                  ilu
+PClevel             5
+GIMRT_PC            bjacobi
+GIMRT_PClevel       0
+GIMRT_solver        gmres
+screen_output       50
+ResidualTolerance   1.0E-08
+aqueousdatabase     Fe_redox_aqueous_v5_5_kunits.dbs
+save_restart        coppersulfide1.rst
+!!! restart             coppersulfide1.rst  append
+Stillwater          true
+END
+
+OUTPUT
+time_units               years
+spatial_profile_at_time  1.00
+!!!4.0  5.0 
+!!! 6.0 7.0 8.0 9.0 10.0
+!!! 1.00  1.50  2.00 2.50 3.00
+
+!!! NOTE: Grid location following should be the production well 
+time_series_at_node      StillwaterLeach.out  16 27 1
+!!! time_series_at_node      StillwaterLeach.out  20 19 1
+
+time_series_print        Ni++ Cu++ pH
+time_series_interval     1  
+!!! MakeMovie       true
+END
+
+MINERALS
+!!! Pentlandite Chalcopyrite Chromite Olivine OPX Plagioclase Pyrrhotite Serpentine
+Pentlandite_Stillwater -label stillwater -rate  -8.00
+Chalcopyrite  -label acero               -rate  -5.52
+Chromite      -label default             -rate  -10.00
+Fo80          -label pygcc               -rate  -11.00
+En80          -label pygcc               -rate  -11.00
+An80          -label pygcc               -rate  -11.00
+Pyrrhotite    -label bestguess           -rate  -7.00
+Serp90        -label pygcc               -rate  -11.00
+
+Sulfur(s)     -label default             -rate  -8.00
+
+Pyrite        -label williamson          -rate  -8.90 
+Pyrite        -label testing_inhibition  -rate  -8.90
+Chalcocite    -label simpleTST           -rate  -9.00
+Covellite     -label simpleTST           -rate  -6.00
+!!! Bornite       -label simpleTST           -rate  -5.30
+!!! Digenite      -label simpleTST           -rate  -7.00
+
+Goethite    -label default     -rate  -8.00 
+Kaolinite   -label default     -rate  -39.00 
+SiO2(am)    -label default     -rate  -7.00
+Gypsum      -label default     -rate  -6.00
+Ni(OH)2     -label stillwater  -rate  -6.00
+
+!!! Muscovite   -label default   -rate  -39.00
+!!! Quartz      -label default   -rate  -10.00
+!!! Jarosite    -label default   -rate  -37.00
+!!! Jurbanite   -label default   -rate  -37.00 
+!!! Alunite     -label default   -rate  -37.00 
+
+END
+
+DISCRETIZATION 
+xzones  30   1.0 
+yzones  40   1.0
+END
+
+AQUEOUS_KINETICS
+FeII_oxidation                               
+!!! HS_O2_oxidation                              
+!!! HS_Fe3_oxidation                            
+END
+ 
+Condition initial_condition 
+temperature      25.0
+porosity         0.03
+Na+              0.01
+Cl-              0.01   
+pH               5.5
+O2(aq)           O2(g)    1.d-10
+Ca++             1.d-04
+Ni++             1.d-08
+Cu++             1.d-08
+Al+++            Kaolinite           
+Fe+++            Goethite
+Fe++             1.d-06
+SiO2(aq)         1.d-05
+HCO3-            CO2(g)   1.d-03    
+SO4--            5.d-04   
+Tracer           0.0001
+H2O              55.50843506
+
+Pentlandite_Stillwater 0.00  1.0
+Sulfur(s)      0.00  1.0
+Serp90         0.00  1.0 
+An80           0.00  1.0 
+Fo80           0.00  1.0 
+En80           0.00  1.0
+
+Chalcopyrite   0.00  1.0
+Pyrite         0.00  1.0
+Chalcocite     0.00  1.0
+Covellite      0.00  1.0
+Pyrrhotite     0.00  1.0  
+
+Goethite       0.00  1.00
+Kaolinite      0.00  100.0
+SiO2(am)       0.0   100.0
+Gypsum         0.0   1.00
+Ni(OH)2        0.0   1.00
+
+END
+
+Condition leach_solution    Composition of leach solution at injection well
+temperature      25.0
+porosity         0.03
+Na+              0.01
+Cl-              0.01   
+pH               1.00
+O2(aq)           O2(g)    1.d-01
+Ca++             1.d-06
+Ni++             1.d-08
+Cu++             1.d-08
+Al+++            Kaolinite           
+Fe+++            Goethite
+Fe++             1.d-06
+SiO2(aq)         1.d-06
+HCO3-            CO2(g)   1.d-03    
+SO4--            5.d-05   
+Tracer           0.0001
+H2O              55.50843506
+
+Pentlandite_Stillwater 0.00  1.0
+Sulfur(s)      0.00  1.0
+Serp90         0.00  1.0 
+An80           0.00  1.0 
+Fo80           0.00  1.0 
+En80           0.00  1.0
+
+Chalcopyrite   0.00  1.0
+Pyrite         0.00  1.0
+Chalcocite     0.00  1.0
+Covellite      0.00  1.0
+Pyrrhotite     0.00  1.0  
+
+Goethite       0.00  1.00
+Kaolinite      0.00  100.0
+SiO2(am)       0.0   100.0
+Gypsum         0.0   1.00
+Ni(OH)2        0.0   1.00
+
+END
+
+INITIAL_CONDITIONS
+readinitialconditions   Stillwater_30x40_8_minerals.txt
+!!! initial_condition  1-40  1-30  1-1
+END
+
+BOUNDARY_CONDITIONS
+X_begin   initial_condition  Flux 
+X_end     initial_condition  Flux 
+Y_begin   initial_condition  Flux 
+Y_end     initial_condition  Flux 
+END
+
+TRANSPORT
+time_units      seconds
+distance_units  meters
+diffusion       1.d-10
+dispersivity    0.01   0.0
+END
+
+FLOW
+time_units          years
+distance_units      meters
+calculate_flow      true
+
+permeability_X      1.D-15  default
+permeability_Y      1.D-15  default 
+permeability_X      0.d0    zone  0-0    1-40  1-1
+permeability_X      0.d0    zone  31-31  1-40  1-1
+permeability_Y      0.d0    zone  1-30   41-41 1-1
+permeability_Y      0.d0    zone  1-30   0-0   1-1 
+
+pressure            1.0      default 
+pumpunits           liter_sec
+pump                0.1   leach_solution     8   17  1
+pump               -0.1   leach_solution     16  27  1    
+gravity             90.0  90.0  90.0  down 
+
+!!! constant_flow       1.0  0.0         !!! Only use this if you do NOT want to calculate flow
+END
+
+POROSITY
+fix_porosity     0.03
+porosity_update  false
+END
+
+TEMPERATURE
+set_temperature  25.0
+END
+
+PRIMARY_SPECIES
+H2O
+Na+          
+Cl-         
+pH         
+O2(aq)        
+Ca++      
+Ni++      
+Cu++        
+Al+++                
+Fe+++       
+Fe++         
+SiO2(aq)    
+HCO3-             
+SO4--         
+Tracer       
+END
+
+SECONDARY_SPECIES
+OH-
+CO2(aq)
+CO3--
+CaCO3(aq)
+CaHCO3+
+!!! Fe++
+HS-
+H2S(aq)
+S--
+HSO4-
+H2SO4(aq)
+Al(OH)2+
+AlO2-
+AlOH++
+CaOH+
+CaSO4(aq)
+CuCl+
+CuCl2(aq)
+CuOH+
+CuSO4(aq)
+CaCl+
+CaCl2(aq)
+FeCl+
+FeCl2(aq)
+FeOH+
+Fe(OH)2(aq)
+Fe(OH)2+
+Fe(OH)3(aq)
+Fe(OH)3-
+Fe(OH)4-
+FeSO4(aq)
+FeSO4+
+Fe(SO4)2-
+H2SiO4--
+HAlO2(aq)
+Cu+
+Ni(OH)2(aq) 
+Ni(OH)3-
+NiCl+
+NiSO4(aq)
+MgSO4(aq)
+MgOH+
+END
+
+GASES
+O2(g)
+H2S(g)
+CO2(g)
+END
+
+!!AQUEOUS_KINETICS
+!!END
+
+ION_EXCHANGE
+END
+
+SURFACE_COMPLEXATION
+END
+

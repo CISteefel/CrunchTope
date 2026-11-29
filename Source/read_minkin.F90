@@ -1,17 +1,17 @@
 !!! *** Copyright Notice ***
-!!! �CrunchFlow�, Copyright (c) 2016, The Regents of the University of California, through Lawrence Berkeley National Laboratory
-!!! (subject to receipt of any required approvals from the U.S. Dept. of Energy).� All rights reserved.
-!!!�
+!!! CrunchFlow, Copyright (c) 2016, The Regents of the University of California, through Lawrence Berkeley National Laboratory
+!!! (subject to receipt of any required approvals from the U.S. Dept. of Energy). All rights reserved.
+!!!
 !!! If you have questions about your rights to use or distribute this software, please contact
-!!! Berkeley Lab's Innovation & Partnerships Office at��IPO@lbl.gov.
-!!!�
-!!! NOTICE.� This Software was developed under funding from the U.S. Department of Energy and the U.S. Government
+!!! Berkeley Lab's Innovation & Partnerships Office atIPO@lbl.gov.
+!!!
+!!! NOTICE. This Software was developed under funding from the U.S. Department of Energy and the U.S. Government
 !!! consequently retains certain rights. As such, the U.S. Government has been granted for itself and others acting
 !!! on its behalf a paid-up, nonexclusive, irrevocable, worldwide license in the Software to reproduce, distribute copies to the public,
 !!! prepare derivative works, and perform publicly and display publicly, and to permit other to do so.
 !!!
 !!! *** License Agreement ***
-!!! �CrunchFlow�, Copyright (c) 2016, The Regents of the University of California, through Lawrence Berkeley National Laboratory)
+!!! CrunchFlow, Copyright (c) 2016, The Regents of the University of California, through Lawrence Berkeley National Laboratory)
 !!! subject to receipt of any required approvals from the U.S. Dept. of Energy).  All rights reserved."
 !!!
 !!! Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
@@ -86,7 +86,7 @@ INTEGER(I4B)                                                :: npar
 INTEGER(I4B)                                                :: nreac
 INTEGER(I4B)                                                :: i
 INTEGER(I4B)                                                :: k
-INTEGER(I4B)                                                :: ksave
+INTEGER(I4B)                                                :: kmin
 INTEGER(I4B)                                                :: lsave
 INTEGER(I4B)                                                :: ik
 INTEGER(I4B)                                                :: ndep
@@ -139,50 +139,52 @@ REAL(DP), DIMENSION(:), ALLOCATABLE                         :: halfsat_tmp
 !REAL(DP), DIMENSION(:,:), ALLOCATABLE                       :: indx
 
 character (len=mls)                                         :: biomass
-integer(i4b)                                                :: ios, im, ib, count_ib
+integer(i4b)                                                :: ios, im, ib
 integer(i4b),dimension(:),allocatable                       :: workint
 
 namelist /BiomassDecay/                                        biomass
 
 
-imonod = 0
-kmonod = 0
+blk_initialization: BLOCK
+  imonod = 0
+  kmonod = 0
 
-JacobianNumerical = .FALSE.
+  JacobianNumerical = .FALSE.
 
-ALLOCATE(name(mpre))
-ALLOCATE(namspecies(50))
-ALLOCATE(dep_tmp(mpre))
-!!ALLOCATE(iuser(8))
-ALLOCATE(iuser(7))
-ALLOCATE(rinhibit_tmp(mcomp+mspec))
-ALLOCATE(rpassivate_tmp(mcomp+mspec))
-ALLOCATE(halfsat_tmp(mcomp+mspec))
+  ALLOCATE(name(mpre))
+  ALLOCATE(namspecies(50))
+  ALLOCATE(dep_tmp(mpre))
+  !!ALLOCATE(iuser(8))
+  ALLOCATE(iuser(7))
+  ALLOCATE(rinhibit_tmp(mcomp+mspec))
+  ALLOCATE(rpassivate_tmp(mcomp+mspec))
+  ALLOCATE(halfsat_tmp(mcomp+mspec))
 
-IF (ALLOCATED(namAssociate)) THEN
-  DEALLOCATE(namAssociate)
-  ALLOCATE(namAssociate(mrct))
-ELSE
-  ALLOCATE(namAssociate(mrct))
-END IF
+  IF (ALLOCATED(namAssociate)) THEN
+    DEALLOCATE(namAssociate)
+    ALLOCATE(namAssociate(mrct))
+  ELSE
+    ALLOCATE(namAssociate(mrct))
+  END IF
 
-IF (ALLOCATED(mintype)) THEN
-  DEALLOCATE(mintype)
-  ALLOCATE(mintype(nkin+50))
-ELSE
-  ALLOCATE(mintype(nkin+50))
-END IF
-! initialize to 0 (not biomass)
-mintype(:)=0
+  IF (ALLOCATED(mintype)) THEN
+    DEALLOCATE(mintype)
+    ALLOCATE(mintype(MAX(nm,mrct)+50))
+  ELSE
+    ALLOCATE(mintype(MAX(nm,mrct)+50))
+  END IF
+  ! initialize to 0 (not biomass)
+  mintype(:)=0
 
-!ALLOCATE(sto(50))
-!ALLOCATE(ax(mreact*mrct,mreact*mrct))
-!ALLOCATE(ainv(mreact*mrct,mreact*mrct))
-!ALLOCATE(bx(mreact*mrct,mreact*mrct))
-!ALLOCATE(yx(mreact*mrct))
-!ALLOCATE(indx(mreact*mrct))
+  !ALLOCATE(sto(50))
+  !ALLOCATE(ax(mreact*mrct,mreact*mrct))
+  !ALLOCATE(ainv(mreact*mrct,mreact*mrct))
+  !ALLOCATE(bx(mreact*mrct,mreact*mrct))
+  !ALLOCATE(yx(mreact*mrct))
+  !ALLOCATE(indx(mreact*mrct))
 
-n0 = mreact*mrct
+  n0 = mreact*mrct
+END BLOCK blk_initialization
 
 OPEN(UNIT=18,FILE=data1,STATUS='old',err=334)
 REWIND nout
@@ -194,7 +196,8 @@ nreac = 0
 
 LocalEquilibrium = .FALSE.
 
-100 READ(nout,'(a)',END=300) zone
+loop_input: DO
+READ(nout,'(a)',END=300) zone
 
 iuser = 0
 
@@ -202,51 +205,53 @@ id = 1
 iff = mls
 CALL sschaine(zone,id,iff,ssch,ids,ls)
 
-IF(ls /= 0) THEN
-  !is        lzs=ls
-  !is        call convan(ssch,lzs,res)
+IF (ls == 0) CYCLE loop_input
+
+blk_mineral_index: BLOCK
+  ! nkin counts unique minerals; kmin identifies the current mineral.
+  kmin = 0
   DO k = 1,nkin
     IF (ssch == nammin_tmp(k)) THEN
-      !!  Mineral already loaded -- treat as parallel reaction
-      nreactmin(k) = nreactmin(k) + 1
-      npar = npar + 1
-      ksave = k
-      IF (nreactmin(k) > mreact) THEN
-        WRITE(*,*)
-        WRITE(*,*) ' Parameter "mreact" dimensioned too small'
-        WRITE(*,*) ' Number of parallel reactions = ',nreactmin(k)
-        WRITE(*,*) ' Dimension for parallel reactions = ', mreact
-        WRITE(*,*)
-        READ(*,*)
-        STOP
-      END IF
-      GO TO 110
+      kmin = k
+      EXIT
     END IF
   END DO
-  nkin = nkin + 1
-  namAssociate(nkin) = ' '
-  ksave = nkin
-  nammin_tmp(nkin) = ssch
-  IF (nkin > nm) THEN
-    WRITE(*,*)
-    WRITE(*,*) ' Parameter "NM" dimensioned too small'
-    WRITE(*,*) ' Number of kinetic mineral reactions = ',nkin
-    WRITE(*,*) ' Dimension for minerals              = ',nm
-    WRITE(*,*)
-    READ(*,*)
+
+  IF (kmin == 0) THEN
+    IF (nkin >= MIN(nm,SIZE(nammin_tmp),SIZE(namAssociate),SIZE(nreactmin))) THEN
+      WRITE(*,*) ' Mineral capacity exceeded; requested count = ',nkin+1
+      STOP
+    END IF
+    nkin = nkin + 1
+    kmin = nkin
+    nammin_tmp(kmin) = ssch
+    namAssociate(kmin) = ' '
+    nreactmin(kmin) = 0
+  END IF
+
+  npar = nreactmin(kmin) + 1
+  IF (npar > mreact) THEN
+    WRITE(*,*) ' Parameter "mreact" dimensioned too small'
+    WRITE(*,*) ' Mineral = ',TRIM(nammin_tmp(kmin))
+    WRITE(*,*) ' Number of parallel reactions = ',npar
+    WRITE(*,*) ' Dimension for parallel reactions = ',mreact
     STOP
   END IF
-  nreactmin(k) = 1
-  npar = 1
+  nreactmin(kmin) = npar
+  np = npar
   lsave = ls
+END BLOCK blk_mineral_index
 
-  IF (ispeciate == 1 .OR. igenericrates == 1) GO TO 555
+! Preserve one namrl entry per input reaction, including parallel reactions.
+IF (mnrl >= SIZE(namrl)) THEN
+  WRITE(*,*) ' Reaction list capacity exceeded; requested count = ',mnrl+1
+  STOP
+END IF
+mnrl = mnrl + 1
+namrl(mnrl) = nammin_tmp(kmin)
+IF (ispeciate == 1 .OR. igenericrates == 1) CYCLE loop_input
 
-  !        write(*,*)
-  !        write(*,*) ' Nkin = ',nkin
-  !        write(*,*) ' Mineral = ',ssch(1:lsave)
-  !        write(*,*)
-
+blk_input_options: BLOCK
   !  Look for various options
   !  Current options include:
   !        -label        if not present, assume default -- points to a database entry
@@ -259,39 +264,45 @@ IF(ls /= 0) THEN
   !!CIS(6/08/09)
   !!       -associate    link a particular mineral/mineral rate law to the volume fraction of another
 
-  110   DO i = 1,ncomp
-    itot_min(i,npar,nkin) = 0
-    itot_monod(i,npar,nkin) = 0
-    itot_inhibit(i,npar,nkin) = 0
-  END DO
-  DO ik = 1,ncomp+nspec
-    depend(ik,npar,nkin) = 0.0
-  END DO
+  itot_min(:,npar,kmin) = 0
+  itot_monod(:,npar,kmin) = 0
+  itot_inhibit(:,npar,kmin) = 0
+  depend(:,npar,kmin) = 0.0d0
+  imonod(:,npar,kmin) = 0
+  kmonod(:,npar,kmin) = 0
+  halfsat(:,npar,kmin) = 0.0d0
+  inhibit(:,npar,kmin) = 0
+  rinhibit(:,npar,kmin) = 0.0d0
+  nmonod(npar,kmin) = 0
+  ninhibit(npar,kmin) = 0
 
-  rlabel(npar,nkin) = 'default'
-  crossaff(npar,nkin) = 'none'
-  kcrossaff(npar,nkin) = 0
-  ssa(npar,nkin) = 0.0
+  dummy1 = zone
+  rlabel(npar,kmin) = 'default'
+  crossaff(npar,kmin) = 'none'
+  kcrossaff(npar,kmin) = 0
+  ssa(npar,kmin) = 0.0
 
   ndep = 0
   monod = 0
 
-  111   id = ids + ls
+  loop_options: DO
+  id = ids + ls
   CALL sschaine(zone,id,iff,ssch,ids,ls)
 
   IF (ls == 0) THEN      !  End of line, now search database for mineral
-    GO TO 425
+    EXIT loop_options
   END IF
 
-  IF (ssch == '-label') THEN
+  SELECT CASE (ssch)
+  CASE ('-label')
     id = ids + ls
     CALL sschaine(zone,id,iff,ssch,ids,ls)
-    rlabel(npar,nkin) = ssch
+    rlabel(npar,kmin) = ssch
 
-  ELSE IF (ssch == '-local_equilibrium' .OR. ssch == '-equilibrium' .OR. ssch == '-localequilibrium') THEN
-    LocalEquilibrium(nkin) = .TRUE.
+  CASE ('-local_equilibrium', '-equilibrium', '-localequilibrium')
+    LocalEquilibrium(kmin) = .TRUE.
 
-  ELSE IF (ssch == '-SSA' .OR. ssch == '-ssa') THEN
+  CASE ('-SSA', '-ssa')
     id = ids + ls
     CALL sschaine(zone,id,iff,ssch,ids,ls)
     lzs = ls
@@ -305,16 +316,16 @@ IF(ls /= 0) THEN
       READ(*,*)
       STOP
     ELSE
-      ssa(npar,nkin) = DNUM(ssch)
+      ssa(npar,kmin) = DNUM(ssch)
     END IF
 
-  ELSE IF (ssch == '-cross_affinity') THEN
+  CASE ('-cross_affinity')
     id = ids + ls
     CALL sschaine(zone,id,iff,ssch,ids,ls)
     lzs = ls
-    crossaff(npar,nkin) = ssch
+    crossaff(npar,kmin) = ssch
 
-  ELSE IF (ssch == '-rate') THEN
+  CASE ('-rate')
     iuser(1) = 1
     id = ids + ls
     CALL sschaine(zone,id,iff,ssch,ids,ls)
@@ -330,11 +341,11 @@ IF(ls /= 0) THEN
       STOP
 
     ELSE
-      rate0(npar,nkin) = DNUM(ssch)
+      rate0(npar,kmin) = DNUM(ssch)
       continue
     END IF
 
-  ELSE IF (ssch == '-activation') THEN
+  CASE ('-activation')
 
     iuser(2) = 1
     id = ids + ls
@@ -350,14 +361,14 @@ IF(ls /= 0) THEN
       READ(*,*)
       STOP
     ELSE
-      ea(npar,nkin) = DNUM(ssch)
+      ea(npar,kmin) = DNUM(ssch)
     END IF
 
-  ELSE IF (ssch == '-dependence') THEN
+  CASE ('-dependence')
 
     iuser(3) = 1
     ndep = ndep + 1
-    namdep_nyf(ndep,npar,nkin) = ' '
+    namdep_nyf(ndep,npar,kmin) = ' '
     id = ids + ls
     CALL sschaine(zone,id,iff,ssch,ids,ls)
     ls_spec = ls
@@ -382,22 +393,17 @@ IF(ls /= 0) THEN
     END IF
     !  First, check to see if we are dealing with a total concentration
     dumstring = nam_depend
-    IF (dumstring(1:4) == 'tot_') THEN
-      CALL stringlen(dumstring,lss)
-      nam_depend = dumstring(5:lss)
-      itot_tmp = 1
-    ELSE
-      itot_tmp = 0
-    END IF
+    CALL strip_total(nam_depend,itot_tmp)
+    CALL stringlen(dumstring,lss)
     speciesfound = .false.
     DO i = 1,ncomp
       IF (ulab(i) == nam_depend) THEN
-        idepend(ndep,npar,nkin) = i
+        idepend(ndep,npar,kmin) = i
         speciesfound = .true.
-        namdep_nyf(ndep,npar,nkin) = 'found'
-        depend(ndep,npar,nkin) = depend_tmp
+        namdep_nyf(ndep,npar,kmin) = 'found'
+        depend(ndep,npar,kmin) = depend_tmp
         IF (itot_tmp == 1) THEN
-          itot_min(ndep,npar,nkin) = 1
+          itot_min(ndep,npar,kmin) = 1
         END IF
       END IF
     END DO
@@ -416,37 +422,42 @@ IF(ls /= 0) THEN
       !  If species is not among primary species, search later from list of secondary aqueous,
       !     exchange, and surface complex species (exchange and surface complexes not yet read)
 
-      namdep_nyf(ndep,npar,nkin) = nam_depend
-      depend(ndep,npar,nkin) = depend_tmp
+      namdep_nyf(ndep,npar,kmin) = nam_depend
+      depend(ndep,npar,kmin) = depend_tmp
 
     END IF
 
-  ELSE IF (ssch == '-type') THEN
+  CASE ('-type')
 
     iuser(4) = 1
     id = ids + ls
     CALL sschaine(zone,id,iff,ssch,ids,ls)
     lzs = ls
     CALL convan(ssch,lzs,res)
-    IF (ssch == 'tst') THEN
-      imintype(npar,nkin) = 1
-    ELSE IF (ssch == 'monod') THEN
-      imintype(npar,nkin) = 2
-    ELSE IF (ssch == 'nucleation') THEN
-      imintype(npar,nkin) = 10
-    ELSE IF (ssch == 'irreversible') THEN
-      imintype(npar,nkin) = 3
-    ELSE IF (ssch == 'ripening') THEN
-      imintype(npar,nkin) = 11
-    ELSE IF (ssch == 'tst_inhibition') THEN
-      imintype(npar,nkin) = 12
-    ELSE IF (ssch == 'tst_passivation') THEN
-      imintype(npar,nkin) = 13
-    ELSE
-      imintype(npar,nkin) = 1
-    END IF
+    SELECT CASE (ssch)
+    CASE ('tst')
+      imintype(npar,kmin) = 1
+    CASE ('monod')
+      imintype(npar,kmin) = 2
+    CASE ('monodbiomass')
+      imintype(npar,kmin) = 8
+    CASE ('biomassdecay')
+      imintype(npar,kmin) = 9
+    CASE ('nucleation')
+      imintype(npar,kmin) = 10
+    CASE ('irreversible')
+      imintype(npar,kmin) = 3
+    CASE ('ripening')
+      imintype(npar,kmin) = 11
+    CASE ('tst_inhibition')
+      imintype(npar,kmin) = 12
+    CASE ('tst_passivation')
+      imintype(npar,kmin) = 13
+    CASE DEFAULT
+      imintype(npar,kmin) = 1
+    END SELECT
 
-  ELSE IF (ssch == '-associate') THEN
+  CASE ('-associate')
 
     iuser(7) = 1
     id = ids + ls
@@ -454,213 +465,54 @@ IF(ls /= 0) THEN
     ls_mineral = ls
     lzs=ls
     CALL stringtype(ssch,lzs,res)
-    namAssociate(nkin) = ssch
+    namAssociate(kmin) = ssch
 
-  ELSE IF (ssch == '-monod_term' .OR. ssch == '-monod_terms') THEN
-
+  CASE ('-monod_term', '-monod_terms')
     iuser(5) = 1
-    id = ids + ls
-    CALL sschaine(zone,id,iff,ssch,ids,ls)
-    ls_monod = ls
-    lzs=ls
-    !          call convan(ssch,lzs,res)
-    CALL stringtype(ssch,lzs,res)
-    nam_monod = ssch
-    id = ids + ls
-    CALL sschaine(zone,id,iff,ssch,ids,ls)
-    CALL stringtype(ssch,lzs,res)
-    IF (res == 'a') THEN
-      WRITE(*,*)
-      WRITE(*,*) ' Looking for half-saturation constant for Monod term'
-      WRITE(*,*) ' Monod species',nam_monod(1:ls_monod)
-      WRITE(*,*) ' Mineral = ',namdum(1:lsave)
-      WRITE(*,*)
-      READ(*,*)
-      STOP
+    CALL read_input_pair('monod')
 
-    ELSE
-      halfsat_tmp(1) = DNUM(ssch)
-    END IF
-
-    !  First, check to see if we are dealing with a total concentration
-    dumstring = nam_monod
-    IF (dumstring(1:4) == 'tot_') THEN
-      CALL stringlen(dumstring,lss)
-      nam_monod = dumstring(5:lss)
-      itot_tmp = 1
-    ELSE
-      itot_tmp = 0
-    END IF
-    speciesfound = .false.
-    DO i = 1,ncomp
-      IF (ulab(i) == nam_monod) THEN
-        speciesfound = .true.
-        halfsat(i,npar,nkin) = halfsat_tmp(1)
-        IF (itot_tmp == 1) THEN
-          itot_min(i,npar,nkin) = 1
-        END IF
-      END IF
-    END DO
-    IF (speciesfound) THEN
-      CONTINUE
-    ELSE
-      DO ksp = 1,nspec
-        ik = ncomp + ksp
-        IF (ulab(ik) == nam_monod) THEN
-          speciesfound = .true.
-          halfsat(ik,npar,nkin) = halfsat_tmp(1)
-          IF (itot_tmp == 0) THEN
-            CONTINUE
-          ELSE
-            WRITE(*,*)
-            WRITE(*,*) ' Cannot specify total concentration for secondary species'
-            WRITE(*,*) ' in Monod rate law: ',dumstring(1:lss)
-            WRITE(*,*)
-            READ(*,*)
-            STOP
-          END IF
-        END IF
-      END DO
-      IF (speciesfound) THEN
-        CONTINUE
-      ELSE
-        WRITE(*,*)
-        WRITE(*,*) ' Cannot find species in Monod rate law: ',dumstring(1:lss)
-        WRITE(*,*)
-        READ(*,*)
-        STOP
-      END IF
-    END IF
-
-  ELSE IF (ssch == '-inhibition') THEN
-
+  CASE ('-inhibition')
     iuser(6) = 1
-    id = ids + ls
-    CALL sschaine(zone,id,iff,ssch,ids,ls)
-    ls_inhibit = ls
-    lzs=ls
-    !          call convan(ssch,lzs,res)
-    CALL stringtype(ssch,lzs,res)
-    nam_inhibit = ssch
-    id = ids + ls
-    CALL sschaine(zone,id,iff,ssch,ids,ls)
-    CALL stringtype(ssch,lzs,res)
-    IF (res == 'a') THEN
-      WRITE(*,*)
-      WRITE(*,*) ' Looking for inhibition constant for Monod term'
-      WRITE(*,*) ' Inhibiting species',nam_inhibit(1:ls_inhibit)
-      WRITE(*,*) ' Mineral = ',namdum(1:lsave)
-      WRITE(*,*)
-      READ(*,*)
-      STOP
-    ELSE
-      rinhibit_tmp(1) = DNUM(ssch)
-    END IF
+    CALL read_input_pair('inhibition')
 
-    !  First, check to see if we are dealing with a total concentration
-    dumstring = nam_inhibit
-    IF (dumstring(1:4) == 'tot_') THEN
-      CALL stringlen(dumstring,lss)
-      nam_inhibit = dumstring(5:lss)
-      itot_tmp = 1
-    ELSE
-      itot_tmp = 0
-    END IF
-
-    speciesfound = .false.
-    DO i = 1,ncomp
-      IF (ulab(i) == nam_inhibit) THEN
-        speciesfound = .true.
-        rinhibit(i,npar,nkin) = rinhibit_tmp(1)
-        IF (itot_tmp == 1) THEN
-          itot_min(i,npar,nkin) = 1
-        END IF
-      END IF
-    END DO
-    IF (speciesfound) THEN
-      CONTINUE
-    ELSE
-
-      DO ksp = 1,nspec
-        ik = ncomp + ksp
-        IF (ulab(ik) == nam_inhibit) THEN
-          speciesfound = .true.
-          rinhibit(ik,npar,nkin) = rinhibit_tmp(1)
-          IF (itot_tmp == 0) THEN
-            CONTINUE
-          ELSE
-            WRITE(*,*)
-            WRITE(*,*) ' Cannot specify total concentration for secondary species'
-            WRITE(*,*) ' in inhibition term: ',dumstring(1:lss)
-            WRITE(*,*)
-            READ(*,*)
-            STOP
-          END IF
-        END IF
-      END DO
-      IF (speciesfound) THEN
-        CONTINUE
-      ELSE
-        WRITE(*,*)
-        WRITE(*,*) ' Cannot find inhibiting species in rate law: ',dumstring(1:lss)
-        WRITE(*,*)
-        READ(*,*)
-        STOP
-      END IF
-
-    END IF
-
-  ELSE IF (ssch == '-biomass') THEN
+  CASE ('-biomass')
 
     ! label this mineral as biomass
     id = ids + ls
     lzs=ls
-    WRITE(*,*) ' Mineral = ',namdum(1:lsave),' is biomass.'
+    WRITE(*,*) ' Mineral = ',TRIM(nammin_tmp(kmin)),' is biomass.'
     WRITE(*,*) ' In the database, specify number of cells per mol of biomass in the molar volume field'
-    mintype(nkin) = 1
-  ELSE
+    mintype(kmin) = 1
+  CASE DEFAULT
     CONTINUE
-  END IF
+  END SELECT
 
-  GO TO 111
+  END DO loop_options
 
-  !  NOTE: "nkin" is number of reacting minerals (not number of rate laws)
-
-ELSE
-  GO TO 100
-END IF
+  ndepend(np,kmin) = ndep
+END BLOCK blk_input_options
 
 !    *********SEARCH FOR KINETIC MINERAL REACTION IN DATABASE**********
 
-425 np = npar
-
-ndepend(np,nkin) = ndep
-!      nmonod(np,nkin) = ndep
-
-
-555 mnrl = mnrl + 1
-namrl(mnrl) = nammin_tmp(nkin)
-!!WRITE(*,*) nammin_tmp(nkin)
-
-IF (ispeciate == 1 .OR. igenericrates == 1) GO TO 100
-
 REWIND 18
+dummy1 = ' '
 
 !          First, find end of the minerals section
 
-200 READ(18,'(a)') dummy1
+DO
+READ(18,'(a)',END=557) dummy1
 IF (dummy1 == 'Begin mineral kinetics') THEN
-  READ(18,'(a)') dummy1
-  GO TO 475
-ELSE
-  GO TO 200
+  READ(18,'(a)',END=557) dummy1
+  EXIT
 END IF
+END DO
 
-475 READ(18,'(a)',END=300) dummy1
+loop_database: DO
+READ(18,'(a)',END=557) dummy1
 
 IF (dummy1 == 'End of mineral kinetics') THEN
-  dumstring = nammin_tmp(nkin)
-  namdum = rlabel(np,nkin)
+  dumstring = nammin_tmp(kmin)
+  namdum = rlabel(np,kmin)
   CALL stringlen(namdum,lslabel)
   WRITE(*,*)
   WRITE(*,*) ' Kinetic mineral reaction not found in database'
@@ -672,7 +524,7 @@ IF (dummy1 == 'End of mineral kinetics') THEN
   STOP
 END IF
 
-tempmin = nammin_tmp(nkin)
+tempmin = nammin_tmp(kmin)
 id = 1
 iff = mls
 CALL sschaine(dummy1,id,iff,ssch,ids,ls)
@@ -683,7 +535,7 @@ CALL stringtype(ssch,lzs,res)
 !      write(*,*) ssch(1:ls)
 !      write(*,*) tempmin(1:ls)
 IF (ssch == tempmin) THEN
-  READ(18,'(a)',END=300) dummy1
+  READ(18,'(a)',END=557) dummy1
   id = 1
   iff = mls
   CALL sschaine(dummy1,id,iff,ssch,ids,ls)
@@ -693,13 +545,7 @@ IF (ssch == tempmin) THEN
     id = ids + ls
     CALL sschaine(dummy1,id,iff,ssch,ids,ls)
     IF (ssch /= '=') THEN
-      WRITE(*,*)
-      WRITE(*,*) ' Error in database reading "label" '
-      WRITE(*,*) ' Mineral = ',tempmin(1:lsave)
-      WRITE(*,*) ' Label = ',templabel(1:lenlabel)
-      WRITE(*,*)
-      READ(*,*)
-      STOP
+      CALL database_error(' Error in database reading "label" ')
     END IF
     id = ids + ls
     CALL sschaine(dummy1,id,iff,ssch,ids,ls)
@@ -708,664 +554,204 @@ IF (ssch == tempmin) THEN
     !          write(*,*) ssch
     !          write(*,*)
     !          write(*,*)
-    IF (ssch /= rlabel(np,nkin)) THEN
+    IF (ssch /= rlabel(np,kmin)) THEN
       CALL breakfind
-      GO TO 475
+      CYCLE loop_database
     END IF
-    templabel = rlabel(np,nkin)
+    templabel = rlabel(np,kmin)
     CALL stringlen(templabel,lenlabel)
 
-    READ(18,'(a)',END=300) dummy1
-    IF (iuser(4) == 0) THEN  ! No user input, so read
-      id = 1
-      iff = mls
-      CALL sschaine(dummy1,id,iff,ssch,ids,ls)
-      lzs=ls
-      !!!      CALL convan(ssch,lzs,res)
-
-      IF (ssch == 'type') THEN                              !! Read TYPE
-
-        id = ids + ls
+    blk_database_rate_type: BLOCK
+      READ(18,'(a)',END=557) dummy1
+      IF (iuser(4) == 0) THEN  ! No user input, so read
+        id = 1
+        iff = mls
         CALL sschaine(dummy1,id,iff,ssch,ids,ls)
-        IF (ssch == '=') THEN
+        lzs=ls
+        !!!      CALL convan(ssch,lzs,res)
+
+        IF (ssch == 'type') THEN                              !! Read TYPE
+
           id = ids + ls
           CALL sschaine(dummy1,id,iff,ssch,ids,ls)
-          IF (ssch == 'tst') THEN
-            imintype(npar,nkin) = 1
-          ELSE IF (ssch == 'monod' .OR. ssch == 'Monod' .OR. ssch == 'MONOD') THEN
-            imintype(npar,nkin) = 2
-          ELSE IF (ssch == 'nucleation') THEN
-            imintype(npar,nkin) = 10
-          ELSE IF (ssch == 'irreversible' .OR. ssch == 'Irreversible') THEN
-            imintype(npar,nkin) = 3
-          ELSE IF (ssch == 'PrecipitationOnly' .OR. ssch == 'Precipitationonly' .OR. ssch == 'precipitationonly') THEN
-            imintype(npar,nkin) = 4
-          ELSE IF (ssch == 'DissolutionOnly' .OR. ssch == 'Dissolutiononly' .OR. ssch == 'dissolutiononly') THEN
-            imintype(npar,nkin) = 5
-          ELSE IF (ssch == 'Forward' .OR. ssch == 'ForwardOnly' .OR. ssch == 'forwardonly') THEN
-            imintype(npar,nkin) = 6
-          ELSE IF (ssch == 'Reverse' .OR. ssch == 'ReverseOnly' .OR. ssch == 'reverseonly') THEN
-            imintype(npar,nkin) = 7
+          IF (ssch == '=') THEN
+            id = ids + ls
+            CALL sschaine(dummy1,id,iff,ssch,ids,ls)
+            SELECT CASE (ssch)
+            CASE ('tst')
+              imintype(npar,kmin) = 1
+            CASE ('monod', 'Monod', 'MONOD')
+              imintype(npar,kmin) = 2
+            CASE ('nucleation')
+              imintype(npar,kmin) = 10
+            CASE ('irreversible', 'Irreversible')
+              imintype(npar,kmin) = 3
+            CASE ('PrecipitationOnly', 'Precipitationonly', 'precipitationonly')
+              imintype(npar,kmin) = 4
+            CASE ('DissolutionOnly', 'Dissolutiononly', 'dissolutiononly')
+              imintype(npar,kmin) = 5
+            CASE ('Forward', 'ForwardOnly', 'forwardonly')
+              imintype(npar,kmin) = 6
+            CASE ('Reverse', 'ReverseOnly', 'reverseonly')
+              imintype(npar,kmin) = 7
 
-            ! biomass
-          ELSE IF (ssch == 'MonodBiomass' .OR. ssch == 'monodbiomass') THEN
-            imintype(npar,nkin) = 8
-            ! biomass end
+              ! biomass
+            CASE ('MonodBiomass', 'monodbiomass')
+              imintype(npar,kmin) = 8
+              ! biomass end
 
-            ! sergi: biomass decay
-          ELSE IF (ssch == 'BiomassDecay' .OR. ssch == 'biomassdecay') THEN
-            imintype(npar,nkin) = 9
+              ! sergi: biomass decay
+            CASE ('BiomassDecay', 'biomassdecay')
+              imintype(npar,kmin) = 9
 
-            ! CIS: TST + inhibition term
-          ELSE IF (ssch == 'TST_inhibition' .OR. ssch == 'tst_inhibition') THEN
-            imintype(npar,nkin) = 12
+              ! CIS: TST + inhibition term
+            CASE ('TST_inhibition', 'tst_inhibition')
+              imintype(npar,kmin) = 12
 
-            ! CIS: TST + passivation term
-          ELSE IF (ssch == 'TST_passivation' .OR. ssch == 'tst_passivation') THEN
-            imintype(npar,nkin) = 13
+              ! CIS: TST + passivation term
+            CASE ('TST_passivation', 'tst_passivation')
+              imintype(npar,kmin) = 13
 
-            ! sergi: biomass decay end
+              ! sergi: biomass decay end
+            CASE DEFAULT
+              CALL database_error('Rate type not recognized in database')
+            END SELECT
           ELSE
-            WRITE(*,*)
-            WRITE(*,*) 'Rate type not recognized in database'
-            WRITE(*,*) ' Mineral = ',tempmin(1:lsave)
-            WRITE(*,*) ' Label = ',templabel(1:lenlabel)
-            WRITE(*,*)
-            READ(*,*)
-            STOP
+            CALL database_error(' Error in database: Rate "type" ')
           END IF
+
         ELSE
-          WRITE(*,*)
-          WRITE(*,*) ' Error in database: Rate "type" '
-          WRITE(*,*) ' Mineral = ',tempmin(1:lsave)
-          WRITE(*,*) ' Label = ',templabel(1:lenlabel)
-          WRITE(*,*)
-          READ(*,*)
-          STOP
+          CALL database_error('  Error in database: Rate "type"')
         END IF
 
-      ELSE
-        WRITE(*,*)
-        WRITE(*,*) '  Error in database: Rate "type"'
-        WRITE(*,*) ' Mineral = ',tempmin(1:lsave)
-        WRITE(*,*) ' Label = ',templabel(1:lenlabel)
-        WRITE(*,*)
-        READ(*,*)
-        STOP
-      END IF
+      END IF                                                      ! If input by user, skip block above
+    END BLOCK blk_database_rate_type
 
-    END IF                                                      ! If input by user, skip block above
-
-    READ(18,'(a)',END=300) dummy1
-    IF (iuser(1) == 0) THEN ! No user input, so read
-      id = 1
-      iff = mls
-      CALL sschaine(dummy1,id,iff,ssch,ids,ls)
-      lzs=ls
-      CALL convan(ssch,lzs,res)
-      IF (ssch == 'rate(25c)') THEN                              !!  Read RATE
-        id = ids + ls
-        CALL sschaine(dummy1,id,iff,ssch,ids,ls)
-        IF (ssch == '=') THEN
-          id = ids + ls
-          CALL sschaine(dummy1,id,iff,ssch,ids,ls)
-          lzs = ls
-          CALL stringtype(ssch,lzs,res)
-          IF (res == 'a') THEN
-            WRITE(*,*)
-            WRITE(*,*) ' "Rate" should be followed by a number'
-            WRITE(*,*) ' Mineral = ',namdum(1:lsave)
-            WRITE(*,*) ' String = ',ssch(1:ls)
-            WRITE(*,*)
-            READ(*,*)
-            STOP
-          ELSE
-            rate0(npar,nkin) = DNUM(ssch)
-            continue
-          END IF
-        ELSE
-          WRITE(*,*)
-          WRITE(*,*) ' Error in database: Reaction "rate" '
-          WRITE(*,*) ' Mineral = ',tempmin(1:lsave)
-          WRITE(*,*) ' Label = ',templabel(1:lenlabel)
-          WRITE(*,*)
-          READ(*,*)
-          STOP
-        END IF
-      ELSE
-        WRITE(*,*)
-        WRITE(*,*) '  Error in database: Reaction "rate" '
-        WRITE(*,*) ' Mineral = ',tempmin(1:lsave)
-        WRITE(*,*) ' Label = ',templabel(1:lenlabel)
-        WRITE(*,*)
-        READ(*,*)
-        STOP
-      END IF
-
-    END IF                                                  ! If input by user, skip block above
-
-    READ(18,'(a)',END=300) dummy1
-    IF (iuser(2) == 0) THEN ! No user input, so read
-      id = 1
-      iff = mls
-      CALL sschaine(dummy1,id,iff,ssch,ids,ls)
-      lzs=ls
-      CALL convan(ssch,lzs,res)
-      IF (ssch == 'activation') THEN                         !! Read ACTIVATION ENERGY
-        id = ids + ls
-        CALL sschaine(dummy1,id,iff,ssch,ids,ls)
-        IF (ssch == '=') THEN
-          id = ids + ls
-          CALL sschaine(dummy1,id,iff,ssch,ids,ls)
-          lzs = ls
-          CALL stringtype(ssch,lzs,res)
-          IF (res == 'a') THEN
-            WRITE(*,*)
-            WRITE(*,*) ' "Activation" should be followed by a number'
-            WRITE(*,*) ' Mineral = ',namdum(1:lsave)
-            WRITE(*,*) ' String = ',ssch(1:ls)
-            WRITE(*,*)
-            READ(*,*)
-            STOP
-          ELSE
-            ea(np,nkin) = DNUM(ssch)
-          END IF
-        ELSE
-          WRITE(*,*)
-          WRITE(*,*) ' Error in database: Reaction "activation" '
-          WRITE(*,*) ' Mineral = ',tempmin(1:lsave)
-          WRITE(*,*) ' Label = ',templabel(1:lenlabel)
-          WRITE(*,*)
-          READ(*,*)
-          STOP
-        END IF
-      ELSE
-        WRITE(*,*)
-        WRITE(*,*) '  Error in database: Reaction "activation" '
-        WRITE(*,*) ' Mineral = ',tempmin(1:lsave)
-        WRITE(*,*) ' Label = ',templabel(1:lenlabel)
-        WRITE(*,*)
-        READ(*,*)
-        STOP
-      END IF
-
-    END IF                                                             !! If input by user, skip block above
-
-    IF (imintype(np,nkin) == 2) THEN                                   !! Read Monod parameters
-
-      !!    Look for Monod terms (species specification with half-saturation constants)
-
-      READ(18,'(a)',END=300) dummy1
-      IF (iuser(5) == 0) THEN ! No user input, so read
+    blk_database_rate_constant: BLOCK
+      READ(18,'(a)',END=557) dummy1
+      IF (iuser(1) == 0) THEN ! No user input, so read
         id = 1
         iff = mls
         CALL sschaine(dummy1,id,iff,ssch,ids,ls)
         lzs=ls
         CALL convan(ssch,lzs,res)
-        IF (ssch == 'monod_term' .OR. ssch == 'monod_terms') THEN
-          nmonod(np,nkin) = 0
+        IF (ssch == 'rate(25c)') THEN                              !!  Read RATE
           id = ids + ls
           CALL sschaine(dummy1,id,iff,ssch,ids,ls)
-          IF (ssch == ':') THEN
-            333             id = ids + ls
+          IF (ssch == '=') THEN
+            id = ids + ls
             CALL sschaine(dummy1,id,iff,ssch,ids,ls)
-            IF (ls /= 0) THEN
-              nmonod(np,nkin) = nmonod(np,nkin) + 1
-              IF (nmonod(np,nkin) > mpre) THEN
-                WRITE(*,*)
-                WRITE(*,*) ' Redimension parameter "mpre" in params.inc'
-                WRITE(*,*) ' Mpre = ',mpre
-                WRITE(*,*) ' Number of Monod terms = ', nmonod(np,nkin)
-                WRITE(*,*)
-                READ(*,*)
-                STOP
-              END IF
-              lzs = ls
-              !                    call convan(ssch,lzs,res)
-              CALL stringtype(ssch,lzs,res)
-              NAME(nmonod(np,nkin)) = ssch
-              id = ids + ls
-              CALL sschaine(dummy1,id,iff,ssch,ids,ls)
-              lzs = ls
-              CALL stringtype (ssch,lzs,res)
-              IF (res == 'a') THEN
-                WRITE(*,*)
-                WRITE(*,*) '  Error in database: Monod terms'
-                WRITE(*,*) ' Mineral = ',tempmin(1:lsave)
-                WRITE(*,*) ' Label = ',templabel(1:lenlabel)
-                WRITE(*,*)
-                READ(*,*)
-                STOP
-              ELSE
-                halfsat_tmp(nmonod(np,nkin)) = DNUM(ssch)
-              END IF
-              GO TO 333
+            lzs = ls
+            CALL stringtype(ssch,lzs,res)
+            IF (res == 'a') THEN
+              WRITE(*,*)
+              WRITE(*,*) ' "Rate" should be followed by a number'
+              WRITE(*,*) ' Mineral = ',namdum(1:lsave)
+              WRITE(*,*) ' String = ',ssch(1:ls)
+              WRITE(*,*)
+              READ(*,*)
+              STOP
+            ELSE
+              rate0(npar,kmin) = DNUM(ssch)
+              continue
             END IF
-
-            DO kk = 1,nmonod(np,nkin)
-              dumstring = NAME(kk)
-              IF (dumstring(1:4) == 'tot_') THEN
-                CALL stringlen(dumstring,lss)
-                NAME(kk) = dumstring(5:lss)
-                itot_tmp = 1
-              ELSE
-                itot_tmp = 0
-              END IF
-              IF (NAME(kk) == 'self' .OR. NAME(kk) == 'Self' .OR. NAME(kk) == 'SELF') THEN           !!  Rate depends on mineral concentration, mol/L
-
-                speciesfound = .TRUE.
-                kmonod(kk,np,k) = 1                                  !!  Flag to indicate that Monod rate depends on the mineral concentration itself
-                imonod(kk,np,k) = 0                                  !!  If cycling through species, this should tell the code (in Reaction.F90) to check kmonod(kk,np,k)
-                halfsat(kk,np,nkin) = halfsat_tmp(kk)
-
-              ELSE
-                !!              Check to see if name in Monod term is recognized as a species
-                speciesfound = .false.
-                DO i = 1,ncomp                                  !! Loop over primary species
-                  IF (ulab(i) == NAME(kk)) THEN
-                    imonod(kk,np,nkin) = i
-                    speciesfound = .true.
-                    halfsat(kk,np,nkin) = halfsat_tmp(kk)
-                    IF (itot_tmp == 1) THEN
-                      itot_monod(kk,np,nkin) = 1
-                    END IF
-                  END IF
-                END DO
-              END IF
-              IF (speciesfound) THEN
-                CONTINUE
-              ELSE
-                DO ksp = 1,nspec                              !! Loop over secondary species
-                  ik = ncomp + ksp
-                  IF (ulab(ik) == NAME(kk)) THEN
-                    imonod(kk,np,nkin) = ik
-                    speciesfound = .true.
-                    halfsat(kk,np,nkin) = halfsat_tmp(kk)
-                    IF (itot_tmp == 0) THEN
-                      CONTINUE
-                    ELSE
-                      WRITE(*,*)
-                      WRITE(*,*) ' Cannot specify total concentration for secondary species'
-                      WRITE(*,*) ' in Monod expression: ',dumstring(1:lss)
-                      WRITE(*,*)
-                      READ(*,*)
-                      STOP
-                    END IF
-                  END IF
-                END DO
-              END IF
-              IF (speciesfound) THEN
-                CONTINUE
-              ELSE
-                WRITE(*,*)
-                WRITE(*,*) ' Cannot find species in Monod expression: ',dumstring(1:lss)
-                dumstring = NAME(kk)
-                CALL stringlen(dumstring,llen)
-                WRITE(*,*) ' Looking for species: ',dumstring(1:llen)
-                WRITE(*,*)
-                READ(*,*)
-                STOP
-              END IF
-            END DO    !  End of loop through "monod" species
-
           ELSE
-            WRITE(*,*)
-            WRITE(*,*) ' Error in database: Monod terms '
-            WRITE(*,*) ' Mineral = ',tempmin(1:lsave)
-            WRITE(*,*) ' Label = ',templabel(1:lenlabel)
-            WRITE(*,*)
-            READ(*,*)
-            STOP
+            CALL database_error(' Error in database: Reaction "rate" ')
           END IF
         ELSE
-          WRITE(*,*)
-          WRITE(*,*) '  Error in database: Monod terms '
-          WRITE(*,*) ' Mineral = ',tempmin(1:lsave)
-          WRITE(*,*) ' Label = ',templabel(1:lenlabel)
-          WRITE(*,*)
-          READ(*,*)
-          STOP
+          CALL database_error('  Error in database: Reaction "rate" ')
         END IF
 
-      END IF        ! If input by user, skip block above
+      END IF                                                  ! If input by user, skip block above
+    END BLOCK blk_database_rate_constant
 
-      !  Look for inhibition terms
-
-      READ(18,'(a)',END=300) dummy1
-      IF (iuser(6) == 0) THEN ! No user input, so read
+    blk_database_activation: BLOCK
+      READ(18,'(a)',END=557) dummy1
+      IF (iuser(2) == 0) THEN ! No user input, so read
         id = 1
         iff = mls
         CALL sschaine(dummy1,id,iff,ssch,ids,ls)
         lzs=ls
         CALL convan(ssch,lzs,res)
-        IF (ssch == 'inhibition') THEN
-          ninhibit(np,nkin) = 0
+        IF (ssch == 'activation') THEN                         !! Read ACTIVATION ENERGY
           id = ids + ls
           CALL sschaine(dummy1,id,iff,ssch,ids,ls)
-          IF (ssch == ':') THEN
-            444             id = ids + ls
+          IF (ssch == '=') THEN
+            id = ids + ls
             CALL sschaine(dummy1,id,iff,ssch,ids,ls)
-            IF (ls /= 0) THEN
-              ninhibit(np,nkin) = ninhibit(np,nkin) + 1
-              IF (ninhibit(np,nkin) > mpre) THEN
-                WRITE(*,*)
-                WRITE(*,*) ' Redimension parameter "mpre" in params.inc'
-                WRITE(*,*) ' Mpre = ',mpre
-                WRITE(*,*) ' Number of inhibition terms', ninhibit(np,nkin)
-                WRITE(*,*)
-                READ(*,*)
-                STOP
-              END IF
-              lzs = ls
-              !                    call convan(ssch,lzs,res)
-              CALL stringtype(ssch,lzs,res)
-              NAME(ninhibit(np,nkin)) = ssch
-              id = ids + ls
-              CALL sschaine(dummy1,id,iff,ssch,ids,ls)
-              lzs = ls
-              CALL stringtype (ssch,lzs,res)
-              IF (res == 'a') THEN
-                WRITE(*,*)
-                WRITE(*,*) '  Error in database: Monod inhibition terms'
-                WRITE(*,*) ' Mineral = ',tempmin(1:lsave)
-                WRITE(*,*) ' Label = ',templabel(1:lenlabel)
-                WRITE(*,*)
-                READ(*,*)
-                STOP
-              ELSE
-                rinhibit_tmp(ninhibit(np,nkin)) = DNUM(ssch)
-              END IF
-              GO TO 444
+            lzs = ls
+            CALL stringtype(ssch,lzs,res)
+            IF (res == 'a') THEN
+              WRITE(*,*)
+              WRITE(*,*) ' "Activation" should be followed by a number'
+              WRITE(*,*) ' Mineral = ',namdum(1:lsave)
+              WRITE(*,*) ' String = ',ssch(1:ls)
+              WRITE(*,*)
+              READ(*,*)
+              STOP
+            ELSE
+              ea(np,kmin) = DNUM(ssch)
             END IF
-
-            DO kk = 1,ninhibit(np,nkin)
-              dumstring = NAME(kk)
-              IF (dumstring(1:4) == 'tot_') THEN
-                CALL stringlen(dumstring,lss)
-                NAME(kk) = dumstring(5:lss)
-                itot_tmp = 1
-              ELSE
-                itot_tmp = 0
-              END IF
-
-              speciesfound = .false.
-              DO i = 1,ncomp
-                IF (ulab(i) == NAME(kk)) THEN
-                  inhibit(kk,np,nkin) = i
-                  speciesfound = .true.
-                  rinhibit(kk,np,nkin) = rinhibit_tmp(kk)
-                  IF (itot_tmp == 1) THEN
-                    itot_inhibit(kk,np,nkin) = 1
-                  END IF
-                END IF
-              END DO
-              IF (speciesfound) THEN
-                CONTINUE
-              ELSE
-                DO ksp = 1,nspec
-                  ik = ncomp + ksp
-                  IF (ulab(ik) == NAME(kk)) THEN
-                    inhibit(kk,np,nkin) = ik
-                    speciesfound = .true.
-                    rinhibit(kk,np,nkin) = rinhibit_tmp(kk)
-                    IF (itot_tmp == 0) THEN
-                      CONTINUE
-                    ELSE
-                      WRITE(*,*)
-                      WRITE(*,*) ' Cannot specify total concentration for secondary species'
-                      WRITE(*,*) ' in Monod expression: ',dumstring(1:lss)
-                      WRITE(*,*)
-                      READ(*,*)
-                      STOP
-                    END IF
-                  END IF
-                END DO
-                IF (speciesfound) THEN
-                  CONTINUE
-                ELSE
-                  WRITE(*,*)
-                  WRITE(*,*) ' Cannot find species in Monod expression: ',dumstring(1:lss)
-                  dumstring = NAME(kk)
-                  CALL stringlen(dumstring,llen)
-                  WRITE(*,*) ' Looking for species: ',dumstring(1:llen)
-                  WRITE(*,*)
-                  READ(*,*)
-                  STOP
-                END IF
-              END IF
-            END DO    !  End of loop through "inhibiting" species
-
           ELSE
-            WRITE(*,*)
-            WRITE(*,*) ' Error in database: Monod inhibition terms '
-            WRITE(*,*) ' Mineral = ',tempmin(1:lsave)
-            WRITE(*,*) ' Label = ',templabel(1:lenlabel)
-            WRITE(*,*)
-            READ(*,*)
-            STOP
+            CALL database_error(' Error in database: Reaction "activation" ')
           END IF
-
         ELSE
-          WRITE(*,*)
-          WRITE(*,*) '  Error in database: Monod inhibition terms '
-          WRITE(*,*) ' Mineral = ',tempmin(1:lsave)
-          WRITE(*,*) ' Label = ',templabel(1:lenlabel)
-          WRITE(*,*)
-          READ(*,*)
+          CALL database_error('  Error in database: Reaction "activation" ')
+        END IF
+
+      END IF                                                             !! If input by user, skip block above
+    END BLOCK blk_database_activation
+
+    SELECT CASE (imintype(np,kmin))
+    CASE (2,8)
+      READ(18,'(a)',END=557) dummy1
+      IF (iuser(5) == 0) CALL read_pairs('monod')
+      IF (imintype(np,kmin) == 2) THEN
+        READ(18,'(a)',END=557) dummy1
+        IF (iuser(6) == 0) CALL read_pairs('inhibition')
+      END IF
+    CASE (9)  ! First-order biomass decay
+
+      blk_biomass_decay: BLOCK
+
+        IF (.NOT. ALLOCATED(biomass_decay)) THEN
+          ALLOCATE(biomass_decay(mreact,mrct))
+          biomass_decay = 0
+        END IF
+
+        ! Read biomass decay namelist
+        biomass = ' '
+        READ(18,NML=BiomassDecay,IOSTAT=ios)
+
+        IF (ios /= 0) THEN
+          WRITE(*,*) ' Error reading BiomassDecay namelist'
+          WRITE(*,*) ' Mineral: ',TRIM(nammin_tmp(kmin))
+          WRITE(*,*) ' IOSTAT: ',ios
           STOP
         END IF
 
-      END IF                                                !! If input by user, skip block above
-
-      ! biomass
-    ELSE IF (imintype(np,nkin) == 8) THEN                                   !! Read Monod + thermodynamic parameters
-
-      !!    Look for Monod terms (species specification with half-saturation constants)
-
-      READ(18,'(a)',END=300) dummy1
-      IF (iuser(5) == 0) THEN ! No user input, so read
-        id = 1
-        iff = mls
-        CALL sschaine(dummy1,id,iff,ssch,ids,ls)
-        lzs=ls
-        CALL convan(ssch,lzs,res)
-        IF (ssch == 'monod_term' .OR. ssch == 'monod_terms') THEN
-          nmonod(np,nkin) = 0
-          id = ids + ls
-          CALL sschaine(dummy1,id,iff,ssch,ids,ls)
-          IF (ssch == ':') THEN
-            666             id = ids + ls
-            CALL sschaine(dummy1,id,iff,ssch,ids,ls)
-            IF (ls /= 0) THEN
-              nmonod(np,nkin) = nmonod(np,nkin) + 1
-              IF (nmonod(np,nkin) > mpre) THEN
-                WRITE(*,*)
-                WRITE(*,*) ' Redimension parameter "mpre" in params.inc'
-                WRITE(*,*) ' Mpre = ',mpre
-                WRITE(*,*) ' Number of Monod terms = ', nmonod(np,nkin)
-                WRITE(*,*)
-                READ(*,*)
-                STOP
-              END IF
-              lzs = ls
-              !                    call convan(ssch,lzs,res)
-              CALL stringtype(ssch,lzs,res)
-              NAME(nmonod(np,nkin)) = ssch
-              id = ids + ls
-              CALL sschaine(dummy1,id,iff,ssch,ids,ls)
-              lzs = ls
-              CALL stringtype (ssch,lzs,res)
-              IF (res == 'a') THEN
-                WRITE(*,*)
-                WRITE(*,*) '  Error in database: Monod terms'
-                WRITE(*,*) ' Mineral = ',tempmin(1:lsave)
-                WRITE(*,*) ' Label = ',templabel(1:lenlabel)
-                WRITE(*,*)
-                READ(*,*)
-                STOP
-              ELSE
-                halfsat_tmp(nmonod(np,nkin)) = DNUM(ssch)
-              END IF
-              GO TO 666
-            END IF
-
-            DO kk = 1,nmonod(np,nkin)
-              dumstring = NAME(kk)
-              IF (dumstring(1:4) == 'tot_') THEN
-                CALL stringlen(dumstring,lss)
-                NAME(kk) = dumstring(5:lss)
-                itot_tmp = 1
-              ELSE
-                itot_tmp = 0
-              END IF
-              IF (NAME(kk) == 'self' .OR. NAME(kk) == 'Self' .OR. NAME(kk) == 'SELF') THEN           !!  Rate depends on mineral concentration, mol/L
-
-                speciesfound = .TRUE.
-                kmonod(kk,np,k) = 1                                  !!  Flag to indicate that Monod rate depends on the mineral concentration itself
-                imonod(kk,np,k) = 0                                  !!  If cycling through species, this should tell the code (in Reaction.F90) to check kmonod(kk,np,k)
-                halfsat(kk,np,nkin) = halfsat_tmp(kk)
-
-              ELSE
-                !!              Check to see if name in Monod term is recognized as a species
-                speciesfound = .false.
-                DO i = 1,ncomp                                  !! Loop over primary species
-                  IF (ulab(i) == NAME(kk)) THEN
-                    imonod(kk,np,nkin) = i
-                    speciesfound = .true.
-                    halfsat(kk,np,nkin) = halfsat_tmp(kk)
-                    IF (itot_tmp == 1) THEN
-                      itot_monod(kk,np,nkin) = 1
-                    END IF
-                  END IF
-                END DO
-              END IF
-              IF (speciesfound) THEN
-                CONTINUE
-              ELSE
-                DO ksp = 1,nspec                              !! Loop over secondary species
-                  ik = ncomp + ksp
-                  IF (ulab(ik) == NAME(kk)) THEN
-                    imonod(kk,np,nkin) = ik
-                    speciesfound = .true.
-                    halfsat(kk,np,nkin) = halfsat_tmp(kk)
-                    IF (itot_tmp == 0) THEN
-                      CONTINUE
-                    ELSE
-                      WRITE(*,*)
-                      WRITE(*,*) ' Cannot specify total concentration for secondary species'
-                      WRITE(*,*) ' in Monod expression: ',dumstring(1:lss)
-                      WRITE(*,*)
-                      READ(*,*)
-                      STOP
-                    END IF
-                  END IF
-                END DO
-              END IF
-              IF (speciesfound) THEN
-                CONTINUE
-              ELSE
-                WRITE(*,*)
-                WRITE(*,*) ' Cannot find species in Monod expression: ',dumstring(1:lss)
-                dumstring = NAME(kk)
-                CALL stringlen(dumstring,llen)
-                WRITE(*,*) ' Looking for species: ',dumstring(1:llen)
-                WRITE(*,*)
-                READ(*,*)
-                STOP
-              END IF
-            END DO    !  End of loop through "monod" species
-
-          ELSE
-            WRITE(*,*)
-            WRITE(*,*) ' Error in database: Monod terms '
-            WRITE(*,*) ' Mineral = ',tempmin(1:lsave)
-            WRITE(*,*) ' Label = ',templabel(1:lenlabel)
-            WRITE(*,*)
-            READ(*,*)
-            STOP
-          END IF
-        ELSE
-          WRITE(*,*)
-          WRITE(*,*) '  Error in database: Monod terms '
-          WRITE(*,*) ' Mineral = ',tempmin(1:lsave)
-          WRITE(*,*) ' Label = ',templabel(1:lenlabel)
-          WRITE(*,*)
-          READ(*,*)
-          STOP
-        END IF
-
-        !       commented out, now read at read_CatabolicPath
-        !!        READ(18,*) chi(np,nkin),bq(np,nkin),direction(np,nkin)
-
-      END IF        ! If input by user, skip block above
-      ! biomass end
-
-      ! sergi: biomass decay
-    ELSE IF (imintype(np,nkin) == 9) THEN
-
-      !     first time around allocation
-      if (.not.allocated(biomass_decay)) then
-
-        allocate(biomass_decay(mreact,mrct))
-
-      end if
-
-      !     read 'biomass' namelist from file
-      read(18,nml=BiomassDecay,iostat=ios)
-
-      !     result from read (IOS)
-      if (ios == 0) then
-
-        !       successful read
-
-        !       find the biomass for this reaction in the mineral list
+        ! Find biomass in the unique mineral list
         ib = 0
-        count_ib = 0
-        do_biomass: do im=1,len(namrl(im))
+        do_biomass: DO im = 1,nkin
+          IF (biomass == nammin_tmp(im)) THEN
+            ib = im
+            EXIT do_biomass
+          END IF
+        END DO do_biomass
 
-          if (im == 1) then
-            count_ib = count_ib + 1
-          elseif (namrl(im-1) /= namrl(im)) then
-            count_ib = count_ib + 1
-          endif
+        IF (ib == 0) THEN
+          WRITE(*,*) ' Biomass not found: ',TRIM(biomass)
+          WRITE(*,*) ' Decay reaction: ',TRIM(nammin_tmp(kmin))
+          STOP
+        END IF
 
-          if (biomass == namrl(im)) then
+        biomass_decay(np,kmin) = ib
 
-            ib = count_ib
-            exit do_biomass
+      END BLOCK blk_biomass_decay
 
-          end if
+    CASE DEFAULT  ! Exponential species dependence
 
-        end do do_biomass
-
-        if (ib == 0) then
-          write(*,*)'biomass ',biomass,' for reaction: ',name,' is not in the list of minerals'
-          write(*,*)'biomass decay needs to be after biomass has been defined!!'
-          stop
-        end if
-
-        biomass_decay(np,nkin)=ib
-
-      else if (ios < 0) then
-
-        !       no namelist to read
-        write(*,*)'namelist not found. bye'
-        stop
-
-      else if (ios > 0) then
-
-        write(*,*)'error reading namelist: goodbye'
-        write(*,nml=BiomassDecay,iostat=ios)
-        stop
-
-      end if
-
-      ! end sergi: biomass decay
-
-
-    ELSE                      !! If not a Monod rate law, look for species (exponential) dependences
-
-      READ(18,'(a)',END=300) dummy1
+      READ(18,'(a)',END=557) dummy1
       IF (iuser(3) == 0) THEN ! No user input, so read
         id = 1
         iff = mls
@@ -1373,22 +759,23 @@ IF (ssch == tempmin) THEN
         lzs=ls
         CALL convan(ssch,lzs,res)
         IF (ssch == 'dependence') THEN
-          ndepend(np,nkin) = 0
+          ndepend(np,kmin) = 0
           id = ids + ls
           CALL sschaine(dummy1,id,iff,ssch,ids,ls)
 
           IF (ssch == ':') THEN
 
-            222             id = ids + ls
+            DO
+              id = ids + ls
 
             !!   ***********************************************
             !!    Now read string right after ":"
 
             CALL sschaine(dummy1,id,iff,ssch,ids,ls)
-            IF (ls /= 0) THEN
+            IF (ls == 0) EXIT
               IF (ssch == 'HyperbolicInhibition') THEN
 
-                HyperbolicInhibition(np,nkin) = .TRUE.
+                HyperbolicInhibition(np,kmin) = .TRUE.
                 !!                id = ids + ls
                 !!                CALL sschaine(dummy1,id,iff,ssch,ids,ls)
                 !!                lzs = ls
@@ -1397,26 +784,26 @@ IF (ssch == tempmin) THEN
                 id = ids + ls
                 CALL sschaine(dummy1,id,iff,ssch,ids,ls)
                 lzs = ls
-                Kformation(np,nkin) = DNUM(ssch)
+                Kformation(np,kmin) = DNUM(ssch)
 
                 id = ids + ls
                 CALL sschaine(dummy1,id,iff,ssch,ids,ls)
                 lzs = ls
-                HyperbolicInhibitionName(np,nkin) = ssch
+                HyperbolicInhibitionName(np,kmin) = ssch
 
                 id = ids + ls
                 CALL sschaine(dummy1,id,iff,ssch,ids,ls)
                 lzs = ls
-                HyperbolicInhibitionDepend(np,nkin) = DNUM(ssch)
+                HyperbolicInhibitionDepend(np,kmin) = DNUM(ssch)
 
                 !! Now read first the K-formation term, then the species name, then the exponential dependence
-                !!                READ(18,*) Kformation(np,nkin),HyperbolicInhibitionName(np,nkin),HyperbolicInhibitionDepend(np,nkin)
+                !!                READ(18,*) Kformation(np,kmin),HyperbolicInhibitionName(np,kmin),HyperbolicInhibitionDepend(np,kmin)
 
                 speciesfound = .false.
                 DO i = 1,ncomp
-                  IF (ulab(i) == HyperbolicInhibitionName(np,nkin)) THEN
+                  IF (ulab(i) == HyperbolicInhibitionName(np,kmin)) THEN
                     speciesfound = .true.
-                    HyperbolicInhibitionPointer(np,nkin) = i
+                    HyperbolicInhibitionPointer(np,kmin) = i
                   END IF
                 END DO
                 IF (speciesfound) THEN
@@ -1424,69 +811,58 @@ IF (ssch == tempmin) THEN
                 ELSE
                   WRITE(*,*)
                   WRITE(*,*) ' Primary species not found for HyperbolicInhibition term in Dependence'
-                  WRITE(*,*) ' Looking for: ', HyperbolicInhibitionName(np,nkin)
+                  WRITE(*,*) ' Looking for: ', HyperbolicInhibitionName(np,kmin)
                   WRITE(*,*)
                   READ(*,*)
                   STOP
                 END IF
 
-                GO TO 222            !!  Go back, even if this is obsolete syntax
+
 
               ELSE      !!! This should be the non-Monod selection
 
-                ndepend(np,nkin) = ndepend(np,nkin) + 1
-                IF (ndepend(np,nkin) > mpre) THEN
+                ndepend(np,kmin) = ndepend(np,kmin) + 1
+                IF (ndepend(np,kmin) > mpre) THEN
                   WRITE(*,*)
                   WRITE(*,*) ' Redimension parameter "mpre" in params.inc'
                   WRITE(*,*) ' Mpre = ',mpre
-                  WRITE(*,*) ' Ndepend = ',ndepend(np,nkin)
+                  WRITE(*,*) ' Ndepend = ',ndepend(np,kmin)
                   WRITE(*,*)
                   READ(*,*)
                   STOP
                 END IF
                 lzs = ls
                 CALL stringtype(ssch,lzs,res)
-                NAME(ndepend(np,nkin)) = ssch
+                NAME(ndepend(np,kmin)) = ssch
                 id = ids + ls
                 CALL sschaine(dummy1,id,iff,ssch,ids,ls)
                 lzs = ls
                 CALL stringtype (ssch,lzs,res)
                 IF (res == 'a') THEN
-                  WRITE(*,*)
-                  WRITE(*,*) '  Error in database: Reaction "dependence" '
-                  WRITE(*,*) ' Mineral = ',tempmin(1:lsave)
-                  WRITE(*,*) ' Label = ',templabel(1:lenlabel)
-                  WRITE(*,*)
-                  READ(*,*)
-                  STOP
+                  CALL database_error('  Error in database: Reaction "dependence" ')
                 ELSE
-                  dep_tmp(ndepend(np,nkin)) = DNUM(ssch)
+                  dep_tmp(ndepend(np,kmin)) = DNUM(ssch)
                 END IF
 
-                GO TO 222            !!  Go back, even if this is obsolete syntax
+
 
               END IF
 
-            END IF           !! End of ls /= 0 block
+            END DO
 
-            DO kk = 1,ndepend(np,nkin)
+            DO kk = 1,ndepend(np,kmin)
               dumstring = NAME(kk)
-              IF (dumstring(1:4) == 'tot_') THEN
-                CALL stringlen(dumstring,lss)
-                NAME(kk) = dumstring(5:lss)
-                itot_tmp = 1
-              ELSE
-                itot_tmp = 0
-              END IF
+              CALL strip_total(NAME(kk),itot_tmp)
+              CALL stringlen(dumstring,lss)
               speciesfound = .false.
               DO i = 1,ncomp
                 IF (ulab(i) == NAME(kk)) THEN
-                  idepend(kk,np,nkin) = i
+                  idepend(kk,np,kmin) = i
                   speciesfound = .true.
-                  namdep_nyf(kk,np,nkin) = 'found'
-                  depend(kk,np,nkin) = dep_tmp(kk)
+                  namdep_nyf(kk,np,kmin) = 'found'
+                  depend(kk,np,kmin) = dep_tmp(kk)
                   IF (itot_tmp == 1) THEN
-                    itot_min(kk,np,nkin) = 1
+                    itot_min(kk,np,kmin) = 1
                   END IF
                 END IF
               END DO
@@ -1505,8 +881,8 @@ IF (ssch == tempmin) THEN
                 !  If species is not among primary species, search later from list of secondary aqueous,
                 !     exchange, and surface complex species (exchange and surface complexes not yet read)
 
-                namdep_nyf(kk,np,nkin) = NAME(kk)
-                depend(kk,np,nkin) = dep_tmp(kk)
+                namdep_nyf(kk,np,kmin) = NAME(kk)
+                depend(kk,np,kmin) = dep_tmp(kk)
 
               END IF
 
@@ -1515,400 +891,50 @@ IF (ssch == tempmin) THEN
             END DO    !  End of loop through "ndepend" species
 
           ELSE
-            WRITE(*,*)
-            WRITE(*,*) ' Error in database: Reaction "dependence" '
-            WRITE(*,*) ' Mineral = ',tempmin(1:lsave)
-            WRITE(*,*) ' Label = ',templabel(1:lenlabel)
-            WRITE(*,*)
-            READ(*,*)
-            STOP
+            CALL database_error(' Error in database: Reaction "dependence" ')
           END IF
 
         ELSE
-          WRITE(*,*)
-          WRITE(*,*) '  Error in database: Reaction "dependence" '
-          WRITE(*,*) ' Mineral = ',tempmin(1:lsave)
-          WRITE(*,*) ' Label = ',templabel(1:lenlabel)
-          WRITE(*,*)
-          READ(*,*)
-          STOP
+          CALL database_error('  Error in database: Reaction "dependence" ')
         END IF
 
 
       END IF                                  !!  User input, so skip block above
 
-      AffinityFound = .FALSE.
-      READ(18,'(a)',END=300) dummy1
-      IF (dummy1(1:1) == '+') THEN
-        CONTINUE
-      ELSE
-        id = 1
-        iff = mls
-        CALL sschaine(dummy1,id,iff,ssch,ids,ls)
-        lzs=ls
-        CALL convan(ssch,lzs,res)
-        IF (ssch == 'affinitydependence') THEN
-          AffinityFound = .TRUE.
-          id = ids + ls
-          CALL sschaine(dummy1,id,iff,ssch,ids,ls)
-          IF (ssch == '=') THEN                               !! OK, read 3 numbers for affinity dependence
-
-            id = ids + ls
-            CALL sschaine(dummy1,id,iff,ssch,ids,ls)
-            lzs = ls
-            CALL stringtype(ssch,lzs,res)
-            IF (res == 'a') THEN
-              WRITE(*,*)
-              WRITE(*,*) ' "AffinityDependence = " should be followed by a number'
-              WRITE(*,*) ' Mineral = ',namdum(1:lsave)
-              WRITE(*,*) ' String = ',ssch(1:ls)
-              WRITE(*,*)
-              READ(*,*)
-              STOP
-            ELSE
-              AffinityDepend1(np,nkin) = DNUM(ssch)                      !! Corresponds to Hellmann's "m2"
-            END IF
-
-            id = ids + ls
-            CALL sschaine(dummy1,id,iff,ssch,ids,ls)
-            lzs = ls
-            CALL stringtype(ssch,lzs,res)
-            IF (res == 'a') THEN
-              WRITE(*,*)
-              WRITE(*,*) ' "AffinityDependence = " should be followed by two numbers--only first one was read'
-              WRITE(*,*) ' Mineral = ',namdum(1:lsave)
-              WRITE(*,*) ' String = ',ssch(1:ls)
-              WRITE(*,*)
-              READ(*,*)
-              STOP
-            ELSE
-              AffinityDepend2(np,nkin) = DNUM(ssch)                    !! Corresponds to Hellmann's "n"
-            END IF
-
-            id = ids + ls
-            CALL sschaine(dummy1,id,iff,ssch,ids,ls)
-            lzs = ls
-            CALL stringtype(ssch,lzs,res)
-            IF (res == 'a') THEN
-              WRITE(*,*)
-              WRITE(*,*) ' "AffinityDependence = " should be followed by three numbers--only first two were read'
-              WRITE(*,*) ' Mineral = ',namdum(1:lsave)
-              WRITE(*,*) ' String = ',ssch(1:ls)
-              WRITE(*,*)
-              READ(*,*)
-              STOP
-            ELSE
-              AffinityDepend3(np,nkin) = DNUM(ssch)                    !! !! Corresponds to Hellmann's m1
-            END IF
-
-          ELSE
-            WRITE(*,*)
-            WRITE(*,*) ' Error in database: "AffinityDependence" '
-            WRITE(*,*) ' Mineral = ',tempmin(1:lsave)
-            WRITE(*,*) ' Label = ',templabel(1:lenlabel)
-            WRITE(*,*)
-            READ(*,*)
-            STOP
+      blk_affinity_parameters: BLOCK
+        REAL(DP) :: exponents(3)
+        INTEGER :: j
+        READ(18,'(a)',END=557) dummy1
+        CALL first_token()
+        AffinityFound = ssch == 'affinitydependence'
+        IF (AffinityFound) THEN
+          CALL next_token()
+          IF (ssch /= '=') THEN
+            write(*,*)
+            CALL database_error('Expected = after AffinityDependence')
           END IF
-        ELSE
-          CONTINUE
+          DO j=1,3
+            CALL next_token()
+            exponents(j) = numeric_token()
+          END DO
+          AffinityDepend1(np,kmin) = exponents(1)
+          AffinityDepend2(np,kmin) = exponents(2)
+          AffinityDepend3(np,kmin) = exponents(3)
+        ELSE IF (ANY(imintype(np,kmin) == [1,12,13])) THEN
+          CALL database_error('Expected AffinityDependence after dependence')
         END IF
-      END IF                                                           !! End of read of AffinityDependence
+        IF (AffinityDepend3(np,kmin) /= 1.0d0) CALL database_error('AffinityDepend3 not supported')
+      END BLOCK blk_affinity_parameters
+      SELECT CASE (imintype(np,kmin))
+      CASE (12)
+        READ(18,'(a)',END=557) dummy1
+        IF (iuser(6) == 0) CALL read_pairs('inhibition')
+      CASE (13)
+        READ(18,'(a)',END=557) dummy1
+        CALL read_pairs('passivation')
+      END SELECT
 
-      !!! AffinityDependence line is required for TST rate laws (tst, tst_inhibition, tst_passivation),
-      !!! since the inhibition/passivation line is read after it
-      IF (.NOT. AffinityFound .AND. (imintype(np,nkin) == 1 .OR. imintype(np,nkin) == 12 .OR. imintype(np,nkin) == 13)) THEN
-        WRITE(*,*)
-        WRITE(*,*) ' Error in database: expected keyword "AffinityDependence" after "dependence" for TST rate laws'
-        WRITE(*,*) ' Mineral = ',tempmin(1:lsave)
-        WRITE(*,*) ' Label = ',templabel(1:lenlabel)
-        WRITE(*,*) ' Found: ',TRIM(dummy1)
-        WRITE(*,*) ' (check spelling; lines must be indented with spaces, not tabs)'
-        WRITE(*,*)
-        READ(*,*)
-        STOP
-      END IF
-
-      !! Check to see if all of the exponents /= 1, in which case we have the Burch-Hellmann rate law
-      !!!      IF (AffinityDepend1(np,nkin) /= 1.0d0 .AND. AffinityDepend2(np,nkin) /= 1.0d0 .AND. AffinityDepend3(np,nkin) /= 1.0d0) THEN
-      IF (AffinityDepend3(np,nkin) /= 1.0d0) THEN
-        write(*,*)
-        write(*,*) ' AffinityDepend3 not supported'
-        write(*,*)
-        stop
-      END IF
-
-      !!!   Now looking for inhibition term if imintype = 12 (tst-inhibition) or or passivation term if imintype = 13
-      READ(18,'(a)',END=300) dummy1
-      IF (dummy1(1:1) == '+') THEN
-        !!! Go to end of this IF block if the next line starts with "+", otherwise ...
-
-        IF (imintype(np,nkin) == 12 .OR. imintype(np,nkin) == 13) THEN
-          IF (imintype(np,nkin) == 12) THEN
-            dumstring = 'inhibition'
-          ELSE
-            dumstring = 'passivation'
-          END IF
-          CALL stringlen(dumstring,lss)
-          WRITE(*,*)
-          WRITE(*,*) ' Error in database: expected keyword "',dumstring(1:lss),'" after "AffinityDependence"'
-          WRITE(*,*) ' Mineral = ',tempmin(1:lsave)
-          WRITE(*,*) ' Label = ',templabel(1:lenlabel)
-          WRITE(*,*) ' Found: ',TRIM(dummy1)
-          WRITE(*,*)
-          READ(*,*)
-          STOP
-        END IF
-
-      ELSE
-
-        CONTINUE
-        
-        IF (imintype(np,nkin) == 12) THEN        !!! TST-inhibition case
-
-          !!!       TST-inhibition   ++++++++++++++++++
-          id = 1
-          iff = mls
-          CALL sschaine(dummy1,id,iff,ssch,ids,ls)
-          lzs=ls
-          CALL convan(ssch,lzs,res)
-            
-          IF (ssch == 'inhibition') THEN
-
-            !!!           TST-inhibit   ++++++++++++++++++
-
-            ninhibit(np,nkin) = 0
-            id = ids + ls
-            CALL sschaine(dummy1,id,iff,ssch,ids,ls)
-            IF (ssch == ':') THEN
-              777   id = ids + ls
-              CALL sschaine(dummy1,id,iff,ssch,ids,ls)
-
-              IF (ls /= 0) THEN
-                ninhibit(np,nkin) = ninhibit(np,nkin) + 1
-
-                lzs = ls
-                CALL stringtype(ssch,lzs,res)
-                NAME(ninhibit(np,nkin)) = ssch
-                id = ids + ls
-                CALL sschaine(dummy1,id,iff,ssch,ids,ls)
-                lzs = ls
-                CALL stringtype (ssch,lzs,res)
-
-                IF (res == 'a') THEN
-                  WRITE(*,*)
-                  WRITE(*,*) '  Error in database: TST inhibition terms'
-                  WRITE(*,*) ' Mineral = ',tempmin(1:lsave)
-                  WRITE(*,*) ' Label = ',templabel(1:lenlabel)
-                  WRITE(*,*)
-                  READ(*,*)
-                  STOP
-                ELSE
-                  rinhibit_tmp(ninhibit(np,nkin)) = DNUM(ssch)
-                END IF
-
-                GO TO 777
-
-              END IF
-
-              DO kk = 1,ninhibit(np,nkin)
-                dumstring = NAME(kk)
-                IF (dumstring(1:4) == 'tot_') THEN
-                  CALL stringlen(dumstring,lss)
-                  NAME(kk) = dumstring(5:lss)
-                  itot_tmp = 1
-                ELSE
-                  itot_tmp = 0
-                END IF
-
-                speciesfound = .false.
-                DO i = 1,ncomp
-                  IF (ulab(i) == NAME(kk)) THEN
-                    inhibit(kk,np,nkin) = i
-                    speciesfound = .true.
-                    rinhibit(kk,np,nkin) = rinhibit_tmp(kk)
-                    IF (itot_tmp == 1) THEN
-                      itot_inhibit(kk,np,nkin) = 1
-                    END IF
-                  END IF
-                END DO
-
-                IF (speciesfound) THEN
-                  CONTINUE
-                ELSE
-                  DO ksp = 1,nspec
-                    ik = ncomp + ksp
-                    IF (ulab(ik) == NAME(kk)) THEN
-                      inhibit(kk,np,nkin) = ik
-                      speciesfound = .true.
-                      rinhibit(kk,np,nkin) = rinhibit_tmp(kk)
-
-                      IF (itot_tmp == 0) THEN
-                        CONTINUE
-                      ELSE
-                        WRITE(*,*)
-                        WRITE(*,*) ' Cannot specify total concentration for secondary species'
-                        WRITE(*,*) ' in TST inhibition expression: ',dumstring(1:lss)
-                        WRITE(*,*)
-                        READ(*,*)
-                        STOP
-                      END IF
-
-                    END IF
-                  END DO
-
-                  IF (speciesfound) THEN
-                    CONTINUE
-                  ELSE
-                    WRITE(*,*)
-                    WRITE(*,*) ' Cannot find species in TST expression: ',dumstring(1:lss)
-                    dumstring = NAME(kk)
-                    CALL stringlen(dumstring,llen)
-                    WRITE(*,*) ' Looking for species: ',dumstring(1:llen)
-                    WRITE(*,*)
-                    READ(*,*)
-                    STOP
-                  END IF
-
-                END IF
-              END DO    !  End of loop through "inhibiting" species
-
-            ELSE
-
-              WRITE(*,*)
-              WRITE(*,*) ' Error in database: TST inhibition terms '
-              WRITE(*,*) ' Mineral = ',tempmin(1:lsave)
-              WRITE(*,*) ' Label = ',templabel(1:lenlabel)
-              WRITE(*,*)
-              READ(*,*)
-              STOP
-
-            END IF
-
-          ELSE
-
-            WRITE(*,*)
-            WRITE(*,*) ' Error in database: expected keyword "inhibition" after "AffinityDependence"'
-            WRITE(*,*) ' Mineral = ',tempmin(1:lsave)
-            WRITE(*,*) ' Label = ',templabel(1:lenlabel)
-            WRITE(*,*) ' Found: ',TRIM(dummy1)
-            WRITE(*,*) ' (check spelling; lines must be indented with spaces, not tabs)'
-            WRITE(*,*)
-            READ(*,*)
-            STOP
-
-          END IF   ! Close IF (ssch == inhibition)
-
-          WRITE(*,*)
-          WRITE(*,*) ' Kinetic reaction number: ',nkin
-          CONTINUE
-
-          !!! End of TST inhibition section
-
-        ELSE IF (imintype(np,nkin) == 13) THEN        !!! TST-passivation case
-
-          !!!       TST-passivation   ++++++++++++++++++
-          id = 1
-          iff = mls
-          CALL sschaine(dummy1,id,iff,ssch,ids,ls)
-          lzs=ls
-          CALL convan(ssch,lzs,res)
-
-          IF (ssch == 'passivation') THEN
-
-            !!!           TST-passivation   ++++++++++++++++++
-
-            npassivate(np,nkin) = 0
-            id = ids + ls
-            CALL sschaine(dummy1,id,iff,ssch,ids,ls)
-            IF (ssch == ':') THEN
-              999   id = ids + ls
-              CALL sschaine(dummy1,id,iff,ssch,ids,ls)
-
-              IF (ls /= 0) THEN
-                
-                npassivate(np,nkin) = npassivate(np,nkin) + 1
-
-                lzs = ls
-                CALL stringtype(ssch,lzs,res)
-                NAME(npassivate(np,nkin)) = ssch
-                id = ids + ls
-                CALL sschaine(dummy1,id,iff,ssch,ids,ls)
-                lzs = ls
-                CALL stringtype (ssch,lzs,res)
-
-                IF (res == 'a') THEN
-                  WRITE(*,*)
-                  WRITE(*,*) '  Error in database: TST passivation terms'
-                  WRITE(*,*) ' Mineral = ',tempmin(1:lsave)
-                  WRITE(*,*) ' Label = ',templabel(1:lenlabel)
-                  WRITE(*,*)
-                  READ(*,*)
-                  STOP
-                ELSE
-                  rpassivate_tmp(npassivate(np,nkin)) = DNUM(ssch)
-                END IF
-
-                GO TO 999
-
-              END IF
-
-              !!! Passivating minerals are matched to the mineral list in read98, after all minerals are read
-              IF (.NOT. ALLOCATED(passivatename)) THEN
-                ALLOCATE(passivatename(10,mreact,mrct))
-                passivatename = ' '
-              END IF
-              IF (npassivate(np,nkin) > SIZE(passivatename,1)) THEN
-                WRITE(*,*)
-                WRITE(*,*) ' Too many passivating minerals (max 10) for mineral: ',tempmin(1:lsave)
-                WRITE(*,*)
-                READ(*,*)
-                STOP
-              END IF
-              DO kk = 1,npassivate(np,nkin)
-                passivatename(kk,np,nkin) = NAME(kk)
-                rpassivate(kk,np,nkin) = rpassivate_tmp(kk)
-              END DO    !  End of loop through "passivating" species
-
-            ELSE
-
-              WRITE(*,*)
-              WRITE(*,*) ' Error in database: TST passivation terms '
-              WRITE(*,*) ' Looking for "passivation" keyword in Mineral Kinetics block '
-              WRITE(*,*) ' Mineral = ',tempmin(1:lsave)
-              WRITE(*,*) ' Label   = ',templabel(1:lenlabel)
-              WRITE(*,*)
-              READ(*,*)
-              STOP
-
-            END IF
-
-            WRITE(*,*)
-            WRITE(*,*) ' Kinetic reaction number: ',nkin
-            CONTINUE
-
-          ELSE
-
-            WRITE(*,*)
-            WRITE(*,*) ' Error in database: expected keyword "passivation" after "AffinityDependence"'
-            WRITE(*,*) ' Mineral = ',tempmin(1:lsave)
-            WRITE(*,*) ' Label = ',templabel(1:lenlabel)
-            WRITE(*,*) ' Found: ',TRIM(dummy1)
-            WRITE(*,*) ' (check spelling; lines must be indented with spaces, not tabs)'
-            WRITE(*,*)
-            READ(*,*)
-            STOP
-
-          END IF   ! Close IF (ssch == passivation)
-
-          CONTINUE
-
-        END IF
-
-      END IF                            !! End of TST section after "dependence" and "AffinityDependence"
-      !! --> Looking for "inhibition" or "passivation"
-
-    END IF          ! End of Monod/non-Monod rate-law selection
+    END SELECT
 
   ELSE            ! Mineral name not followed by "label"
 
@@ -1925,96 +951,102 @@ ELSE
 
   !!!  write(*,*) tempmin
   CALL breakfind
-  GO TO 475
+  CYCLE loop_database
 
 END IF
 
-GO TO 100
+EXIT loop_database
+END DO loop_database
+END DO loop_input
 
 300 CLOSE(UNIT=18,STATUS='keep')
 
 
 2001 FORMAT(20(1X,f7.2))
 
-DEALLOCATE(name)
-DEALLOCATE(namspecies)
-DEALLOCATE(dep_tmp)
-DEALLOCATE(iuseR)
-DEALLOCATE(rinhibit_tmp)
-DEALLOCATE(rpassivate_tmp)
-DEALLOCATE(halfsat_tmp)
+blk_release_workspace: BLOCK
+  DEALLOCATE(name)
+  DEALLOCATE(namspecies)
+  DEALLOCATE(dep_tmp)
+  DEALLOCATE(iuseR)
+  DEALLOCATE(rinhibit_tmp)
+  DEALLOCATE(rpassivate_tmp)
+  DEALLOCATE(halfsat_tmp)
 
-i = size(namAssociate,1)
-ALLOCATE(workchar1(i))
-workchar1 = namAssociate
-DEALLOCATE(namAssociate)
-ALLOCATE(namAssociate(nkin))
-IF(nkin /= 0) namAssociate(1:nkin) = workchar1(1:nkin)
-DEALLOCATE(workchar1)
+  i = size(namAssociate,1)
+  ALLOCATE(workchar1(i))
+  workchar1 = namAssociate
+  DEALLOCATE(namAssociate)
+  ALLOCATE(namAssociate(nkin))
+  IF(nkin /= 0) namAssociate(1:nkin) = workchar1(1:nkin)
+  DEALLOCATE(workchar1)
 
-i = SIZE(mintype)
-ALLOCATE(workint(i))
-workint = mintype
-DEALLOCATE(mintype)
-ALLOCATE(mintype(nkin+50))
-IF (nkin > 0) mintype(1:nkin) = workint(1:nkin)
-mintype(nkin+1:) = 0
-DEALLOCATE(workint)
+  i = SIZE(mintype)
+  ALLOCATE(workint(i))
+  workint = mintype
+  DEALLOCATE(mintype)
+  ALLOCATE(mintype(nkin+50))
+  IF (nkin > 0) mintype(1:nkin) = workint(1:nkin)
+  mintype(nkin+1:) = 0
+  DEALLOCATE(workint)
+END BLOCK blk_release_workspace
 
 !!  Check that the "associated" minerals are in the list
 
-IF (ALLOCATED(MineralID)) THEN
-  DEALLOCATE(MineralID)
-  ALLOCATE(MineralID(nkin))
-ELSE
-  ALLOCATE(MineralID(nkin))
-END IF
+blk_mineral_associations: BLOCK
+  IF (ALLOCATED(MineralID)) THEN
+    DEALLOCATE(MineralID)
+    ALLOCATE(MineralID(nkin))
+  ELSE
+    ALLOCATE(MineralID(nkin))
+  END IF
 
 
-MineralFound = .FALSE.
-DO k = 1,nkin
-  MineralID(k) = k
-  IF (namAssociate(k) /= ' ') THEN         !! Check to make sure the mineral is in the list
-    DO kk = 1,nkin
-      IF (nammin_tmp(kk) == namAssociate(k)) THEN
-        MineralFound = .TRUE.
-        MineralID(k) = kk
+  DO k = 1,nkin
+    MineralFound = .FALSE.
+    MineralID(k) = k
+    IF (namAssociate(k) /= ' ') THEN         !! Check to make sure the mineral is in the list
+      DO kk = 1,nkin
+        IF (nammin_tmp(kk) == namAssociate(k)) THEN
+          MineralFound = .TRUE.
+          MineralID(k) = kk
+        END IF
+      END DO
+      IF (MineralFound) THEN
+        CONTINUE
+      ELSE
+        dumstring = namAssociate(k)
+        CALL stringlen(dumstring,lss)
+        tempmin = nammin_tmp(k)
+        CALL stringlen(tempmin,lsave)
+        WRITE(*,*)
+        WRITE(*,*) ' Cannot find associated mineral for update of volume fraction '
+        WRITE(*,*) ' Searching for mineral: ',dumstring(1:lss)
+        WRITE(*,*) ' Associated with mineral: ', tempmin(1:lsave)
+        WRITE(*,*)
+        READ(*,*)
+        STOP
       END IF
-    END DO
-    IF (MineralFound) THEN
-      CONTINUE
     ELSE
-      dumstring = namAssociate(k)
-      CALL stringlen(dumstring,lss)
-      tempmin = nammin_tmp(k)
-      CALL stringlen(tempmin,lsave)
-      WRITE(*,*)
-      WRITE(*,*) ' Cannot find associated mineral for update of volume fraction '
-      WRITE(*,*) ' Searching for mineral: ',dumstring(1:lss)
-      WRITE(*,*) ' Associated with mineral: ', tempmin(1:lsave)
-      WRITE(*,*)
-      READ(*,*)
-      STOP
+      CONTINUE
     END IF
-  ELSE
-    CONTINUE
-  END IF
-END DO
+  END DO
 
-IF (ALLOCATED(MineralAssociate)) THEN
-  DEALLOCATE(MineralAssociate)
-  ALLOCATE(MineralAssociate(nkin))
-ELSE
-  ALLOCATE(MineralAssociate(nkin))
-END IF
-
-DO k = 1,nkin
-  IF (namAssociate(k) /= ' ') THEN
-    MineralAssociate(k) = .TRUE.
+  IF (ALLOCATED(MineralAssociate)) THEN
+    DEALLOCATE(MineralAssociate)
+    ALLOCATE(MineralAssociate(nkin))
   ELSE
-    MineralAssociate(k) = .FALSE.
+    ALLOCATE(MineralAssociate(nkin))
   END IF
-END DO
+
+  DO k = 1,nkin
+    IF (namAssociate(k) /= ' ') THEN
+      MineralAssociate(k) = .TRUE.
+    ELSE
+      MineralAssociate(k) = .FALSE.
+    END IF
+  END DO
+END BLOCK blk_mineral_associations
 
 !DEALLOCATE(sto)
 !DEALLOCATE(ax)
@@ -2024,6 +1056,9 @@ END DO
 !DEALLOCATE(indx)
 
 RETURN
+
+557 CALL database_error('Unexpected end of mineral kinetics database')
+STOP
 
 556 WRITE(*,*) ' Error in reading rate dependence in database'
 WRITE(*,*) ' Mineral = ',tempmin(1:lsave)
@@ -2037,4 +1072,173 @@ WRITE(*,*)
 READ(*,*)
 STOP
 
+
+CONTAINS
+
+  SUBROUTINE database_error(message)
+    CHARACTER(*), INTENT(IN) :: message
+    WRITE(*,*) TRIM(message)
+    WRITE(*,*) ' Mineral = ',TRIM(nammin_tmp(kmin))
+    WRITE(*,*) ' Label = ',TRIM(rlabel(np,kmin))
+    WRITE(*,*) ' Record = ',TRIM(dummy1)
+    READ(*,*)
+    STOP
+  END SUBROUTINE database_error
+
+  SUBROUTINE first_token()
+    id = 1
+    iff = mls
+    CALL sschaine(dummy1,id,iff,ssch,ids,ls)
+    lzs = ls
+    IF (ls > 0) CALL convan(ssch,lzs,res)
+  END SUBROUTINE first_token
+
+  SUBROUTINE next_token()
+    id = ids + ls
+    CALL sschaine(dummy1,id,iff,ssch,ids,ls)
+  END SUBROUTINE next_token
+
+  FUNCTION numeric_token() RESULT(value)
+    REAL(DP) :: value
+    INTEGER :: status
+    value = 0.0d0
+    IF (ls == 0) CALL database_error('Missing numeric parameter')
+    IF (VERIFY(TRIM(ssch),'0123456789+-.eEdD') /= 0) CALL database_error('Invalid numeric parameter')
+    READ(ssch,*,IOSTAT=status) value
+    IF (status /= 0) CALL database_error('Invalid numeric parameter')
+  END FUNCTION numeric_token
+
+  SUBROUTINE strip_total(species,flag)
+    CHARACTER(*), INTENT(INOUT) :: species
+    INTEGER(I4B), INTENT(OUT) :: flag
+    flag = 0
+    IF (species(1:4) == 'tot_') THEN
+      species = species(5:)
+      flag = 1
+    END IF
+  END SUBROUTINE strip_total
+
+  FUNCTION species_index(species) RESULT(idx)
+    CHARACTER(*), INTENT(IN) :: species
+    INTEGER :: idx,j
+    idx = 0
+    DO j=1,ncomp+nspec
+      IF (ulab(j) == species) THEN
+        idx = j
+        RETURN
+      END IF
+    END DO
+  END FUNCTION species_index
+
+  SUBROUTINE read_input_pair(kind)
+    CHARACTER(*), INTENT(IN) :: kind
+    CHARACTER(mls) :: species
+    INTEGER :: count, capacity, status
+    REAL(DP) :: value
+    id = ids + ls
+    CALL sschaine(zone,id,iff,ssch,ids,ls)
+    IF (ls == 0) CALL database_error('Missing input species for '//kind)
+    species = ssch
+    id = ids + ls
+    CALL sschaine(zone,id,iff,ssch,ids,ls)
+    IF (ls == 0) CALL database_error('Missing input constant for '//kind)
+    value = numeric_token()
+    SELECT CASE (kind)
+    CASE ('monod')
+      count = nmonod(np,kmin) + 1
+      capacity = MIN(mpre,SIZE(imonod,1),SIZE(kmonod,1),SIZE(halfsat,1),SIZE(itot_monod,1))
+    CASE ('inhibition')
+      count = ninhibit(np,kmin) + 1
+      capacity = MIN(mpre,SIZE(inhibit,1),SIZE(rinhibit,1),SIZE(itot_inhibit,1))
+    END SELECT
+    IF (count > capacity) CALL database_error('Too many input '//kind//' terms')
+    CALL store_kinetic_pair(kind,species,value,count)
+    IF (kind == 'monod') THEN
+      nmonod(np,kmin) = count
+    ELSE
+      ninhibit(np,kmin) = count
+    END IF
+  END SUBROUTINE read_input_pair
+
+  SUBROUTINE store_kinetic_pair(kind,species,value,count)
+    CHARACTER(*), INTENT(IN) :: kind
+    CHARACTER(*), INTENT(INOUT) :: species
+    REAL(DP), INTENT(IN) :: value
+    INTEGER(I4B), INTENT(IN) :: count
+    INTEGER(I4B) :: flag,idx
+      CALL strip_total(species,flag)
+      IF (kind == 'monod') THEN
+        SELECT CASE (species)
+        CASE ('self','Self','SELF')
+          kmonod(count,np,kmin) = 1
+          imonod(count,np,kmin) = 0
+          halfsat(count,np,kmin) = value
+          RETURN
+        END SELECT
+      END IF
+      idx = species_index(species)
+      IF (idx == 0) CALL database_error('Unknown species: '//TRIM(species))
+      IF (flag == 1 .AND. idx > ncomp) CALL database_error('Total concentration requires primary species')
+      SELECT CASE (kind)
+      CASE ('monod')
+        imonod(count,np,kmin) = idx
+        halfsat(count,np,kmin) = value
+        itot_monod(count,np,kmin) = flag
+      CASE ('inhibition')
+        inhibit(count,np,kmin) = idx
+        rinhibit(count,np,kmin) = value
+        itot_inhibit(count,np,kmin) = flag
+      END SELECT
+  END SUBROUTINE store_kinetic_pair
+
+  SUBROUTINE read_pairs(kind)
+    CHARACTER(*), INTENT(IN) :: kind
+    CHARACTER(mls) :: species
+    INTEGER(I4B) :: count,flag,idx,capacity
+    REAL(DP) :: value
+    CALL first_token()
+    IF (kind == 'monod') THEN
+      IF (ssch /= 'monod_term' .AND. ssch /= 'monod_terms') CALL database_error('Expected Monod terms')
+      capacity = MIN(mpre,SIZE(imonod,1),SIZE(kmonod,1),SIZE(halfsat,1),SIZE(itot_monod,1))
+    ELSE
+      IF (ssch /= kind) CALL database_error('Expected '//kind)
+      IF (kind == 'inhibition') THEN
+        capacity = MIN(mpre,SIZE(inhibit,1),SIZE(rinhibit,1),SIZE(itot_inhibit,1))
+      ELSE
+        IF (.NOT. ALLOCATED(passivatename)) THEN
+          ALLOCATE(passivatename(10,mreact,mrct))
+          passivatename = ' '
+        END IF
+        capacity = MIN(10,SIZE(passivatename,1),SIZE(rpassivate,1))
+      END IF
+    END IF
+    CALL next_token()
+    IF (ssch /= ':') CALL database_error('Expected colon after '//kind)
+    count = 0
+    DO
+      CALL next_token()
+      IF (ls == 0) EXIT
+      IF (count >= capacity) CALL database_error('Too many '//kind//' terms')
+      count = count + 1
+      species = ssch
+      CALL next_token()
+      value = numeric_token()
+      IF (kind == 'passivation') THEN
+        passivatename(count,np,kmin) = species
+        rpassivate(count,np,kmin) = value
+        CYCLE
+      END IF
+      CALL store_kinetic_pair(kind,species,value,count)
+    END DO
+    SELECT CASE (kind)
+    CASE ('monod')
+      nmonod(np,kmin) = count
+    CASE ('inhibition')
+      ninhibit(np,kmin) = count
+    CASE ('passivation')
+      npassivate(np,kmin) = count
+    END SELECT
+  END SUBROUTINE read_pairs
+
 END SUBROUTINE read_minkin
+

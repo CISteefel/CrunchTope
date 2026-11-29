@@ -1,17 +1,17 @@
 !!! *** Copyright Notice ***
-!!! �CrunchFlow�, Copyright (c) 2016, The Regents of the University of California, through Lawrence Berkeley National Laboratory
-!!! (subject to receipt of any required approvals from the U.S. Dept. of Energy).� All rights reserved.
-!!!�
+!!! CrunchFlow, Copyright (c) 2016, The Regents of the University of California, through Lawrence Berkeley National Laboratory
+!!! (subject to receipt of any required approvals from the U.S. Dept. of Energy). All rights reserved.
+!!!
 !!! If you have questions about your rights to use or distribute this software, please contact
-!!! Berkeley Lab's Innovation & Partnerships Office at��IPO@lbl.gov.
-!!!�
-!!! NOTICE.� This Software was developed under funding from the U.S. Department of Energy and the U.S. Government
+!!! Berkeley Lab's Innovation & Partnerships Office atIPO@lbl.gov.
+!!!
+!!! NOTICE. This Software was developed under funding from the U.S. Department of Energy and the U.S. Government
 !!! consequently retains certain rights. As such, the U.S. Government has been granted for itself and others acting
 !!! on its behalf a paid-up, nonexclusive, irrevocable, worldwide license in the Software to reproduce, distribute copies to the public,
 !!! prepare derivative works, and perform publicly and display publicly, and to permit other to do so.
 !!!
 !!! *** License Agreement ***
-!!! �CrunchFlow�, Copyright (c) 2016, The Regents of the University of California, through Lawrence Berkeley National Laboratory)
+!!! CrunchFlow, Copyright (c) 2016, The Regents of the University of California, through Lawrence Berkeley National Laboratory)
 !!! subject to receipt of any required approvals from the U.S. Dept. of Energy).  All rights reserved."
 !!!
 !!! Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
@@ -43,11 +43,11 @@
 !!!      ****************************************
 
 
-SUBROUTINE StartTope(ncomp,nspec,nkin,nrct,ngas,npot,                   &
-  nx,ny,nz,data1,ipath,igamma,ikmast,ikph,iko2,ltitle,    &
-  tstep,delt,deltmin,ttol,jpor,ikin,nstop,                          &
-  corrmax,nseries,minseries,nexchange,nexch_sec,nsurf,nsurf_sec,ndecay,       &
-  str_mon,str_day,str_hr,str_min,str_sec,NumInputFiles,             &
+SUBROUTINE StartTope(ncomp,nspec,nkin,nrct,ngas,npot,                    &
+  nx,ny,nz,data1,ipath,igamma,ikmast,ikph,iko2,ltitle,                   &
+  tstep,delt,deltmin,ttol,jpor,ikin,nstop,                               &
+  corrmax,nseries,minseries,nexchange,nexch_sec,nsurf,nsurf_sec,ndecay,  &
+  str_mon,str_day,str_hr,str_min,str_sec,NumInputFiles,                  &
   InputFileCounter,nBoundaryConditionZone)
 USE crunchtype
 USE params
@@ -927,6 +927,11 @@ IF (found) THEN
   parfind = ' '
   SerpentineFracture = .FALSE.
   CALL read_logical(nout,lchar,parchar,parfind,SerpentineFracture)
+  
+  parchar = 'Stillwater'
+  parfind = ' '
+  Stillwater = .FALSE.
+  CALL read_logical(nout,lchar,parchar,parfind,Stillwater)
   
   parchar = 'MeterScaleFracture_Veins'
   parfind = ' '
@@ -4578,6 +4583,7 @@ END IF
     FileTemp = InitialConditionsFile
     CALL stringlen(FileTemp,FileNameLength)
     
+    
     IF (MeterScaleFracture_Veins) THEN
     
       jz = 1  
@@ -6761,6 +6767,7 @@ IF (FOUND) THEN
     END IF
 
     flow_if: IF (CalculateFlow .AND. nxyz > 1) THEN
+      blk_solver_selection: BLOCK
 
       ! Select NS solver or Darcy solver, added by Zhi Li
       NavierStokes = .FALSE.
@@ -6778,6 +6785,9 @@ IF (FOUND) THEN
         isaturate = 1
       ENDIF
 
+      END BLOCK blk_solver_selection
+      
+      blk_richards_options: BLOCK
       ! True if you want print statement on the screen from the Richards solver
       parchar = 'Richards_print'
       parfind = ' '
@@ -6887,6 +6897,9 @@ IF (FOUND) THEN
       
       ! End of Edit by Toshiyuki Bandai, 2024 Oct.
       ! ***************************************************
+      END BLOCK blk_richards_options
+      
+      blk_flow_arrays: BLOCK
   
     IF (ALLOCATED(harx)) THEN
       DEALLOCATE(harx)
@@ -6979,325 +6992,32 @@ IF (FOUND) THEN
     perminy = 0.0
     perminz = 0.0
 
-    WRITE(*,*)
-    WRITE(*,*) ' Flow will be calculated'
-    WRITE(*,*)
-   
-      !  Look for information on permeability, pressure, and pumping or injection wells
-      !  First, check to see whether permeability distribution is to be read from file
+      END BLOCK blk_flow_arrays
+      
+! Replacement executable section for PossiblePermeabilityRead.F90.
+! Uses the existing CrunchFlow parser routines and host arrays.
+! File convention: normal-direction index 0:N; transverse indices 1:N.
+! FullForm: X Y Z K (all dimensions), no header, X fastest; K is linear m^2.
+! Defaults < external files < special geology < explicit zones.
+! Legacy directional file keywords and SingleFile3D are not handled here.
+  
+      blk_newPermRead: BLOCK 
+        
+        INTEGER :: ip_dir, ip_unit, ip_ios, ip_i, ip_j, ip_k
+        INTEGER :: ip_lo(3), ip_hi(3)
+        DOUBLE PRECISION :: ip_extra
+        DOUBLE PRECISION, ALLOCATABLE :: ip_field(:,:,:)
+        CHARACTER(LEN=1024) :: ip_name
+        LOGICAL :: ip_active(3)
 
-      readperm = .false.
-      npermx = 0
-      npermy = 0
-      npermz = 0
-      CALL read_permfile(nout,nx,ny,nz,permfile,lfile,readperm,PermFileFormat)
-
-      IF (readperm) THEN
-
-        permxfile = ' '
-        permyfile = ' '
-        permzfile = ' '
-
-        WRITE(iunit2,*)
-        WRITE(iunit2,*) '  Reading permeabilities from file: ',permfile(1:lfile)
-        WRITE(iunit2,*)
-
-        IF (PermFileFormat == 'SingleFile3D') THEN
-
-          INQUIRE(FILE=permfile,EXIST=ext)
-          IF (.NOT. ext) THEN
-            WRITE(*,*)
-            WRITE(*,*) ' 3D permeability file not found: ',permfile(1:lfile)
-            WRITE(*,*)
-            READ(*,*)
-            STOP
-          END IF
-
-          OPEN(UNIT=23,FILE=permfile,STATUS='old',ERR=8005)
-          FileTemp = permfile
-          CALL stringlen(FileTemp,FileNameLength)
-          DO jz = 1,nz
-            DO jy = 1,ny
-              DO jx = 1,nx
-                READ(23,*,END=1020) xdum,ydum,zdum,permx(jx,jy,jz),permdum,permy(jx,jy,jz)
-                permx(jx,jy,jz) = 0.001*permx(jx,jy,jz)/(9.81*997.075)
-                permy(jx,jy,jz) = 0.001*permy(jx,jy,jz)/(9.81*997.075)
-  !!               permz(jx,jy,jz) = permz(jx,jy,jz)/(9.81*997.075)
-              END DO
-            END DO
-          END DO
-
-          jz = 1
-          do jy = 1,ny
-            permx(0,jy,jz) = permx(1,jy,jz)
-            permx(nx+1,jy,jz) = permx(nx,jy,jz)
-          end do
-
-          perminx = permx
-          perminy = permy
-          perminx = permx
-
-          CLOSE(UNIT=23,STATUS='keep')
-
-        ELSE            !! Else block
-
-          permxfile(1:lfile) = permfile(1:lfile)
-          permxfile(lfile+1:lfile+2) = '.x'
-          INQUIRE(FILE=permxfile,EXIST=ext)
-          IF (.NOT. ext) THEN
-            WRITE(*,*)
-            WRITE(*,*) ' X permeability file not found: ',permxfile(1:lfile+2)
-            WRITE(*,*)
-            READ(*,*)
-            STOP
-          END IF
-          OPEN(UNIT=23,FILE=permxfile,STATUS='old')
-          FileTemp = permxfile
-          CALL stringlen(FileTemp,FileNameLength)
-          IF (PermFileFormat == 'ContinuousRead') THEN
-            READ(23,*,END=1020) (((permx(jx,jy,jz),jx=0,nx+1),jy=1,ny),jz=1,nz)
-          ELSE IF (PermFileFormat == 'SingleColumn') THEN
-            DO jz = 1,nz
-              DO jy = 1,ny
-                DO jx= 0,nx+1
-                  READ(23,*,END=1020) permx(jx,jy,jz)
-                END DO
-              END DO
-            END DO
-          ELSE IF (PermFileFormat == 'FullForm') THEN
-            
-            IF (ny > 1 .AND. nz > 1) THEN
-              DO jz = 1,nz
-                DO jy = 1,ny
-                  DO jx= 0,nx+1
-                    READ(23,*,END=1020) xdum,ydum,zdum,permx(jx,jy,jz)
-                  END DO
-                END DO
-              END DO
-            ELSE IF (ny > 1 .AND. nz == 1) THEN
-              jz = 1
-              DO jy = 1,ny
-                DO jx= 0,nx+1
-                  READ(23,*,END=1020) xdum,ydum,permx(jx,jy,jz)
-                END DO
-              END DO
-            ELSE
-              jz = 1
-              jy = 1
-              DO jx= 0,nx+1
-                READ(23,*,END=1020) xdum,permx(jx,jy,jz)
-              END DO
-            END IF
-          ELSE IF (PermFileFormat == 'Unformatted') THEN
-            READ(23,END=1020) permx
-          ELSE
-            WRITE(*,*)
-            WRITE(*,*) ' X Permeability file format not recognized'
-            WRITE(*,*)
-            READ(*,*)
-            STOP
-          END IF
-
-          CLOSE(UNIT=23,STATUS='keep')
-
-          termA = 2.14074E-05
-
-          DO jy = 1,ny
-            DO jx = 1,nx
-              porTemp = 0.15
-              portemp1 = 0.15
-
-              termB=permx(jx,jy,1)/termA
-              term1 = portemp1**03 - termB*portemp1*portemp1 + 2.0*termB*portemp1 - termB
-              term2 = 3.0*portemp1**02 - 2.0*termB*portemp1 + 2.0*termB
-              portemp1 = portemp1 - term1/term2
-
-              term1 = portemp1**03 - termB*portemp1*portemp1 + 2.0*termB*portemp1 - termB
-              term2 = 3.0*portemp1**02 - 2.0*termB*portemp1 + 2.0*termB
-              portemp1 = portemp1 - term1/term2
-
-              term1 = portemp1**03 - termB*portemp1*portemp1 + 2.0*termB*portemp1 - termB
-              term2 = 3.0*portemp1**02 - 2.0*termB*portemp1 + 2.0*termB
-              portemp1 = portemp1 - term1/term2
-
-              term1 = portemp1**03 - termB*portemp1*portemp1 + 2.0*termB*portemp1 - termB
-              term2 = 3.0*portemp1**02 - 2.0*termB*portemp1 + 2.0*termB
-              portemp1 = portemp1 - term1/term2
-
-              term1 = portemp1**03 - termB*portemp1*portemp1 + 2.0*termB*portemp1 - termB
-              term2 = 3.0*portemp1**02 - 2.0*termB*portemp1 + 2.0*termB
-              portemp1 = portemp1 - term1/term2
-
-              term1 = portemp1**03 - termB*portemp1*portemp1 + 2.0*termB*portemp1 - termB
-              term2 = 3.0*portemp1**02 - 2.0*termB*portemp1 + 2.0*termB
-              portemp1 = portemp1 - term1/term2
-
-              term1 = portemp1**03 - termB*portemp1*portemp1 + 2.0*termB*portemp1 - termB
-              term2 = 3.0*portemp1**02 - 2.0*termB*portemp1 + 2.0*termB
-              portemp1 = portemp1 - term1/term2
-
-              por(jx,jy,1) = portemp1
-              volfx(2,jx,jy,1) = 1.0 - portemp1 - 0.05
-
-            END DO
-          END DO
-
-          IF (ny /= 1) THEN
-            permyfile(1:lfile) = permfile(1:lfile)
-            permyfile(lfile+1:lfile+2) = '.y'
-            INQUIRE(FILE=permyfile,EXIST=ext)
-            IF (.NOT. ext) THEN
-              WRITE(*,*)
-              WRITE(*,*) ' Y permeability file not found: ',permyfile(1:lfile+2)
-              WRITE(*,*)
-              READ(*,*)
-              STOP
-            END IF
-            OPEN(UNIT=23,FILE=permyfile,STATUS='old',ERR=8002)
-            FileTemp = permyfile
-            CALL stringlen(FileTemp,FileNameLength)
-            IF (PermFileFormat == 'ContinuousRead') THEN
-              READ(23,*,END=1020) (((permy(jx,jy,jz),jx=1,nx),jy=0,ny+1),jz=1,nz)
-            ELSE IF (PermFileFormat == 'SingleColumn') THEN
-              DO jz = 1,nz
-                DO jy = 0,ny+1
-                  DO jx= 1,nx
-                    READ(23,*,END=1020) permy(jx,jy,jz)
-                  END DO
-                END DO
-              END DO
-            ELSE IF (PermFileFormat == 'FullForm') THEN
-              IF (ny > 1 .AND. nz > 1) THEN
-                DO jz = 1,nz
-                  DO jy = 0,ny+1
-                    DO jx= 1,nx
-                      READ(23,*,END=1020) xdum,ydum,zdum,permy(jx,jy,jz)
-                    END DO
-                  END DO
-                END DO
-              ELSE IF (ny > 1 .AND. nz == 1) THEN
-                jz = 1
-                DO jy = 0,ny+1
-                  DO jx= 1,nx
-                    READ(23,*,END=1020) xdum,ydum,permy(jx,jy,jz)
-                  END DO
-                END DO
-              ELSE
-                CONTINUE
-              END IF
-            ELSE IF (PermFileFormat == 'Unformatted') THEN
-              READ(23,END=1020) permy
-            ELSE
-              WRITE(*,*)
-              WRITE(*,*) ' Y Permeability file format not recognized'
-              WRITE(*,*)
-              READ(*,*)
-              STOP
-            END IF
-            CLOSE(UNIT=23,STATUS='keep')
-          END IF
-
-          IF (nz /= 1) THEN
-            permzfile(1:lfile) = permfile(1:lfile)
-            permzfile(lfile+1:lfile+2) = '.z'
-            INQUIRE(FILE=permzfile,EXIST=ext)
-            IF (.NOT. ext) THEN
-              WRITE(*,*)
-              WRITE(*,*) ' Z permeability file not found: ',permzfile(1:lfile+2)
-              WRITE(*,*)
-              READ(*,*)
-              STOP
-            END IF
-            OPEN(UNIT=23,FILE=permzfile,STATUS='old',ERR=8003)
-            FileTemp = permzfile
-            CALL stringlen(FileTemp,FileNameLength)
-            IF (PermFileFormat == 'ContinuousRead') THEN
-              READ(23,*,END=1020) (((permz(jx,jy,jz),jx=1,nx),jy=1,ny),jz=0,nz+1)
-            ELSE IF (PermFileFormat == 'SingleColumn') THEN
-              DO jz = 0,nz+1
-                DO jy = 1,ny
-                  DO jx= 1,nx
-                    READ(23,*,END=1020) permz(jx,jy,jz)
-                  END DO
-                END DO
-              END DO
-            ELSE IF (PermFileFormat == 'FullForm') THEN
-              IF (ny > 1 .AND. nz > 1) THEN
-                DO jz = 0,nz+1
-                  DO jy = 1,ny
-                    DO jx= 1,nx
-                      READ(23,*,END=1020) xdum,ydum,zdum,permz(jx,jy,jz)
-                    END DO
-                  END DO
-                END DO
-              ELSE
-                CONTINUE
-              END IF
-            ELSE IF (PermFileFormat == 'Unformatted') THEN
-              READ(23,END=1020) permz
-            ELSE
-              WRITE(*,*)
-              WRITE(*,*) ' Z Permeability file format not recognized'
-              WRITE(*,*)
-              READ(*,*)
-              STOP
-            END IF
-            CLOSE(UNIT=23,STATUS='keep')
-          END IF
-
-        END IF
-
-        permmaxX = 0.0d0
-        permmaxy = 0.0d0
-        permminX = 1.0d0
-        permminY = 1.0d0
-
-        DO jz = 1,nz
-          DO jy = 1,ny
-            DO jx = 1,nx
-
-              if (permx(jx,jy,jz) > permmaxX) then
-                permmaxX = permx(jx,jy,jz)
-              end if
-              if (permY(jx,jy,jz) > permmaxY) then
-                permmaxY = permY(jx,jy,jz)
-              end if
-              if (permx(jx,jy,jz) < permminX) then
-                permminX = permx(jx,jy,jz)
-              end if
-              if (permy(jx,jy,jz) < permminy) then
-                permminY = permy(jx,jy,jz)
-              end if
-
-            END DO
-          END DO
-        END DO
-
-        write(*,*) ' Internal MinMax in X: ', permminX,permmaxX
-        write(*,*) ' Internal MinMax in Y: ', permminY,permmaxY
-        write(*,*)
-
-        perminx = permx
-        perminy = permy
-        perminz = permz
-
-        GO TO 8004
-
-        8001   WRITE(*,*) ' Error opening X permeability file: STOP'
-        READ(*,*)
-        STOP
-        8002   WRITE(*,*) ' Error opening Y permeability file: STOP'
-        READ(*,*)
-        STOP
-        8003   WRITE(*,*) ' Error opening Z permeability file: STOP'
-        READ(*,*)
-        8005   WRITE(*,*) ' Error opening 3D permeability file: STOP'
-        READ(*,*)
-
-        8004    CONTINUE
-
-      END IF
-
+        WRITE(*,*) ' Flow will be calculated'
+        readperm = .false.
+        npermx = 0
+        npermy = 0
+        npermz = 0
+        CALL read_permfile(nout,nx,ny,nz,permfile,lfile,readperm,PermFileFormat)
+        ip_active = [.true., ny > 1, nz > 1]
+        
       ALLOCATE(permzonex(0:mperm))
       ALLOCATE(permzoney(0:mperm))
       ALLOCATE(permzonez(0:mperm))
@@ -7322,213 +7042,103 @@ IF (FOUND) THEN
       ALLOCATE(jyypermz_hi(mperm))
       ALLOCATE(jzzpermz_lo(mperm))
       ALLOCATE(jzzpermz_hi(mperm))
+      
+        permzonex = 0.d0
+        permzoney = 0.d0
+        permzonez = 0.d0
+        CALL read_permx(nout,nx,ny,nz,npermx)
+        IF (ny > 1) CALL read_permy(nout,nx,ny,nz,npermy)
+        IF (nz > 1) CALL read_permz(nout,nx,ny,nz,npermz)
 
-      ! Reading permeability distribution directly from input file
-
-      CALL read_permx(nout,nx,ny,nz,npermx)
-      readpermx = .false.
-      CALL read_permxfile(nout,nx,ny,nz,permxfile,lfile,readpermx,permxFileFormat)
-
-      IF (readpermx) then
-        
-        permxfile(1:lfile) = permxfile(1:lfile)
-        INQUIRE(FILE=permxfile,EXIST=ext)
-        IF (.NOT. ext) THEN
-          WRITE(*,*)
-          WRITE(*,*) ' permx file not found: ',permxfile(1:lfile)
-          WRITE(*,*)
-          READ(*,*)
-          STOP
-        END IF
-        OPEN(UNIT=23,FILE=permxfile,STATUS='old')
-        FileTemp = permxfile
-        CALL stringlen(FileTemp,FileNameLength)
-
-        IF (permxFileFormat == 'ContinuousRead') THEN
-          READ(23,*,END=1020) (((permx(jx,jy,jz),jx=0,nx+1),jy=1,ny),jz=1,nz)
-        ELSE IF (permxFileFormat == 'SingleColumn') THEN
-          DO jz = 1,nz
-            DO jy = 1,ny
-              DO jx= 1,nx
-                READ(23,*,END=1020) permx(jx,jy,jz)
-              END DO
-            END DO
-          END DO
-          
-        ELSE IF (permxFileFormat == 'FullForm') THEN
-          
-          IF (ny > 1 .AND. nz > 1) THEN
-            DO jz = 1,nz
-              DO jy = 1,ny
-                DO jx= 1,nx
-                  READ(23,*,END=1020) xdum,ydum,zdum,permx(jx,jy,jz)
-                END DO
-              END DO
-            END DO
-          ELSE IF (ny > 1 .AND. nz == 1) THEN
-            jz = 1
-            DO jy = 1,ny
-              DO jx= 1,nx
-                READ(23,*,END=1020) xdum,ydum,permx(jx,jy,jz)
-              END DO
-            END DO
-          ELSE
-            jz = 1
-            jy = 1
-            DO jx= 1,nx
-              READ(23,*,END=1020) xdum,permx(jx,jy,jz)
-            END DO
-          END IF
-        ELSE IF (permxFileFormat == 'Unformatted') THEN
-          READ(23,END=1020) permx
-        ELSE
-          WRITE(*,*)
-          WRITE(*,*) ' VGalpha file format not recognized'
-          WRITE(*,*)
-          READ(*,*)
-          STOP
-        END IF
-        
-      ELSE
-        IF (permzonex(0) == 0.0 .and. .NOT. ReadPerm) THEN
-          WRITE(*,*)
-          WRITE(*,*) ' No default X permeability given'
-          WRITE(*,*) ' X permeability should be followed by "default" or blank string'
-          WRITE(*,*) ' Or, turn off flow calculation (calculate_flow = false)'
-          WRITE(*,*)
-          STOP
-        ELSE
-          WRITE(*,*)
-          WRITE(*,*) ' Background X permeability = ',permzonex(0)
-          WRITE(*,*)
+        ! Defaults are fallback values, not overrides of external fields.
+        permx = permzonex(0)
+        permy = 0.d0
+        permz = 0.d0
+        IF (ny > 1) permy = permzoney(0)
+        IF (nz > 1) permz = permzonez(0)
+        IF (.NOT. readperm) THEN
+          IF (permzonex(0) <= 0.d0) ERROR STOP 'Missing positive X default'
+          IF (ny > 1 .AND. permzoney(0) <= 0.d0) ERROR STOP 'Missing positive Y default'
+          IF (nz > 1 .AND. permzonez(0) <= 0.d0) ERROR STOP 'Missing positive Z default'
         END IF
 
-  ! First, initialize X permeability to default permeability (permzonex(0))
+        ! One reader for all active directions.
+        IF (readperm) THEN
+          DO ip_dir = 1,3
+            IF (.NOT. ip_active(ip_dir)) CYCLE
+            ip_lo = 1
+            ip_hi = [nx,ny,nz]
+            ip_lo = 1
+            ip_hi = [nx, ny, nz]
+            ip_lo(ip_dir) = 0
+            SELECT CASE (ip_dir)
+            CASE (1)
+              ip_name = TRIM(permfile)//'.x'
+            CASE (2)
+              ip_name = TRIM(permfile)//'.y'
+            CASE (3)
+              ip_name = TRIM(permfile)//'.z'
+            END SELECT
+            ALLOCATE(ip_field(ip_lo(1):ip_hi(1),ip_lo(2):ip_hi(2),ip_lo(3):ip_hi(3)))
+            IF (PermFileFormat == 'Unformatted') THEN
+              OPEN(NEWUNIT=ip_unit,FILE=TRIM(ip_name),STATUS='old', &
+                   ACTION='read',FORM='unformatted',IOSTAT=ip_ios)
+            ELSE
+              OPEN(NEWUNIT=ip_unit,FILE=TRIM(ip_name),STATUS='old', &
+                   ACTION='read',FORM='formatted',IOSTAT=ip_ios)
+            END IF
+            IF (ip_ios /= 0) THEN
+              WRITE(*,*) 'Cannot open permeability file: ',TRIM(ip_name)
+              ERROR STOP 'Permeability open failure'
+            END IF
+            SELECT CASE (PermFileFormat)
+            CASE ('ContinuousRead')
+              READ(ip_unit,*,IOSTAT=ip_ios) ip_field
+            CASE ('Unformatted')
+              READ(ip_unit,IOSTAT=ip_ios) ip_field
+            CASE ('SingleColumn','FullForm','fullform')
+              DO ip_k = ip_lo(3),ip_hi(3)
+                DO ip_j = ip_lo(2),ip_hi(2)
+                  DO ip_i = ip_lo(1),ip_hi(1)
+                    IF (PermFileFormat == 'SingleColumn') THEN
+                      READ(ip_unit,*,IOSTAT=ip_ios) ip_field(ip_i,ip_j,ip_k)
+                    ELSE
+                      READ(ip_unit,*,IOSTAT=ip_ios) xdum,ydum,zdum,ip_field(ip_i,ip_j,ip_k)
 
-        IF (.NOT. ReadPerm) THEN
-          perminx = permzonex(0)
-        END IF
-
-  !  Next, initialize permeability from various zones
-
-        IF (npermx > 0) THEN
-          DO l = 1,npermx
-            DO jz = jzzpermx_lo(l),jzzpermx_hi(l)
-              DO jy = jyypermx_lo(l),jyypermx_hi(l)
-                DO jx = jxxpermx_lo(l),jxxpermx_hi(l)
-                  perminx(jx,jy,jz) = permzonex(l)
-                END DO
-              END DO
-            END DO
-          END DO
-        END IF
-
-        permmaxX= 0.0
-        permx = perminx
-        permmaxX = MAXVAL(DABS(permx))
-
-        DEALLOCATE(permzonex)
-        DEALLOCATE(jxxpermx_lo)
-        DEALLOCATE(jxxpermx_hi)
-        DEALLOCATE(jyypermx_lo)
-        DEALLOCATE(jyypermx_hi)
-        DEALLOCATE(jzzpermx_lo)
-        DEALLOCATE(jzzpermx_hi)
-
-      END IF
-
-      IF (ny == 1) THEN
-        permy = 0.0
-        perminy = 0.0
-        DEALLOCATE(permzoney)
-        DEALLOCATE(jxxpermy_lo)
-        DEALLOCATE(jxxpermy_hi)
-        DEALLOCATE(jyypermy_lo)
-        DEALLOCATE(jyypermy_hi)
-        DEALLOCATE(jzzpermy_lo)
-        DEALLOCATE(jzzpermy_hi)
-        
-      ELSE
-
-        readpermy = .false.
-        CALL read_permyfile(nout,nx,ny,nz,permyfile,lfile,readpermy,permyFileFormat)
-
-        IF (readpermy) THEN
-
-          permyfile(1:lfile) = permyfile(1:lfile)
-          INQUIRE(FILE=permyfile,EXIST=ext)
-          IF (.NOT. ext) THEN
-            WRITE(*,*)
-            WRITE(*,*) ' permy file not found: ',permyfile(1:lfile)
-            WRITE(*,*)
-            READ(*,*)
-            STOP
-          END IF
-          OPEN(UNIT=23,FILE=permyfile,STATUS='old')
-          FileTemp = permyfile
-          CALL stringlen(FileTemp,FileNameLength)
-          jz = 1
-          DO jy = 0,ny+1
-            DO jx= 1,nx
-              READ(23,*,END=1020) xdum,ydum,dum1
-              IF (dum1<-20) THEN
-                permy(jx,jy,1:nz)=0
-              ELSE
-                permy(jx,jy,1:nz)=10**dum1
-              END IF
-            END DO
-          END DO
-          
-        ELSE
-          CALL read_permy(nout,nx,ny,nz,npermy)
-          IF (permzoney(0) == 0.0 .and. .NOT.ReadPerm) THEN
-            WRITE(*,*)
-            WRITE(*,*) ' No default Y permeability given'
-            WRITE(*,*) ' Y permeability should be followed by "default" or blank string'
-            WRITE(*,*) ' Or, turn off flow calculation (calculate_flow = false)'
-            WRITE(*,*)
-            STOP
-          ELSE
-            WRITE(*,*)
-            WRITE(*,*) ' Background Y permeability = ',permzoney(0)
-            WRITE(*,*)
-          END IF
-
-          IF (.NOT. ReadPerm) THEN
-            perminy = permzoney(0)
-          END IF
-
-
-          !  Next, initialize permeability from various zones
-
-          IF (npermy > 0) THEN
-            DO l = 1,npermy
-              DO jz = jzzpermy_lo(l),jzzpermy_hi(l)
-                DO jy = jyypermy_lo(l),jyypermy_hi(l)
-                  DO jx = jxxpermy_lo(l),jxxpermy_hi(l)
-                    perminy(jx,jy,jz) = permzoney(l)
+                    END IF
+                    IF (ip_ios /= 0) THEN
+                      WRITE(*,*) TRIM(ip_name),ip_i,ip_j,ip_k
+                      ERROR STOP 'Invalid or missing permeability record'
+                    END IF
                   END DO
                 END DO
               END DO
-            END DO
-          END IF
-
-          permmaxY = 0.0
-          permy = perminy
-          permmaxY = MAXVAL(DABS(permy))
-
-          DEALLOCATE(permzoney)
-          DEALLOCATE(jxxpermy_lo)
-          DEALLOCATE(jxxpermy_hi)
-          DEALLOCATE(jyypermy_lo)
-          DEALLOCATE(jyypermy_hi)
-          DEALLOCATE(jzzpermy_lo)
-          DEALLOCATE(jzzpermy_hi)
-
+            CASE DEFAULT
+              ERROR STOP 'Unsupported permeability format'
+            END SELECT
+            IF (ip_ios /= 0) ERROR STOP 'Permeability read failure'
+            IF (ANY(.NOT. (ip_field >= 0.d0))) ERROR STOP 'Expected nonnegative linear permeability'
+            IF (PermFileFormat /= 'Unformatted') THEN
+              READ(ip_unit,*,IOSTAT=ip_ios) ip_extra
+              IF (ip_ios >= 0) ERROR STOP 'Extra permeability records'
+            END IF
+            CLOSE(ip_unit)
+            SELECT CASE (ip_dir)
+            CASE (1)
+              permx(0:nx,1:ny,1:nz) = ip_field
+            CASE (2)
+              permy(1:nx,0:ny,1:nz) = ip_field
+            CASE (3)
+              permz(1:nx,1:ny,0:nz) = ip_field
+            END SELECT
+            DEALLOCATE(ip_field)
+          END DO
         END IF
-      END IF
-      
-      
+        perminx = permx
+        perminy = permy
+        perminz = permz
+
+        ! Existing specialized geology retained before explicit zones.
       IF (MeterScaleFracture_Veins) THEN
           
         write(*,*) ' Entering MeterScaleFracture_Veins permeability field'
@@ -7623,241 +7233,246 @@ IF (FOUND) THEN
  !!!       permy   = 1.0D-13
         
         perminx(0,:,:)     = 0.d0
-        perminx(126,:,:)   = 0.d0
+        IF (nx+1 >= 126) perminx(126,:,:) = 0.d0
         permx(0,:,:)       = 0.d0
-        permx(126,:,:)     = 0.d0
+        IF (nx+1 >= 126) permx(126,:,:) = 0.d0
         permy(:,0,:)       = 0.d0
         perminy(:,0,:)     = 0.d0
         
       END IF
 
-      IF (nz == 1) THEN
 
-        IF (nmmLogical .and. SerpentineFracture) THEN
+      IF (nmmLogical .and. SerpentineFracture) THEN
 
-          jz = 1
-          DO jy = 1,ny
-            DO jx = 1,nx
-              if (jinit(jx,jy,1) == 2) then
-                perminx(jx,jy,1) = 1.0D-14
-                permx(jx,jy,1)   = 1.0D-14
-                perminy(jx,jy,1) = 1.0D-14
-                permy(jx,jy,1)   = 1.0D-14
-              end if
+        jz = 1
+        DO jy = 1,ny
+          DO jx = 1,nx
+            if (jinit(jx,jy,1) == 2) then
+              perminx(jx,jy,1) = 1.0D-14
+              permx(jx,jy,1)   = 1.0D-14
+              perminy(jx,jy,1) = 1.0D-14
+              permy(jx,jy,1)   = 1.0D-14
+            end if
               
-              if (jx > 79 .and. jx < 89 .and. jy > 237 .and. jy < 241) then
-                    jinit(jx,jy,jz) = 2
-                    do k = 1,nrct
-                      volfx(k,jx,jy,jz) = volin(k,jinit(jx,jy,jz))
-                    end do
-                    perminx(jx,jy,1) = 1.0D-14
-                    permx(jx,jy,1)   = 1.0D-14
-                    perminy(jx,jy,1) = 1.0D-14
-                    permy(jx,jy,1)   = 1.0D-14
-              end if
+            if (jx > 79 .and. jx < 89 .and. jy > 237 .and. jy < 241) then
+                  jinit(jx,jy,jz) = 2
+                  do k = 1,nrct
+                    volfx(k,jx,jy,jz) = volin(k,jinit(jx,jy,jz))
+                  end do
+                  perminx(jx,jy,1) = 1.0D-14
+                  permx(jx,jy,1)   = 1.0D-14
+                  perminy(jx,jy,1) = 1.0D-14
+                  permy(jx,jy,1)   = 1.0D-14
+            end if
               
-              if (jx > 133 .and. jx < 41 .and. jy > 239 .and. jy < 241) then
-                    jinit(jx,jy,jz) = 2
-                    do k = 1,nrct
-                      volfx(k,jx,jy,jz) = volin(k,jinit(jx,jy,jz))
-                    end do
-                    perminx(jx,jy,1) = 1.0D-14
-                    permx(jx,jy,1)   = 1.0D-14
-                    perminy(jx,jy,1) = 1.0D-14
-                    permy(jx,jy,1)   = 1.0D-14
-              end if
+            if (jx > 133 .and. jx < 41 .and. jy > 239 .and. jy < 241) then
+                  jinit(jx,jy,jz) = 2
+                  do k = 1,nrct
+                    volfx(k,jx,jy,jz) = volin(k,jinit(jx,jy,jz))
+                  end do
+                  perminx(jx,jy,1) = 1.0D-14
+                  permx(jx,jy,1)   = 1.0D-14
+                  perminy(jx,jy,1) = 1.0D-14
+                  permy(jx,jy,1)   = 1.0D-14
+            end if
               
-              if (jx == 75 .and. jy > 238 .and. jy < 241) then
-                    jinit(jx,jy,jz) = 2
-                    do k = 1,nrct
-                      volfx(k,jx,jy,jz) = volin(k,jinit(jx,jy,jz))
-                    end do
-                    perminx(jx,jy,1) = 1.0D-14
-                    permx(jx,jy,1)   = 1.0D-14
-                    perminy(jx,jy,1) = 1.0D-14
-                    permy(jx,jy,1)   = 1.0D-14
-              end if
+            if (jx == 75 .and. jy > 238 .and. jy < 241) then
+                  jinit(jx,jy,jz) = 2
+                  do k = 1,nrct
+                    volfx(k,jx,jy,jz) = volin(k,jinit(jx,jy,jz))
+                  end do
+                  perminx(jx,jy,1) = 1.0D-14
+                  permx(jx,jy,1)   = 1.0D-14
+                  perminy(jx,jy,1) = 1.0D-14
+                  permy(jx,jy,1)   = 1.0D-14
+            end if
               
-             if (jx == 2 .and. jy == 24) then
-                    jinit(jx,jy,jz) = 2
-                    do k = 1,nrct
-                      volfx(k,jx,jy,jz) = volin(k,jinit(jx,jy,jz))
-                    end do
-                    perminx(jx,jy,1) = 1.0D-14
-                    permx(jx,jy,1)   = 1.0D-14
-                    perminy(jx,jy,1) = 1.0D-14
-                    permy(jx,jy,1)   = 1.0D-14
-             end if
+            if (jx == 2 .and. jy == 24) then
+                  jinit(jx,jy,jz) = 2
+                  do k = 1,nrct
+                    volfx(k,jx,jy,jz) = volin(k,jinit(jx,jy,jz))
+                  end do
+                  perminx(jx,jy,1) = 1.0D-14
+                  permx(jx,jy,1)   = 1.0D-14
+                  perminy(jx,jy,1) = 1.0D-14
+                  permy(jx,jy,1)   = 1.0D-14
+            end if
              
-              if (jx > 181 .and. jx < 184 .and. jy == 1) then
-                    jinit(jx,jy,jz) = 2
-                    do k = 1,nrct
-                      volfx(k,jx,jy,jz) = volin(k,jinit(jx,jy,jz))
-                    end do
-                    perminx(jx,jy,1) = 1.0D-14
-                    permx(jx,jy,1)   = 1.0D-14
-                    perminy(jx,jy,1) = 1.0D-14
-                    permy(jx,jy,1)   = 1.0D-14
-              end if
+            if (jx > 181 .and. jx < 184 .and. jy == 1) then
+                  jinit(jx,jy,jz) = 2
+                  do k = 1,nrct
+                    volfx(k,jx,jy,jz) = volin(k,jinit(jx,jy,jz))
+                  end do
+                  perminx(jx,jy,1) = 1.0D-14
+                  permx(jx,jy,1)   = 1.0D-14
+                  perminy(jx,jy,1) = 1.0D-14
+                  permy(jx,jy,1)   = 1.0D-14
+            end if
               
-              if (jx > 80 .and. jx < 93 .and. jy == 1) then
-                    jinit(jx,jy,jz) = 2
-                    do k = 1,nrct
-                      volfx(k,jx,jy,jz) = volin(k,jinit(jx,jy,jz))
-                    end do
-                    perminx(jx,jy,1) = 1.0D-14
-                    permx(jx,jy,1)   = 1.0D-14
-                    perminy(jx,jy,1) = 1.0D-14
-                    permy(jx,jy,1)   = 1.0D-14
-              end if
+            if (jx > 80 .and. jx < 93 .and. jy == 1) then
+                  jinit(jx,jy,jz) = 2
+                  do k = 1,nrct
+                    volfx(k,jx,jy,jz) = volin(k,jinit(jx,jy,jz))
+                  end do
+                  perminx(jx,jy,1) = 1.0D-14
+                  permx(jx,jy,1)   = 1.0D-14
+                  perminy(jx,jy,1) = 1.0D-14
+                  permy(jx,jy,1)   = 1.0D-14
+            end if
               
-              if (jy > 208 .and. jy < 214 .and. jx == 131) then
-                    jinit(jx,jy,jz) = 2
-                    do k = 1,nrct
-                      volfx(k,jx,jy,jz) = volin(k,jinit(jx,jy,jz))
-                    end do
-                    perminx(jx,jy,1) = 1.0D-14
-                    permx(jx,jy,1)   = 1.0D-14
-                    perminy(jx,jy,1) = 1.0D-14
-                    permy(jx,jy,1)   = 1.0D-14
-              end if
+            if (jy > 208 .and. jy < 214 .and. jx == 131) then
+                  jinit(jx,jy,jz) = 2
+                  do k = 1,nrct
+                    volfx(k,jx,jy,jz) = volin(k,jinit(jx,jy,jz))
+                  end do
+                  perminx(jx,jy,1) = 1.0D-14
+                  permx(jx,jy,1)   = 1.0D-14
+                  perminy(jx,jy,1) = 1.0D-14
+                  permy(jx,jy,1)   = 1.0D-14
+            end if
               
-             if (jx == 201 .and. jy == 240) then
-                    jinit(jx,jy,jz) = 2
-                    do k = 1,nrct
-                      volfx(k,jx,jy,jz) = volin(k,jinit(jx,jy,jz))
-                    end do
-                    perminx(jx,jy,1) = 1.0D-14
-                    permx(jx,jy,1)   = 1.0D-14
-                    perminy(jx,jy,1) = 1.0D-14
-                    permy(jx,jy,1)   = 1.0D-14
-             end if
+            if (jx == 201 .and. jy == 240) then
+                  jinit(jx,jy,jz) = 2
+                  do k = 1,nrct
+                    volfx(k,jx,jy,jz) = volin(k,jinit(jx,jy,jz))
+                  end do
+                  perminx(jx,jy,1) = 1.0D-14
+                  permx(jx,jy,1)   = 1.0D-14
+                  perminy(jx,jy,1) = 1.0D-14
+                  permy(jx,jy,1)   = 1.0D-14
+            end if
              
-             if (jx == 201 .and. jy == 239) then
-                    jinit(jx,jy,jz) = 2
-                    do k = 1,nrct
-                      volfx(k,jx,jy,jz) = volin(k,jinit(jx,jy,jz))
-                    end do
-                    perminx(jx,jy,1) = 1.0D-14
-                    permx(jx,jy,1)   = 1.0D-14
-                    perminy(jx,jy,1) = 1.0D-14
-                    permy(jx,jy,1)   = 1.0D-14
-             end if
+            if (jx == 201 .and. jy == 239) then
+                  jinit(jx,jy,jz) = 2
+                  do k = 1,nrct
+                    volfx(k,jx,jy,jz) = volin(k,jinit(jx,jy,jz))
+                  end do
+                  perminx(jx,jy,1) = 1.0D-14
+                  permx(jx,jy,1)   = 1.0D-14
+                  perminy(jx,jy,1) = 1.0D-14
+                  permy(jx,jy,1)   = 1.0D-14
+            end if
              
-             if (jx == 181 .and. jy == 1) then
-                    jinit(jx,jy,jz) = 2
-                    do k = 1,nrct
-                      volfx(k,jx,jy,jz) = volin(k,jinit(jx,jy,jz))
-                    end do
-                    perminx(jx,jy,1) = 1.0D-14
-                    permx(jx,jy,1)   = 1.0D-14
-                    perminy(jx,jy,1) = 1.0D-14
-                    permy(jx,jy,1)   = 1.0D-14
-             end if
+            if (jx == 181 .and. jy == 1) then
+                  jinit(jx,jy,jz) = 2
+                  do k = 1,nrct
+                    volfx(k,jx,jy,jz) = volin(k,jinit(jx,jy,jz))
+                  end do
+                  perminx(jx,jy,1) = 1.0D-14
+                  permx(jx,jy,1)   = 1.0D-14
+                  perminy(jx,jy,1) = 1.0D-14
+                  permy(jx,jy,1)   = 1.0D-14
+            end if
              
-             if (jx == 182 .and. jy == 1) then
-                    jinit(jx,jy,jz) = 2
-                    do k = 1,nrct
-                      volfx(k,jx,jy,jz) = volin(k,jinit(jx,jy,jz))
-                    end do
-                    perminx(jx,jy,1) = 1.0D-14
-                    permx(jx,jy,1)   = 1.0D-14
-                    perminy(jx,jy,1) = 1.0D-14
-                    permy(jx,jy,1)   = 1.0D-14
-             end if
+            if (jx == 182 .and. jy == 1) then
+                  jinit(jx,jy,jz) = 2
+                  do k = 1,nrct
+                    volfx(k,jx,jy,jz) = volin(k,jinit(jx,jy,jz))
+                  end do
+                  perminx(jx,jy,1) = 1.0D-14
+                  permx(jx,jy,1)   = 1.0D-14
+                  perminy(jx,jy,1) = 1.0D-14
+                  permy(jx,jy,1)   = 1.0D-14
+            end if
              
-             if (jx == 183 .and. jy == 1) then
-                    jinit(jx,jy,jz) = 2
-                    do k = 1,nrct
-                      volfx(k,jx,jy,jz) = volin(k,jinit(jx,jy,jz))
-                    end do
-                    perminx(jx,jy,1) = 1.0D-14
-                    permx(jx,jy,1)   = 1.0D-14
-                    perminy(jx,jy,1) = 1.0D-14
-                    permy(jx,jy,1)   = 1.0D-14
-             end if
+            if (jx == 183 .and. jy == 1) then
+                  jinit(jx,jy,jz) = 2
+                  do k = 1,nrct
+                    volfx(k,jx,jy,jz) = volin(k,jinit(jx,jy,jz))
+                  end do
+                  perminx(jx,jy,1) = 1.0D-14
+                  permx(jx,jy,1)   = 1.0D-14
+                  perminy(jx,jy,1) = 1.0D-14
+                  permy(jx,jy,1)   = 1.0D-14
+            end if
              
-             if (jx == 184 .and. jy == 1) then
-                    jinit(jx,jy,jz) = 2
-                    do k = 1,nrct
-                      volfx(k,jx,jy,jz) = volin(k,jinit(jx,jy,jz))
-                    end do
-                    perminx(jx,jy,1) = 1.0D-14
-                    permx(jx,jy,1)   = 1.0D-14
-                    perminy(jx,jy,1) = 1.0D-14
-                    permy(jx,jy,1)   = 1.0D-14
-             end if
+            if (jx == 184 .and. jy == 1) then
+                  jinit(jx,jy,jz) = 2
+                  do k = 1,nrct
+                    volfx(k,jx,jy,jz) = volin(k,jinit(jx,jy,jz))
+                  end do
+                  perminx(jx,jy,1) = 1.0D-14
+                  permx(jx,jy,1)   = 1.0D-14
+                  perminy(jx,jy,1) = 1.0D-14
+                  permy(jx,jy,1)   = 1.0D-14
+            end if
           
-            END DO
           END DO
-          
-
-          
-        END IF
-
-        permz = 0.0
-        perminz = 0.0
-        DEALLOCATE(permzonez)
-        DEALLOCATE(jxxpermz_lo)
-        DEALLOCATE(jxxpermz_hi)
-        DEALLOCATE(jyypermz_lo)
-        DEALLOCATE(jyypermz_hi)
-        DEALLOCATE(jzzpermz_lo)
-        DEALLOCATE(jzzpermz_hi)
-
-      ELSE
+        END DO
         
-        CALL read_permz(nout,nx,ny,nz,npermz)
-        IF (permzonez(0) == 0.0 .and. .NOT.ReadPerm) THEN
-          WRITE(*,*)
-          WRITE(*,*) ' No default Z permeability given'
-          WRITE(*,*) ' Z permeability should be followed by "default" or blank string'
-          WRITE(*,*) ' Or, turn off flow calculation (calculate_flow = false)'
-          WRITE(*,*)
-          STOP
-        ELSE
-          WRITE(*,*)
-          WRITE(*,*) ' Background Z permeability = ',permzonez(0)
-          WRITE(*,*)
-        END IF
-
-!       Initialize Y permeability to default permeability (permzonez(0))
-
-        IF (.NOT. ReadPerm) THEN
-          perminz = permzonez(0)
-          permz = permzonez(0)
-        END IF
-
-     !  Next, initialize permeability from various zones
-
-        IF (npermz > 0) THEN
-          DO l = 1,npermz
-            DO jz = jzzpermz_lo(l),jzzpermz_hi(l)
-              DO jy = jyypermz_lo(l),jyypermz_hi(l)
-                DO jx = jxxpermz_lo(l),jxxpermz_hi(l)
-                  perminz(jx,jy,jz) = permzonez(l)
-                END DO
-              END DO
-            END DO
-          END DO
-        END IF
-
-        permmaxz = 0.0
-        permz = perminz
-        permmaxz = MAXVAL(DABS(permz))
-
-        DEALLOCATE(permzonez)
-        DEALLOCATE(jxxpermz_lo)
-        DEALLOCATE(jxxpermz_hi)
-        DEALLOCATE(jyypermz_lo)
-        DEALLOCATE(jyypermz_hi)
-        DEALLOCATE(jzzpermz_lo)
-        DEALLOCATE(jzzpermz_hi)
-
       END IF
 
-      !!!  End of section where choosing between perm file read and zone specification      END IF
-         
+        
+      ! Explicit zones always win, regardless of the source of the base field.
+      DO l = 1,npermx
+        IF (permzonex(l) < 0.d0) ERROR STOP "Negative zone permeability"
+        IF (jxxpermx_lo(l) < 0 .OR. jxxpermx_hi(l) > nx+1 .OR. &
+            jxxpermx_lo(l) > jxxpermx_hi(l)) ERROR STOP "Invalid X permeability zone"
+        IF (jyypermx_lo(l) < 1 .OR. jyypermx_hi(l) > ny .OR. &
+            jyypermx_lo(l) > jyypermx_hi(l)) ERROR STOP "Invalid X permeability zone"
+        IF (jzzpermx_lo(l) < 1 .OR. jzzpermx_hi(l) > nz .OR. &
+            jzzpermx_lo(l) > jzzpermx_hi(l)) ERROR STOP "Invalid X permeability zone"
+        permx(jxxpermx_lo(l):jxxpermx_hi(l), &
+              jyypermx_lo(l):jyypermx_hi(l), &
+              jzzpermx_lo(l):jzzpermx_hi(l)) = permzonex(l)
+      END DO
+        
+      IF (ny > 1) THEN
+        DO l = 1,npermy
+          IF (permzoney(l) < 0.d0) ERROR STOP "Negative zone permeability"
+          IF (jxxpermy_lo(l) < 1 .OR. jxxpermy_hi(l) > nx .OR. &
+              jxxpermy_lo(l) > jxxpermy_hi(l)) ERROR STOP "Invalid Y permeability zone"
+          IF (jyypermy_lo(l) < 0 .OR. jyypermy_hi(l) > ny+1 .OR. &
+              jyypermy_lo(l) > jyypermy_hi(l)) ERROR STOP "Invalid Y permeability zone"
+          IF (jzzpermy_lo(l) < 1 .OR. jzzpermy_hi(l) > nz .OR. &
+              jzzpermy_lo(l) > jzzpermy_hi(l)) ERROR STOP "Invalid Y permeability zone"
+          permy(jxxpermy_lo(l):jxxpermy_hi(l), &
+                jyypermy_lo(l):jyypermy_hi(l), &
+                jzzpermy_lo(l):jzzpermy_hi(l)) = permzoney(l)
+        END DO
+      END IF
+        
+      IF (nz > 1) THEN
+        DO l = 1,npermz
+          IF (permzonez(l) < 0.d0) ERROR STOP "Negative zone permeability"
+          IF (jxxpermz_lo(l) < 1 .OR. jxxpermz_hi(l) > nx .OR. &
+              jxxpermz_lo(l) > jxxpermz_hi(l)) ERROR STOP "Invalid Z permeability zone"
+          IF (jyypermz_lo(l) < 1 .OR. jyypermz_hi(l) > ny .OR. &
+              jyypermz_lo(l) > jyypermz_hi(l)) ERROR STOP "Invalid Z permeability zone"
+          IF (jzzpermz_lo(l) < 0 .OR. jzzpermz_hi(l) > nz+1 .OR. &
+              jzzpermz_lo(l) > jzzpermz_hi(l)) ERROR STOP "Invalid Z permeability zone"
+          permz(jxxpermz_lo(l):jxxpermz_hi(l), &
+                jyypermz_lo(l):jyypermz_hi(l), &
+                jzzpermz_lo(l):jzzpermz_hi(l)) = permzonez(l)
+        END DO
+      END IF
+        
+        IF (ny == 1) permy = 0.d0
+        IF (nz == 1) permz = 0.d0
+        perminx = permx
+        perminy = permy
+        perminz = permz
+        permmaxX = MAXVAL(permx(0:nx+1,1:ny,1:nz))
+        permmaxY = 0.d0
+        permmaxZ = 0.d0
+        IF (ny > 1) permmaxY = MAXVAL(permy(1:nx,0:ny+1,1:nz))
+        IF (nz > 1) permmaxZ = MAXVAL(permz(1:nx,1:ny,0:nz+1))
+        permminX = MINVAL(permx(1:nx,1:ny,1:nz))
+        permminY = MINVAL(permy(1:nx,1:ny,1:nz))
+        WRITE(*,*) ' Internal MinMax X: ',permminX,MAXVAL(permx(1:nx,1:ny,1:nz))
+        WRITE(*,*) ' Internal MinMax Y: ',permminY,MAXVAL(permy(1:nx,1:ny,1:nz))
+        DEALLOCATE(permzonex,jxxpermx_lo,jxxpermx_hi, &
+                   jyypermx_lo,jyypermx_hi,jzzpermx_lo,jzzpermx_hi)
+        DEALLOCATE(permzoney,jxxpermy_lo,jxxpermy_hi, &
+                   jyypermy_lo,jyypermy_hi,jzzpermy_lo,jzzpermy_hi)
+        DEALLOCATE(permzonez,jxxpermz_lo,jxxpermz_hi, &
+                   jyypermz_lo,jyypermz_hi,jzzpermz_lo,jzzpermz_hi)
+        
+      END BLOCK blk_newPermRead
+      !!! ++++++++++  End BLOCK newPermRead here +++++++++++++++++++++++
+      
+      blk_flow_pressure: BLOCK
+      
       CALL read_gravity(nout)
   
       IF (ALLOCATED(activecellPressure)) THEN
@@ -7907,9 +7522,12 @@ IF (FOUND) THEN
         CONTINUE
       END IF
     
+      END BLOCK blk_flow_pressure
+      
     ! ********************************************
     ! Edit by Toshiyuki Bandai 2024 Oct.
-      Richards_allocate: IF (Richards) THEN
+      richards_setup: IF (Richards) THEN
+        blk_richards_allocate: BLOCK
     
         WRITE(*,*)
         WRITE(*,*) ' Richards equation is solved to simualte unsaturated flow '
@@ -7924,6 +7542,9 @@ IF (FOUND) THEN
         Richards_Base%gravity_vector(2) = SignGravity*COSD(y_angle)
         Richards_Base%gravity_vector(3) = SignGravity*COSD(z_angle)
       
+        END BLOCK blk_richards_allocate
+        
+        blk_richards_hydraulics: BLOCK
         ! allocate and read van-Genuchten parameters
         VG_error = 0
         nzones_VG_params = 0
@@ -7935,6 +7556,8 @@ IF (FOUND) THEN
         ALLOCATE(jzz_VG_params_lo(mperm))
         ALLOCATE(jzz_VG_params_hi(mperm))
     
+          blk_theta_s_field: BLOCK
+          
       ! saturated water content theta_s (=porosity)
     
         IF (Richards_Options%theta_s_is_porosity) THEN
@@ -8055,6 +7678,9 @@ IF (FOUND) THEN
       call GhostCells_Richards(nx,ny,nz,lowX,lowY,lowZ,highX,highY,highZ,VGM_parameters%theta_s,TEXT)
 
     
+          END BLOCK blk_theta_s_field
+          
+          blk_theta_r_field: BLOCK
     !!!!!!!!!!!!!!!!!!!!!!!!!
     ! residual water content (theta_r)
     !!!!!!!!!!!!!!!!!!!!!!!!!
@@ -8156,6 +7782,9 @@ IF (FOUND) THEN
         VGM_parameters%theta_r = VGM_parameters%theta_r*VGM_parameters%theta_s
       END IF  
 
+          END BLOCK blk_theta_r_field
+          
+          blk_alpha_field: BLOCK
     !!!!!!!!!!!!!!!!!!!!!!!!!
     ! alpha parameter in the van Genuchten model
     !!!!!!!!!!!!!!!!!!!!!!!!!
@@ -8258,6 +7887,9 @@ IF (FOUND) THEN
         VGM_parameters%alpha = VGM_parameters%alpha*rho_water*9.80665d0
       END IF
     
+          END BLOCK blk_alpha_field
+          
+          blk_n_field: BLOCK
     !!!!!!!!!!!!!!!!!!!!!!!!!
     ! n parameter in the van Genuchten model
     !!!!!!!!!!!!!!!!!!!!!!!!!
@@ -8303,6 +7935,7 @@ IF (FOUND) THEN
           CLOSE(UNIT=52)
         
         END IF
+        
       ELSE  
         parfind = ' '
         parchar = 'vg_n'
@@ -8358,9 +7991,10 @@ IF (FOUND) THEN
         ! the input value is actually the parameter m (m = 1 - 1/n), so convert it to n
         VGM_parameters%n = 1.0d0/(1.0d0 - VGM_parameters%n)
       END IF
-    
-    
+      
       DEALLOCATE(VG_params_zone)
+          END BLOCK blk_n_field
+          
       DEALLOCATE(jxx_VG_params_lo)
       DEALLOCATE(jxx_VG_params_hi)
       DEALLOCATE(jyy_VG_params_lo)
@@ -8368,10 +8002,10 @@ IF (FOUND) THEN
       DEALLOCATE(jzz_VG_params_lo)
       DEALLOCATE(jzz_VG_params_hi)
     
-    END IF Richards_allocate
+        END BLOCK blk_richards_hydraulics
     
     ! set boundary conditions for Richards solver
-    Richards_boundary_conditions: IF (Richards) THEN
+        blk_richards_boundary_conditions: BLOCK
       
       IF (Richards_Options%is_steady) THEN
         ! allocate derived type for boundary condition for each boundary face
@@ -8439,11 +8073,10 @@ IF (FOUND) THEN
         END IF
       END IF
       
-    END IF Richards_boundary_conditions
-    
+        END BLOCK blk_richards_boundary_conditions
     
     ! read initial condition for the Richards solver
-    Richards_initial_conditions: IF (Richards) THEN
+        blk_richards_initial_conditions: BLOCK
       parchar = 'read_richards_ic_file'
       parfind = ' '
       Richards_File = ' '
@@ -8528,7 +8161,9 @@ IF (FOUND) THEN
       Richards_State%psi= Richards_State%psi / dist_scale
             
       
-    END IF Richards_initial_conditions
+        END BLOCK blk_richards_initial_conditions
+        
+      END IF richards_setup
     ! End of edit by Toshiyuki Bandai, 2024 Oct
     ! ********************************************
 
@@ -8556,14 +8191,14 @@ ELSE
 !!      WRITE(*,*)
   END IF
 
-  END IF
+END IF
 
-  IF (constant_gasflow) THEN
+IF (constant_gasflow) THEN
     WRITE(*,*)
     WRITE(*,*) ' Constant gas flow specified'
     readgasvelocity = .FALSE.
     WRITE(*,*)
-  ELSE
+ELSE
 
   !  No constant gas flow field specified, so look for file read
 
@@ -8579,7 +8214,7 @@ ELSE
 
     END IF
 
-  END IF
+END IF
 
   IF (CalculateFlow) THEN
     permxOld = permx
@@ -8660,15 +8295,11 @@ IF (constant_gasflow) THEN
 
   qxgasinit = qxgasinit/(time_scale*dist_scale)
   qygasinit = qygasinit/(time_scale*dist_scale)
-  qzgasinit = qzgasinit/(time_scale*dist_scale)
-  
-      
+  qzgasinit = qzgasinit/(time_scale*dist_scale) 
 
   qxgas = qxgasinit
   qygas = qygasinit
   qzgas = qzgasinit
-  
-
   
   !!! Hardwired for cylindrical meter-scale
   IF (nx == 37) THEN
@@ -9359,8 +8990,8 @@ CALL read_logical(nout,lchar,parchar,parfind,transpisoluteflux)
 
 formation = 1.0d0
 uli = 1.0d0
-dcoeff = 0
-dgas = 0
+dcoeff = 0.d0
+dgas = 0.d0
 anisotropyY = 1.0d0
 !!!anisotropyZ = 1.0d0
 
@@ -10217,6 +9848,8 @@ WRITE(*,*) ' Trying to read the file: ', FileTemp(1:FileNameLength)
 READ(*,*)
 STOP
 
-  END SUBROUTINE StartTope
+END SUBROUTINE StartTope
   
+
+
 

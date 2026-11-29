@@ -431,11 +431,12 @@ MODULE  concentration
   
   REAL(DP), DIMENSION(:,:), ALLOCATABLE            :: NumericalJac
   
-  REAL(DP), DIMENSION(:,:,:,:,:), ALLOCATABLE        :: deriv_gamma
-  REAL(DP), DIMENSION(:,:,:,:,:), ALLOCATABLE        :: deriv_conc
+  REAL(DP), DIMENSION(:,:,:,:,:), ALLOCATABLE      :: deriv_gamma
+  REAL(DP), DIMENSION(:,:,:,:,:), ALLOCATABLE      :: deriv_conc
   
-  REAL(DP)                                           :: GasFlux_FaceEast_H2 
-  REAL(DP)                                           :: AqueousFlux_FaceEast_H2 
+  REAL(DP)                                         :: GasFlux_FaceEast_H2 
+  REAL(DP)                                         :: AqueousFlux_FaceEast_H2 
+  REAL(DP)                                         :: blength=10.d-06
 
 
 END MODULE concentration

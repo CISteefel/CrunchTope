@@ -1,48 +1,48 @@
 !!! *** Copyright Notice ***
-!!! �CrunchFlow�, Copyright (c) 2016, The Regents of the University of California, through Lawrence Berkeley National Laboratory 
-!!! (subject to receipt of any required approvals from the U.S. Dept. of Energy).� All rights reserved.
-!!!�
-!!! If you have questions about your rights to use or distribute this software, please contact 
-!!! Berkeley Lab's Innovation & Partnerships Office at��IPO@lbl.gov.
-!!!�
-!!! NOTICE.� This Software was developed under funding from the U.S. Department of Energy and the U.S. Government 
-!!! consequently retains certain rights. As such, the U.S. Government has been granted for itself and others acting 
-!!! on its behalf a paid-up, nonexclusive, irrevocable, worldwide license in the Software to reproduce, distribute copies to the public, 
+!!! CrunchFlow, Copyright (c) 2016, The Regents of the University of California, through Lawrence Berkeley National Laboratory
+!!! (subject to receipt of any required approvals from the U.S. Dept. of Energy). All rights reserved.
+!!!
+!!! If you have questions about your rights to use or distribute this software, please contact
+!!! Berkeley Lab's Innovation & Partnerships Office atIPO@lbl.gov.
+!!!
+!!! NOTICE. This Software was developed under funding from the U.S. Department of Energy and the U.S. Government
+!!! consequently retains certain rights. As such, the U.S. Government has been granted for itself and others acting
+!!! on its behalf a paid-up, nonexclusive, irrevocable, worldwide license in the Software to reproduce, distribute copies to the public,
 !!! prepare derivative works, and perform publicly and display publicly, and to permit other to do so.
 !!!
 !!! *** License Agreement ***
-!!! �CrunchFlow�, Copyright (c) 2016, The Regents of the University of California, through Lawrence Berkeley National Laboratory)
+!!! CrunchFlow, Copyright (c) 2016, The Regents of the University of California, through Lawrence Berkeley National Laboratory)
 !!! subject to receipt of any required approvals from the U.S. Dept. of Energy).  All rights reserved."
-!!! 
+!!!
 !!! Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
-!!! 
+!!!
 !!! (1) Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
 !!!
-!!! (2) Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer 
+!!! (2) Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer
 !!! in the documentation and/or other materials provided with the distribution.
 !!!
-!!! (3) Neither the name of the University of California, Lawrence Berkeley National Laboratory, U.S. Dept. of Energy nor the names of 
+!!! (3) Neither the name of the University of California, Lawrence Berkeley National Laboratory, U.S. Dept. of Energy nor the names of
 !!! its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
 !!!
-!!! THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, 
-!!! BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT 
-!!! SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL 
-!!! DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; 
-!!! OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF 
-!!! LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF 
+!!! THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING,
+!!! BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT
+!!! SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+!!! DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS;
+!!! OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+!!! LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF
 !!! THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 !!!
-!!! You are under no obligation whatsoever to provide any bug fixes, patches, or upgrades to the features, functionality or 
+!!! You are under no obligation whatsoever to provide any bug fixes, patches, or upgrades to the features, functionality or
 !!! performance of the source code ("Enhancements") to anyone; however, if you choose to make your
-!!! Enhancements available either publicly, or directly to Lawrence Berkeley National Laboratory, without 
-!!! imposing a separate written license agreement for such 
-!!! Enhancements, then you hereby grant the following license: a  non-exclusive, royalty-free perpetual license to install, use, 
-!!! modify, prepare derivative works, incorporate into other computer software, distribute, and sublicense such enhancements or 
+!!! Enhancements available either publicly, or directly to Lawrence Berkeley National Laboratory, without
+!!! imposing a separate written license agreement for such
+!!! Enhancements, then you hereby grant the following license: a  non-exclusive, royalty-free perpetual license to install, use,
+!!! modify, prepare derivative works, incorporate into other computer software, distribute, and sublicense such enhancements or
 !!! derivative works thereof, in binary and source code form.
 
 !!!      ****************************************
-    
-SUBROUTINE reaction(ncomp,nkin,nrct,nspec,nexchange,nsurf,ndecay,jx,jy,jz,delt,time)
+
+SUBROUTINE reaction(ncomp,nkin,nrct,nspec,nexchange,nsurf,ndecay,jx,jy,jz,ikph,iko2,delt,time)
 USE crunchtype
 USE params
 USE concentration
@@ -67,6 +67,8 @@ INTEGER(I4B), INTENT(IN)                                        :: ndecay
 INTEGER(I4B), INTENT(IN)                                        :: jx
 INTEGER(I4B), INTENT(IN)                                        :: jy
 INTEGER(I4B), INTENT(IN)                                        :: jz
+INTEGER(I4B), INTENT(IN)                                        :: ikpH
+INTEGER(I4B), INTENT(IN)                                        :: iko2
 
 REAL(DP), INTENT(IN)                                            :: delt
 REAL(DP), INTENT(IN)                                            :: time
@@ -81,8 +83,8 @@ REAL(DP)                                                        :: sumiap
 REAL(DP)                                                        :: term2  ! Direct kinetic multiplier
 REAL(DP)                                                        :: term3  ! Natural log of TST multiplier
 REAL(DP)                                                        :: term1
-REAL(DP)                                                        :: vcheck 
-REAL(DP)                                                        :: check 
+REAL(DP)                                                        :: vcheck
+REAL(DP)                                                        :: check
 REAL(DP)                                                        :: checkmonod
 REAL(DP)                                                        :: sign
 
@@ -99,7 +101,6 @@ INTEGER(I4B)                                                    :: kJapaneseGlas
 REAL(DP)                                                        :: RateFactor
 REAL(DP)                                                        :: CubicTerm
 REAL(DP)                                                        :: CorrectedTerm
-!!REAL(DP)                                                        :: Kformation
 REAL(DP)                                                        :: Al
 
 REAL(DP)                                                        :: dependTMP
@@ -116,24 +117,7 @@ REAL(DP)                                                        :: denominator
 REAL(DP)                                                        :: TimeHours
 REAL(DP)                                                        :: InhibitTerm
 
-!!!REAL(DP)                                                        :: MoleFraction40
-!!!REAL(DP)                                                        :: MoleFraction44
-!!!REAL(DP)                                                        :: MoleFraction32
-!!!REAL(DP)                                                        :: MoleFraction34
-!!!REAL(DP)                                                        :: MoleFraction32S
-!!!REAL(DP)                                                        :: MoleFraction34S
 
-!!!REAL(DP)                                                        :: RateFraction
-!!!REAL(DP)                                                        :: MoleFraction44Mineral
-!!!REAL(DP)                                                        :: MoleFraction40Mineral
-!!!REAL(DP)                                                        :: CurrentMoleFraction40
-!!!REAL(DP)                                                        :: CurrentMoleFraction44
-!!!REAL(DP)                                                        :: CheckMoleFraction
-!!!REAL(DP)                                                        :: CheckLogQ
-!!!REAL(DP)                                                        :: CheckLogQ10
-!!!REAL(DP)                                                        :: kBackward
-!!!REAL(DP)                                                        :: kForward
-!!!REAL(DP)                                                        :: rminCheck
 
 REAL(DP)                                                        :: MoleFractionMineral
 
@@ -168,19 +152,13 @@ REAL(DP)                                                        :: NucleationExp
 INTEGER(I4B)                                                    :: ib, jj
 ! end biomass
 
-!!LOGICAL(LGT)                                                    :: UseDissolutionOnly
-!!LOGICAL(LGT)                                                    :: checkSaturation
 
 !! CrystalSizeDistribution
 REAL(DP)                                                        :: SizeDepKeq
 REAL(DP)                                                        :: AdjustKeq
 
-!!!!LOGICAL(LGT)                       :: NoFractionationDissolution
 
 !! Nucleation
-!!!REAL(DP)                                                        :: SigmaNucleation
-!!!REAL(DP)                                                        :: Bnucleation
-!!!REAL(DP)                                                        :: Anucleation
 
 REAL(DP)                                                        :: surfTotal
 REAL(DP)                                                        :: BtimesSigma
@@ -201,7 +179,6 @@ REAL(DP)                                                        :: LogLoadingP
 REAL(DP)                                                        :: StressPrint
 REAL(DP)                                                        :: CheckSilog
 
-
 !**********
 !Specific to eastriver simulations (Lucien Stolze, June 2023)
 REAL(DP)                                                        :: liqsat_fac
@@ -209,178 +186,217 @@ REAL(DP)                                                        :: attenuation_t
 REAL(DP)                                                        :: sat
 !**********
 
+!!! Diffusion limitation of rate
+REAL(DP)             :: total(ncomp)
+REAL(DP)             :: nu(ncomp)
+REAL(DP)             :: diff
+LOGICAL              :: limit_component(ncomp)
+REAL(DP)             :: ks
+REAL(DP)             :: rsurf
+REAL(DP)             :: rmixed
+REAL(DP)             :: rdiffmax
+INTEGER(I4B)         :: ilim
+LOGICAL              :: UseDiffusionLimit
+!!! Diffusion limitation of rate
+
 INTEGER(INT64) :: count_start, count_end, count_rate
 
 REAL(REAL64), SAVE :: reaction_wall_total = 0.0_REAL64
 REAL(REAL64)       :: elapsed_time
 
-CALL SYSTEM_CLOCK(COUNT_RATE=count_rate)
-CALL SYSTEM_CLOCK(COUNT=count_start)
+blk_reaction_initialize: BLOCK
+  CALL SYSTEM_CLOCK(COUNT_RATE=count_rate)
+  CALL SYSTEM_CLOCK(COUNT=count_start)
 
-! --- Your calculations ---
+  ! --- Your calculations ---
 
-rmin = 0.0d0
+  rmin = 0.0d0
 
-!!CSD    sigma(3) = 200.0/1000.0
-!!CSD    sigma(4) = 90.0/1000.0
+  limit_component = .TRUE.
+  limit_component(1) = .FALSE.
+  if (ikph /= 0) THEN
+    limit_component(ikph) = .FALSE.
+  end IF
+  if (iko2 /= 0) THEN
+    limit_component(iko2) = .FALSE.
+  end IF
 
-!  This routine calculates the reaction rates of the individual
-!  minerals.
-tk = t(jx,jy,jz) + 273.15D0
-tkinv = 1.0D0/tk
-reft = 1.0D0/298.15D0
+  diff = dcoeff
 
-MineralVolumeSum = 0.0d0
-DO k = 1,nrct
+  !!CSD    sigma(3) = 200.0/1000.0
+  !!CSD    sigma(4) = 90.0/1000.0
+
+  !  This routine calculates the reaction rates of the individual
+  !  minerals.
+  tk = t(jx,jy,jz) + 273.15D0
+  tkinv = 1.0D0/tk
+  reft = 1.0D0/298.15D0
+
+  MineralVolumeSum = 0.0d0
+  DO k = 1,nrct
     MineralVolumeSum = MineralVolumeSum + volfx(k,jx,jy,jz)
-END DO
+  END DO
 
-porfactor = (por(jx,jy,jz)/porin(jx,jy,jz))**(0.666666D0)
-!!porfactor = 1.0d0
-!!porfactor = por(jx,jy,jz)
-IF (DampRateInLowPorosity .AND. por(jx,jy,jz) < 0.001) THEN
-  porfactor = porfactor*PorosityDamp
-END IF
+  porfactor = (por(jx,jy,jz)/porin(jx,jy,jz))**(0.666666D0)
+  !!porfactor = 1.0d0
+  !!porfactor = por(jx,jy,jz)
+  IF (DampRateInLowPorosity .AND. por(jx,jy,jz) < 0.001) THEN
+    porfactor = porfactor*PorosityDamp
+  END IF
 
-IF (nIsotopePrimary > 0) THEN
- UseAqueousMoleFraction = .FALSE.
-END IF
+  IF (nIsotopePrimary > 0) THEN
+    UseAqueousMoleFraction = .FALSE.
+  END IF
+END BLOCK blk_reaction_initialize
 
 
 !! For isotopes, calculate mole fractions based on aqueous geochemistry (for No Back Reaction case)
 
-DO kIsotopologue = 1,nIsotopeMineral
+blk_isotope_mineral_fractions: BLOCK
+  
+  DO kIsotopologue = 1,nIsotopeMineral
 
-!! Points back to mineral number
-  
-  kMineralRare = kIsotopeRare(kIsotopologue)
-  KMineralCommon = kIsotopeCommon(kIsotopologue)
-  
-!!  Decay in a mineral, within a isotope system
-  
-  IF (lambda(kIsotopologue) /= 0.0) THEN
-      
-!! Should be in units of yr-1 to match the time step "delt" in years
-      
+  !! Points back to mineral number
+
+    kMineralRare = kIsotopeRare(kIsotopologue)
+    KMineralCommon = kIsotopeCommon(kIsotopologue)
+
+  !!  Decay in a mineral, within a isotope system
+
+  ! TODO_NUMERICAL: Review isotope decay fraction.
+    IF (lambda(kIsotopologue) /= 0.0) THEN
+
+  !! Should be in units of yr-1 to match the time step "delt" in years
+
       DecayTerm = volfx(kMineralRare,jx,jy,jz)*DEXP(-lambda(kIsotopologue)*delt)   !!! year^-1
       volfx(kMineralCommon,jx,jy,jz) = volfx(kMineralCommon,jx,jy,jz) + DecayTerm
       volfx(kMineralRare,jx,jy,jz)   = volfx(kMineralRare,jx,jy,jz)   - DecayTerm
-      
-  END IF
 
-!!  Check to make sure that both the rare and common minerals are associated with another mineral
-
-  IF ( MineralAssociate(kMineralRare) .NEQV. MineralAssociate(kMineralCommon) ) THEN
-    WRITE(*,*)
-    WRITE(*,*) ' If Rare isotope mineral is associated with another phase, then so should the Common '
-    WRITE(*,*)
-    STOP
-  END IF
-
-  IF (MineralAssociate(kMineralRare)) THEN
-    kMineralRarePoint = MineralID(kMineralRare)
-  ELSE
-    kMineralRarePoint = kMineralRare
-  END IF
-  IF (MineralAssociate(kMineralCommon)) THEN
-    kMineralCommonPoint = MineralID(kMineralCommon)
-  ELSE
-    kMineralCommonPoint = kMineralCommon
-  END IF
-
-  IF (MineralAssociate(kMineralCommon)) THEN
-    kIsotopologuePoint = kPointerIsotope( MineralID(kMineralCommon) )
-  ELSE
-    kIsotopologuePoint = kIsotopologue
-  END IF
-
-  isotopologue = PointerToPrimaryIsotope(kIsotopologue)
-  iPrimaryCommon = isotopeCommon(Isotopologue)
-
-  IF (IsotopeBackReactionOption(kIsotopologuePoint) == 'bulk' .OR. time < LagSurface/365.0) THEN
-    
-    denominator = volfx(kMineralRarePoint,jx,jy,jz) + volfx(kMineralCommonPoint,jx,jy,jz) 
-     
-    
-    IF (denominator == 0.0d0 .OR. time < LagSurface/365.0) THEN
-      UseAqueousMoleFraction(kIsotopologue) = .TRUE.
-    ELSE
-      
-!!! Standard mole fraction gives activity of isotopologue in mineral
-      
-!!!      Ion activity product = [Ca++] [CO3--]/activity_calcite
-      MoleFractionMineralRare(kIsotopologue) = (volfx(kMineralRarePoint,jx,jy,jz)/denominator)
-      MoleFractionMineralCommon(kIsotopologue) = (volfx(kMineralCommonPoint,jx,jy,jz)/denominator)
-      
     END IF
-  ELSE IF (IsotopeBackReactionOption(kIsotopologuePoint) == 'surface') THEN
-    denominator = volsave(kMineralRarePoint,jx,jy,jz) + volsave(kMineralCommonPoint,jx,jy,jz)
-    IF (denominator == 0.0d0 .OR. time<LagSurface/365.0) THEN
-      UseAqueousMoleFraction(kIsotopologue) = .TRUE.
-    ELSE
-      MoleFractionMineralRare(kIsotopologue) = volsave(kMineralRarePoint,jx,jy,jz)/denominator
-      MoleFractionMineralCommon(kIsotopologue) = volsave(kMineralCommonPoint,jx,jy,jz)/denominator
+
+  !!  Check to make sure that both the rare and common minerals are associated with another mineral
+
+    IF ( MineralAssociate(kMineralRare) .NEQV. MineralAssociate(kMineralCommon) ) THEN
+      WRITE(*,*)
+      WRITE(*,*) ' If Rare isotope mineral is associated with another phase, then so should the Common '
+      WRITE(*,*)
+      STOP
     END IF
-  ELSE
-    UseAqueousMoleFraction(kIsotopologue) = .TRUE.
-  END IF
 
-END DO
+    IF (MineralAssociate(kMineralRare)) THEN
+      kMineralRarePoint = MineralID(kMineralRare)
+    ELSE
+      kMineralRarePoint = kMineralRare
+    END IF
+    IF (MineralAssociate(kMineralCommon)) THEN
+      kMineralCommonPoint = MineralID(kMineralCommon)
+    ELSE
+      kMineralCommonPoint = kMineralCommon
+    END IF
 
-DO Isotopologue = 1,nIsotopePrimary
-  iPrimaryRare = isotopeRare(Isotopologue)
-  iPrimaryCommon = isotopeCommon(Isotopologue)
-  denominator = sp10(iPrimaryRare,jx,jy,jz) + sp10(iPrimaryCommon,jx,jy,jz)
-  MoleFractionAqueousRare(Isotopologue) = (sp10(iPrimaryRare,jx,jy,jz)/denominator)
-  MoleFractionAqueousCommon(Isotopologue) = (sp10(iPrimaryCommon,jx,jy,jz)/denominator)
-END DO
+    IF (MineralAssociate(kMineralCommon)) THEN
+      kIsotopologuePoint = kPointerIsotope( MineralID(kMineralCommon) )
+    ELSE
+      kIsotopologuePoint = kIsotopologue
+    END IF
 
-decay_correct = 1.0D0
-snorm = 0.0d0
-ivolume = 0
-checkSaturation = .FALSE.
-UseDissolutionOnly = .FALSE.
+    isotopologue = PointerToPrimaryIsotope(kIsotopologue)
+    iPrimaryCommon = isotopeCommon(Isotopologue)
+
+    IF (IsotopeBackReactionOption(kIsotopologuePoint) == 'bulk' .OR. time < LagSurface/365.0) THEN
+
+      denominator = volfx(kMineralRarePoint,jx,jy,jz) + volfx(kMineralCommonPoint,jx,jy,jz)
+
+
+      IF (denominator == 0.0d0 .OR. time < LagSurface/365.0) THEN
+        UseAqueousMoleFraction(kIsotopologue) = .TRUE.
+      ELSE
+
+  !!! Standard mole fraction gives activity of isotopologue in mineral
+
+  !!!      Ion activity product = [Ca++] [CO3--]/activity_calcite
+        MoleFractionMineralRare(kIsotopologue) = (volfx(kMineralRarePoint,jx,jy,jz)/denominator)
+        MoleFractionMineralCommon(kIsotopologue) = (volfx(kMineralCommonPoint,jx,jy,jz)/denominator)
+
+      END IF
+    ELSE IF (IsotopeBackReactionOption(kIsotopologuePoint) == 'surface') THEN
+      denominator = volsave(kMineralRarePoint,jx,jy,jz) + volsave(kMineralCommonPoint,jx,jy,jz)
+      IF (denominator == 0.0d0 .OR. time<LagSurface/365.0) THEN
+        UseAqueousMoleFraction(kIsotopologue) = .TRUE.
+      ELSE
+        MoleFractionMineralRare(kIsotopologue) = volsave(kMineralRarePoint,jx,jy,jz)/denominator
+        MoleFractionMineralCommon(kIsotopologue) = volsave(kMineralCommonPoint,jx,jy,jz)/denominator
+      END IF
+    ELSE
+      UseAqueousMoleFraction(kIsotopologue) = .TRUE.
+    END IF
+
+  END DO
+END BLOCK blk_isotope_mineral_fractions
+
+blk_isotope_aqueous_fractions: BLOCK
+  
+  DO Isotopologue = 1,nIsotopePrimary
+    iPrimaryRare = isotopeRare(Isotopologue)
+    iPrimaryCommon = isotopeCommon(Isotopologue)
+    denominator = sp10(iPrimaryRare,jx,jy,jz) + sp10(iPrimaryCommon,jx,jy,jz)
+    MoleFractionAqueousRare(Isotopologue) = (sp10(iPrimaryRare,jx,jy,jz)/denominator)
+    MoleFractionAqueousCommon(Isotopologue) = (sp10(iPrimaryCommon,jx,jy,jz)/denominator)
+  END DO
+END BLOCK blk_isotope_aqueous_fractions
+
+blk_rate_initialize: BLOCK
+  decay_correct = 1.0D0
+  snorm = 0.0d0
+  ivolume = 0
+  checkSaturation = .FALSE.
+  UseDissolutionOnly = .FALSE.
+END BLOCK blk_rate_initialize
 
 DO k = 1,nkin
 
-  checkSaturation = .FALSE.
-  UseDissolutionOnly = .FALSE.
-  
-  IF (ContactPressureLogical) THEN
-!!!                                 MPa  *  MPa->Pa  * Vm (m^3/mol) /    (RT)
-!!!   LoadingPressureEffect = EXP( -200.0 * 1000000.0 * 0.00010645   / (8.314*Tk) )
-!!!               MPa * MPa -> Pa
-    StressPrint = 0.0 * 1000000 
-    LoadingPressureEffect = DEXP( -StressPrint * volmol(k) / (8.314D0*Tk) )
-    LogLoadingP = LOG(LoadingPressureEffect)
-    !!!write(*,*) k, LogLoadingP
-    !!!write(*,*)
-    !!!read(*,*)
-  
-  ELSE
-    LogLoadingP = 0.0d0
-  END IF
+  blk_mineral_initialize: BLOCK
+    checkSaturation = .FALSE.
+    UseDissolutionOnly = .FALSE.
 
-  dppt(k,jx,jy,jz) = 0.0D0
+    IF (ContactPressureLogical) THEN
+  !!!                                 MPa  *  MPa->Pa  * Vm (m^3/mol) /    (RT)
+  !!!   LoadingPressureEffect = EXP( -200.0 * 1000000.0 * 0.00010645   / (8.314*Tk) )
+  !!!               MPa * MPa -> Pa
+      StressPrint = 0.0 * 1000000
+      LoadingPressureEffect = DEXP( -StressPrint * volmol(k) / (8.314D0*Tk) )
+      LogLoadingP = LOG(LoadingPressureEffect)
+      !!!write(*,*) k, LogLoadingP
+      !!!write(*,*)
+      !!!read(*,*)
+
+    ELSE
+      LogLoadingP = 0.0d0
+    END IF
+
+    dppt(k,jx,jy,jz) = 0.0D0
+  END BLOCK blk_mineral_initialize
 
 !!  **********  CrystalSizeDistribution  *********************************************
-!!CSD  IF (CrystalSizeDistribution(k)) THEN  
+!!CSD  IF (CrystalSizeDistribution(k)) THEN
 !!CSD    DO l = 1,nCSD
 !!CSD      AdjustKeq = 2.0d0*sigma(k)*volmol(k)/(rgas*Tk)* (1.0d0/radius(l))
 !!CSD      AdjustKeqLog(l,k) = DLOG(AdjustKeq)
 !!CSD    END DO
 !!CSD  END IF
-!!  **********  End of CrystalSizeDistribution  **************************************  
+!!  **********  End of CrystalSizeDistribution  **************************************
 
   DO np = 1,nreactmin(k)
-    
-    IF (t(jx,jy,jz) == 25.0D0) THEN
-      actenergy(np,k) = 1.0D0
-    ELSE
-      actenergy(np,k) = DEXP( (ea(np,k)/rgasKCAL)*(reft-tkinv) )
-      CheckRgas = rgasKCAL
-    END IF
-    
+
+    blk_temperature_dependence: BLOCK
+      IF (t(jx,jy,jz) == 25.0D0) THEN
+        actenergy(np,k) = 1.0D0
+      ELSE
+        actenergy(np,k) = DEXP( (ea(np,k)/rgasKCAL)*(reft-tkinv) )
+        CheckRgas = rgasKCAL
+      END IF
+    END BLOCK blk_temperature_dependence
+
 !!  Imintype = 1 --> TST
 !!  Imintype = 2 --> Monod kinetics (NOTE: Should add the affinity term here)
 !!  Imintype = 3 --> Irreversible kinetics
@@ -388,303 +404,254 @@ DO k = 1,nkin
 !!  Imintype = 5 --> Dissolution only, thermodynamic term
 !!  Imintype = 6 --> Forward one-way, surface area = 1.0 while mineral is present
 !!  Imintype = 7 --> Reverse one-way, surface area = 1.0 while mineral is present
-!!  Imintype = 8 --> Microbially mediated monod with theormodynamic factor, and biomass
+!!  Imintype = 8 --> Microbially mediated monod with thermodynamic factor, and biomass
 !!  Imintype = 9 --> biomass first order decay !!smr-2011-04-29
 !!  Imintype = 10 -> Nucleation
 !!  Imintype = 12 -> TST + inhibition
 !!  Imintype = 13 -> TST + passivation
 
-
 !!  Calculate thermodynamic term
-    
-    IF (imintype(np,k) == 3 .OR. imintype(np,k) == 2) THEN  !! Simple Monod (Option 2 with no Ft) or Irreversible (Option 3)
 
-      silog(np,k) = -500.0D0
-      si(np,k) = 0.0D0
+    blk_thermodynamics: BLOCK
+      IF (imintype(np,k) == 3 .OR. imintype(np,k) == 2) THEN  !! Simple Monod (Option 2 with no Ft) or Irreversible (Option 3)
 
-    ELSE   !!  Everything else but "simple Monod" (Option 2) and "Irreversible" (Option 3)
+        silog(np,k) = -500.0D0
+        si(np,k) = 0.0D0
 
-!!    Cross-Affinity Case
-      IF (kcrossaff(np,k) /= 0) THEN
+      ELSE   !!  Everything else but "simple Monod" (Option 2) and "Irreversible" (Option 3)
 
-        kk = kcrossaff(np,k)
+  !!    Cross-Affinity Case !! Case where an amorphous solid phase (e.g., borosilicate glass) is assigned solubility of another phase (Grambow)
+        IF (kcrossaff(np,k) /= 0) THEN
 
-        sumiap = 0.0D0
-        DO i = 1,ncomp
-            
-          ulabPrint = ulab(i)
-          IF (ulabPrint(1:3) == 'H2O' .or. ulabPrint(1:3) == 'HHO') THEN
-            lnActivity = lngamma(i,jx,jy,jz)
-          ELSE
-            lnActivity = sp(i,jx,jy,jz) + lngamma(i,jx,jy,jz)
-          END IF
-            
-          sumiap = sumiap + decay_correct(i,k)*mumin(1,kk,i)*lnActivity
-          
-        END DO
+          kk = kcrossaff(np,k)
 
-        silog(np,k) = (sumiap - keqmin(1,kk,jx,jy,jz))/clg
-        
-        si(np,k) = 10**(silog(np,k))
+          sumiap = 0.0D0
+          DO i = 1,ncomp
 
-!!  Biomass case
-      ELSE IF (imintype(np,k) == 8) THEN             !! Microbially mediated, with thermodynamic factor Ft
-
-        jj = p_cat_min(k)
-        
-        sumiap = 0.0D0
-        DO i = 1,ncomp
-            
-          ulabPrint = ulab(i)
-          IF (ulabPrint(1:3) == 'H2O' .or. ulabPrint(1:3) == 'HHO') THEN
-            lnActivity = lngamma(i,jx,jy,jz)
-          ELSE
-            lnActivity = sp(i,jx,jy,jz) + lngamma(i,jx,jy,jz)
-          END IF
-            
-          sumiap = sumiap + muminTMP(np,jj,i)*lnActivity
-        END DO
-
-        silog(np,k) = (sumiap - keqminTMP(np,jj) - BQ_min(np,jj)/(rgas*Tk))/clg    !!  BQ in kJ/e-mole
-        siln(np,k) = clg*silog(np,k)
-        si(np,k) = 10**(silog(np,k))  
-
-!!    Base Case
-      ELSE    
-            
-        sumiap = 0.0D0
-        DO i = 1,ncomp
-            
-          ulabPrint = ulab(i)
-          IF (ulabPrint(1:3) == 'H2O' .or. ulabPrint(1:3) == 'HHO') THEN
-            lnActivity = lngamma(i,jx,jy,jz)
-          ELSE
-            lnActivity = sp(i,jx,jy,jz) + lngamma(i,jx,jy,jz)
-          END IF
-          
-          sumiap = sumiap + decay_correct(i,k)*mumin(np,k,i)*lnActivity
-        END DO
-
-        
-!!!     *******************************************************************
-!!      Start of isotope section
-   
-        IF (nIsotopeMineral > 0) THEN
-
-!!        Now modify the Ion Activity Product (Q) for the case of a solid solution (activity /= 1)
-
-          IF (IsotopeMineralRare(k)) THEN
-
-            kIsotopologue = kPointerIsotope(k)
-
-            kMineralRare = kIsotopeRare(kIsotopologue)
-            KMineralCommon = kIsotopeCommon(kIsotopologue)
-
-            IF (MineralAssociate(kMineralRare)) THEN
-              kMineralRarePoint = MineralID(kMineralRare)
+            ulabPrint = ulab(i)
+            IF (ulabPrint(1:3) == 'H2O' .or. ulabPrint(1:3) == 'HHO') THEN
+              lnActivity = lngamma(i,jx,jy,jz)
             ELSE
-              kMineralRarePoint = kMineralRare
-            END IF
-            IF (MineralAssociate(kMineralCommon)) THEN
-              kMineralCommonPoint = MineralID(kMineralCommon)
-            ELSE
-              kMineralCommonPoint = kMineralCommon
+              lnActivity = sp(i,jx,jy,jz) + lngamma(i,jx,jy,jz)
             END IF
 
-            isotopologue = PointerToPrimaryIsotope(kIsotopologue)
-            iPrimaryCommon = isotopeCommon(Isotopologue)
+            sumiap = sumiap + decay_correct(i,k)*mumin(1,kk,i)*lnActivity
 
-            IF (isotopeBackReactionOption(kIsotopologue) == 'none' .OR. UseAqueousMoleFraction(kIsotopologue)) THEN
-!!!              MoleFractionMineral = MoleFractionAqueousRare(isotopologue)
-              MoleFractionMineral = MoleFractionAqueousRare(kIsotopologue)
+          END DO
+
+          silog(np,k) = (sumiap - keqmin(1,kk,jx,jy,jz))/clg
+          siln(np,k) = clg*silog(np,k)
+
+          si(np,k) = 10**(silog(np,k))
+
+  !!  Biomass case
+        ELSE IF (imintype(np,k) == 8) THEN             !! Microbially mediated, with thermodynamic factor Ft
+
+          jj = p_cat_min(k)
+
+          sumiap = 0.0D0
+          DO i = 1,ncomp
+
+            ulabPrint = ulab(i)
+            IF (ulabPrint(1:3) == 'H2O' .or. ulabPrint(1:3) == 'HHO') THEN
+              lnActivity = lngamma(i,jx,jy,jz)
             ELSE
+              lnActivity = sp(i,jx,jy,jz) + lngamma(i,jx,jy,jz)
+            END IF
 
-              IF (MoleFractionMineralRare(kIsotopologue) == 0.0d0) THEN
-                MoleFractionMineral = 1.0d0
+            sumiap = sumiap + muminTMP(np,jj,i)*lnActivity
+          END DO
+
+          silog(np,k) = (sumiap - keqminTMP(np,jj) - BQ_min(np,jj)/(rgas*Tk))/clg    !!  BQ in kJ/e-mole
+          siln(np,k) = clg*silog(np,k)
+          si(np,k) = 10**(silog(np,k))
+
+  !!    Base Case
+        ELSE
+
+          sumiap = 0.0D0
+          DO i = 1,ncomp
+
+            ulabPrint = ulab(i)
+            IF (ulabPrint(1:3) == 'H2O' .or. ulabPrint(1:3) == 'HHO') THEN
+              lnActivity = lngamma(i,jx,jy,jz)
+            ELSE
+              lnActivity = sp(i,jx,jy,jz) + lngamma(i,jx,jy,jz)
+            END IF
+
+            sumiap = sumiap + decay_correct(i,k)*mumin(np,k,i)*lnActivity
+          END DO
+
+
+  !!!     *******************************************************************
+  !!      Start of isotope section
+
+          IF (nIsotopeMineral > 0) THEN
+
+  !!        Now modify the Ion Activity Product (Q) for the case of a solid solution (activity /= 1)
+
+            IF (IsotopeMineralRare(k)) THEN
+
+              kIsotopologue = kPointerIsotope(k)
+
+              kMineralRare = kIsotopeRare(kIsotopologue)
+              KMineralCommon = kIsotopeCommon(kIsotopologue)
+
+              IF (MineralAssociate(kMineralRare)) THEN
+                kMineralRarePoint = MineralID(kMineralRare)
               ELSE
-!!!                MoleFractionMineral = MoleFractionMineralRare(isotopologue)
-                MoleFractionMineral = MoleFractionMineralRare(kIsotopologue)
+                kMineralRarePoint = kMineralRare
               END IF
-            END IF
+              IF (MineralAssociate(kMineralCommon)) THEN
+                kMineralCommonPoint = MineralID(kMineralCommon)
+              ELSE
+                kMineralCommonPoint = kMineralCommon
+              END IF
 
-            sumiap = sumiap - (mumin(1,kMineralCommon,iPrimaryCommon))*DLOG(MoleFractionMineral)
+              isotopologue = PointerToPrimaryIsotope(kIsotopologue)
+              iPrimaryCommon = isotopeCommon(Isotopologue)
 
-          ELSE IF (IsotopeMineralCommon(k)) THEN
-
-            kIsotopologue = kPointerIsotope(k)
-
-            kMineralRare = kIsotopeRare(kIsotopologue)
-            KMineralCommon = kIsotopeCommon(kIsotopologue)
-            isotopologue = PointerToPrimaryIsotope(kIsotopologue)
-            iPrimaryCommon = isotopeCommon(Isotopologue)
-
-            IF (isotopeBackReactionOption(kIsotopologue) == 'none' .OR. UseAqueousMoleFraction(kIsotopologue)) THEN
-              
-!!!              MoleFractionMineral = MoleFractionAqueousCommon(isotopologue)
-              MoleFractionMineral = MoleFractionAqueousCommon(kIsotopologue)
-
-            ELSE
-              
-              IF (MoleFractionMineralCommon(kIsotopologue) == 0.0d0) THEN
-                MoleFractionMineral = 1.0d0
+  ! TODO_NUMERICAL: Review isotope index mapping.
+              IF (isotopeBackReactionOption(kIsotopologue) == 'none' .OR. UseAqueousMoleFraction(kIsotopologue)) THEN
+  !!!              MoleFractionMineral = MoleFractionAqueousRare(isotopologue)
+                MoleFractionMineral = MoleFractionAqueousRare(Isotopologue)
               ELSE
 
- !!!               MoleFractionMineral = MoleFractionMineralCommon(isotopologue)
-                MoleFractionMineral = MoleFractionMineralCommon(kIsotopologue)
-
+                IF (MoleFractionMineralRare(kIsotopologue) == 0.0d0) THEN
+                  MoleFractionMineral = 1.0d0
+                ELSE
+  !!!                MoleFractionMineral = MoleFractionMineralRare(isotopologue)
+                  MoleFractionMineral = MoleFractionMineralRare(kIsotopologue)
+                END IF
               END IF
+
+              sumiap = sumiap - (mumin(1,kMineralCommon,iPrimaryCommon))*DLOG(MoleFractionMineral)
+
+            ELSE IF (IsotopeMineralCommon(k)) THEN
+
+              kIsotopologue = kPointerIsotope(k)
+
+              kMineralRare = kIsotopeRare(kIsotopologue)
+              KMineralCommon = kIsotopeCommon(kIsotopologue)
+              isotopologue = PointerToPrimaryIsotope(kIsotopologue)
+              iPrimaryCommon = isotopeCommon(Isotopologue)
+
+              IF (isotopeBackReactionOption(kIsotopologue) == 'none' .OR. UseAqueousMoleFraction(kIsotopologue)) THEN
+
+  !!!              MoleFractionMineral = MoleFractionAqueousCommon(isotopologue)
+                MoleFractionMineral = MoleFractionAqueousCommon(Isotopologue)
+
+              ELSE
+
+                IF (MoleFractionMineralCommon(kIsotopologue) == 0.0d0) THEN
+                  MoleFractionMineral = 1.0d0
+                ELSE
+
+   !!!               MoleFractionMineral = MoleFractionMineralCommon(isotopologue)
+                  MoleFractionMineral = MoleFractionMineralCommon(kIsotopologue)
+
+                END IF
+              END IF
+
+              sumiap = sumiap - (mumin(1,kMineralCommon,iPrimaryCommon))*DLOG(MoleFractionMineral)
+
+            ELSE
+              CONTINUE
             END IF
 
-            sumiap = sumiap - (mumin(1,kMineralCommon,iPrimaryCommon))*DLOG(MoleFractionMineral)
+          END IF   !! Block where nIsotopeMineral > 0
 
-          ELSE
-            CONTINUE
-          END IF
+  !!!     ******************* End of isotopes ***************************************************
 
-        END IF   !! Block where nIsotopeMineral > 0
-        
-!!!     ******************* End of isotopes ***************************************************
-           
-!!!     LogLoadingP is from the contact stress (read in from NMM, or set for the entire domain)
-        
-        CheckSilog = ( sumiap - keqmin(1,k,jx,jy,jz) )/clg
-        !!!write(*,*) k, CheckSilog, LogLoadingP
-        !!!write(*,*)
-        !!!read(*,*)
-        silog(np,k) = CheckSilog + LogLoadingP/clg
+  !!!     LogLoadingP is from the contact stress (read in from NMM, or set for the entire domain)
 
-        silogGlobal(np,k,jx,jy,jz) = silog(np,k)
-        siln(np,k)  = clg*silog(np,k)
-        si(np,k)    = 10**(silog(np,k))
-        
-!!CSD!!  **********  CrystalSizeDistribution  **********************************
-!!CSD        IF (CrystalSizeDistribution(k)) THEN
-!!CSD
-!!CSD!!        Cycle over crystal size distribution
-!!CSD
-!!CSD          DO l = 1,nCSD
-!!CSD            SizeDepKeq = keqmin(np,k,jx,jy,jz) + AdjustKeqLog(l,k)
-!!CSD            silogCrystalSize(l,np,k) =  (sumiap - SizeDepKeq)/clg
-!!CSD!!          Assumes half sphere--> 0.5 * 4*pi*r^2
-!!CSD            AreaCrystalSize(l,k) = NucleationScaleFactor*DFLOAT(nCrystal(l,k,jx,jy,jz)) * 2.0d0*pi*radius(l)*radius(l)
-!!CSD            siCrystalSize(l,np,k) = 10**(silogCrystalSize(l,np,k)) 
-!!CSD          END DO
-!!CSD   
-!!CSD        END IF
-!!CSD!!  **********  CrystalSizeDistribution  *********************************************
-    
-!!        IF (DABS(silog(np,k)) < 0.00001 .AND. checkSaturation) THEN
-!!          UseDissolutionOnly = .TRUE.
-!!        END IF
+          CheckSilog = ( sumiap - keqmin(1,k,jx,jy,jz) )/clg
+          !!!write(*,*) k, CheckSilog, LogLoadingP
+          !!!write(*,*)
+          !!!read(*,*)
+          silog(np,k) = CheckSilog + LogLoadingP/clg
+
+          silogGlobal(np,k,jx,jy,jz) = silog(np,k)
+          siln(np,k)  = clg*silog(np,k)
+          si(np,k)    = 10**(silog(np,k))
+
+  !!CSD!!  **********  CrystalSizeDistribution  **********************************
+  !!CSD        IF (CrystalSizeDistribution(k)) THEN
+  !!CSD
+  !!CSD!!        Cycle over crystal size distribution
+  !!CSD
+  !!CSD          DO l = 1,nCSD
+  !!CSD            SizeDepKeq = keqmin(np,k,jx,jy,jz) + AdjustKeqLog(l,k)
+  !!CSD            silogCrystalSize(l,np,k) =  (sumiap - SizeDepKeq)/clg
+  !!CSD!!          Assumes half sphere--> 0.5 * 4*pi*r^2
+  !!CSD            AreaCrystalSize(l,k) = NucleationScaleFactor*DFLOAT(nCrystal(l,k,jx,jy,jz)) * 2.0d0*pi*radius(l)*radius(l)
+  !!CSD            siCrystalSize(l,np,k) = 10**(silogCrystalSize(l,np,k))
+  !!CSD          END DO
+  !!CSD
+  !!CSD        END IF
+  !!CSD!!  **********  CrystalSizeDistribution  *********************************************
+
+  !!        IF (DABS(silog(np,k)) < 0.00001 .AND. checkSaturation) THEN
+  !!          UseDissolutionOnly = .TRUE.
+  !!        END IF
+
+        END IF
 
       END IF
+    END BLOCK blk_thermodynamics
 
-    END IF
-    
 !!!  *********************  End of thermodynamic calculation ********************************
 
 !!!  *********************  Start of calculation of surface area  **************************
-    
+
 !!  Decide on the value of the reactive surface area depending on
 !!  whether the mineral is under or super-saturated and whether
 !!  it has a zero volume fraction.
 
 !!  Reset the surface areas for minerals that are associated with other minerals
 !!  "MineralID" is the pointer to the mineral number whose volume fraction is being tracked
-    
-    IF (silog(np,k) >= 0.0D0 .AND. iarea(k,jinit(jx,jy,jz)) == 0) THEN       !! Supersaturated AND bulk_surface_area option
 
-!!    Associate mineral with another mineral (surface area and volume fraction)
+    blk_surface_area: BLOCK
+      INTEGER(I4B) :: local_area_mineral
+
+      local_area_mineral = k
       IF (MineralAssociate(k)) THEN
-
-        IF (MineralID(k) < k) THEN     !!  NOTE: This requires that the mineral that is associated with is earlier in list
-          surf(np,k) = area(MineralID(k),jx,jy,jz)*porfactor
-        ELSE
-          write(*,*) ' Associated mineral should be earlier in mineral list'
-          write(*,*)
-          stop
-!!!8-24          surf(np,k) = areain(MineralID(k),jinit(jx,jy,jz))*porfactor
-!!!          surf(np,k) = area(MineralID(k),jx,jy,jz)*porfactor
+        local_area_mineral = MineralID(k)
+        IF (local_area_mineral >= k) THEN
+          WRITE(*,*) ' Associated mineral should be earlier in mineral list'
+          STOP
         END IF
-
-      ELSE
-
-!!      NOTE:  Perhaps should change this to a specific option for supersaturation, with default = .TRUE.  ??
-        IF (SetSurfaceAreaConstant) THEN
-          IF (por(jx,jy,jz) < 0.0001) THEN
-            surf(np,k) = areainByGrid(k,jx,jy,jz)*PorosityDamp
-          ELSE
-            surf(np,k) = areainByGrid(k,jx,jy,jz)*porfactor
-          END IF
-        ELSE
-          surf(np,k) = areainByGrid(k,jx,jy,jz)*porfactor            
+        surf(np,k) = area(local_area_mineral,jx,jy,jz)*porfactor   !!! points back to mineral earlier in list being tracked
+      ELSE IF (silog(np,k) >= 0.0D0 .AND. iarea(k,jinit(jx,jy,jz)) == 0) THEN
+        surf(np,k) = areainByGrid(k,jx,jy,jz)*porfactor
+        IF (SetSurfaceAreaConstant .AND. por(jx,jy,jz) < 0.0001) THEN
+          surf(np,k) = areainByGrid(k,jx,jy,jz)*PorosityDamp
         END IF
-
-      END IF
-
-!!  Case where either undersaturated OR using the specific_surface_area option  
-
-    ELSE                                                
-
-      IF (MineralAssociate(k)) THEN
-
-        IF (MineralID(k) < k) THEN
-!!!          surf(np,k) = surf(np,MineralID(k))*porfactor
-          surf(np,k) = area(MineralID(k),jx,jy,jz)*porfactor
-        ELSE
-!!!          IF (porfactor < 0.01d0) THEN
-!!!             surf(np,k) = area(MineralID(k),jx,jy,jz)*porfactor
-!!!           ELSE
-!!!             surf(np,k) = area(MineralID(k),jx,jy,jz)
-          write(*,*) ' Associated mineral should be earlier in mineral list'
-          write(*,*)
-          stop
-        END IF
-
-      ELSE
-
-        IF (porfactor < 0.01d0) THEN
-          surf(np,k) = area(k,jx,jy,jz)*porfactor
-        ELSE
-          surf(np,k) = area(k,jx,jy,jz)
-        END IF
-
-        
-!!!8-24       IF (SetSurfaceAreaConstant) THEN
-!!!8-24          surf(np,k) = areainByGrid(k,jx,jy,jz)*porfactor
-!!!8-24        ELSE
-!!!8-24          surf(np,k) = area(k,jx,jy,jz)*porfactor
-!!!8-24        END IF
-
-      END IF
-
-    END IF
-    
-!! Reset surface area for irreversible or Monod reaction
-    IF (imintype(np,k) == 3 .OR. imintype(np,k) == 2) THEN
-
-      IF (MineralAssociate(k)) THEN
-        surf(np,k) = area(MineralID(k),jx,jy,jz)
       ELSE
         surf(np,k) = area(k,jx,jy,jz)
+        IF (porfactor < 0.01d0) surf(np,k) = surf(np,k)*porfactor
       END IF
 
-    END IF
-    
-!! Reset surface area to 1.0 for irreversible cases (imintype = 6, 7)
-    
-    IF (imintype(np,k) == 6 .OR. imintype(np,k) == 7) THEN  
-      surf(np,k) = area(k,jx,jy,jz)
-    END IF
-    
-!! Reset surface area of nucleation case (imintype =10)
-    
-    IF (imintype(np,k) == 10) THEN  
-      surf(np,k) = 1.0d0
-    END IF
+      ! Preserve the legacy rate-specific overrides.
+      SELECT CASE (imintype(np,k))
+      CASE (2,3)
+        surf(np,k) = area(local_area_mineral,jx,jy,jz)
+      CASE (6,7)
+        surf(np,k) = area(k,jx,jy,jz)
+      CASE (10)
+        surf(np,k) = 1.0d0
+      END SELECT
+      
+    END BLOCK blk_surface_area
 
 !!!  *********************  End of calculation of surface area  **************************
-    
+
+    IF (ANY(imintype(np,k) == [2,8])) THEN
+      DO kk = 1,nmonod(np,k)
+        IF (imonod(kk,np,k) == 0 .AND. kmonod(kk,np,k) == 1) surf(np,k) = 1.0D0
+      END DO
+    END IF
+
     IF (surf(np,k) == 0.0D0) THEN
 
 !!      rmin(np,k) = 0.0D0
@@ -692,39 +659,25 @@ DO k = 1,nkin
       pre_rmin(np,k) = 1.0D0
 
     ELSE
-          
-!!    TST, irreversible, PrecipitationOnly, DissolutionOnly, TST-Inhibition
-      IF (imintype(np,k) == 1 .OR.                &
-          imintype(np,k) == 3 .OR.                &
-          imintype(np,k) == 4 .OR.                &
-          imintype(np,k) == 5 .OR.                &
-          imintype(np,k) == 10 .OR.               &
-          imintype(np,k) == 12 .OR.               &
-          imintype(np,k) == 13) THEN
-        
+
+      blk_kinetic_dependence: BLOCK
+  !!    TST, irreversible, PrecipitationOnly, DissolutionOnly, TST-Inhibition
+        SELECT CASE (imintype(np,k))
+        CASE (1,3,4,5,10,12,13)
+
           term3 = 0.0D0
           DO kk = 1,ndepend(np,k)
             i = idepend(kk,np,k)
-          
-            IF (depend(kk,np,k) < 0.000) THEN
-              IF (itot_min(kk,np,k) == 1) THEN
-                term3 = term3 + depend(kk,np,k)*DLOG(s(i,jx,jy,jz))
-              ELSE
 
-                term3 = term3 + depend(kk,np,k)*(lngamma(i,jx,jy,jz)+sp(i,jx,jy,jz))
-
-              END IF
+            IF (itot_min(kk,np,k) == 1) THEN
+              term3 = term3 + depend(kk,np,k)*DLOG(s(i,jx,jy,jz))
             ELSE
-              IF (itot_min(kk,np,k) == 1) THEN
-                term3 = term3 + depend(kk,np,k)*DLOG(s(i,jx,jy,jz))
-              ELSE
 
-                term3 = term3 + depend(kk,np,k)*(lngamma(i,jx,jy,jz)+sp(i,jx,jy,jz))
+              term3 = term3 + depend(kk,np,k)*(lngamma(i,jx,jy,jz)+sp(i,jx,jy,jz))
 
-              END IF
             END IF
           END DO
-        
+
           DO kk = 1,ndependex(np,k)
             nex = ixdepend(kk,np,k)
             ixx = ixlink(nex)
@@ -736,12 +689,12 @@ DO k = 1,nkin
             IF (is <= nsurf) THEN
               term3 = term3 + dependsurf(kk,np,k)*spsurf(is,jx,jy,jz)
             ELSE
-              term3 = term3 + dependTMP*DLOG(spsurf10(is,jx,jy,jz))        
+              term3 = term3 + dependTMP*DLOG(spsurf10(is,jx,jy,jz))
             END IF
           END DO
-        
+
           IF (imintype(np,k) == 12) THEN           !!! Adding inhibition to TST
-          
+
             DO kk = 1,ninhibit(np,k)
               i = inhibit(kk,np,k)
               IF (itot_inhibit(kk,np,k) == 1) THEN
@@ -750,253 +703,187 @@ DO k = 1,nkin
                 term3 = term3 + DLOG(  rinhibit(kk,np,k)/(rinhibit(kk,np,k) + sp10(i,jx,jy,jz)) )
               END IF
             END DO
-          
+
           END IF
-        
+
           IF (imintype(np,k) == 13) THEN           !!! Adding passivation to TST
-          
+
             DO kk = 1,npassivate(np,k)
               kPoint = passivate(kk,np,k)
               term3 = term3 + DLOG( rpassivate(kk,np,k)/(rpassivate(kk,np,k) + volfx(kPoint,jx,jy,jz)) )
             END DO
-          
+
           END IF
 
           pre_rmin(np,k) = DEXP(term3)
 
-!!        ***** * Monod kinetics (without thermodynamic term)  **********
-        
-      ELSE IF (imintype(np,k) == 2) THEN     !  Monod rate law
+  !!        ***** * Monod kinetics (without thermodynamic term)  **********
 
-!!  If in Monod rate law there is a Monod term for the mineral itself, do not use the mineral surface area (reset to 1.0) and use the hyperbolic expression  
+        CASE (2,8)
+          IF (imintype(np,k) == 8) THEN
+            jj = p_cat_min(k)
 
-        term2 = 1.0D0
-        DO kk = 1,nmonod(np,k)
-          IF (imonod(kk,np,k) == 0 .AND. kmonod(kk,np,k) == 1) THEN                !! Mineral Monod reaction depends on its own concentration
-            surf(np,k) = 1.0d0                                                        !! Resets surface area to a constant 1
-            MinConvert = volfx(k,jx,jy,jz)/(volmol(k)*por(jx,jy,jz)*ro(jx,jy,jz)*satliq(jx,jy,jz))  !! Converts mineral volume fraction to moles mineral per kg fluid (molality)                                  
-            checkmonod =  MinConvert/(MinConvert+halfsat(kk,np,k))
-            term2 = term2 * checkmonod 
-          ELSE                                                                     !! Monod term depends on aqueous species
-            i = imonod(kk,np,k)
-            IF (itot_monod(kk,np,k) == 1) THEN
-              checkmonod =  s(i,jx,jy,jz)/(s(i,jx,jy,jz)+halfsat(kk,np,k))
-              term2 = term2 * checkmonod             
-            ELSE
-              checkmonod =  sp10(i,jx,jy,jz)/(sp10(i,jx,jy,jz)+halfsat(kk,np,k))
+          END IF
+          term2 = 1.0D0
+          DO kk = 1,nmonod(np,k)
+            IF (imonod(kk,np,k) == 0 .AND. kmonod(kk,np,k) == 1) THEN                !! Mineral Monod reaction depends on its own concentration
+              surf(np,k) = 1.0d0                                                        !! Resets surface area to a constant 1
+              MinConvert = volfx(k,jx,jy,jz)/(volmol(k)*por(jx,jy,jz)*ro(jx,jy,jz)*satliq(jx,jy,jz))  !! Converts mineral volume fraction to moles mineral per kg fluid (molality)
+              checkmonod =  MinConvert/(MinConvert+halfsat(kk,np,k))
               term2 = term2 * checkmonod
+            ELSE                                                                     !! Monod term depends on aqueous species
+              i = imonod(kk,np,k)
+              IF (itot_monod(kk,np,k) == 1) THEN
+                checkmonod =  s(i,jx,jy,jz)/(s(i,jx,jy,jz)+halfsat(kk,np,k))
+                term2 = term2 * checkmonod
+              ELSE
+                checkmonod =  sp10(i,jx,jy,jz)/(sp10(i,jx,jy,jz)+halfsat(kk,np,k))
+                term2 = term2 * checkmonod
+              END IF
             END IF
-          END IF
-        END DO
-        
-        DO kk = 1,ninhibit(np,k)
+          END DO
+          IF (imintype(np,k) == 2) THEN
+            DO kk = 1,ninhibit(np,k)
 
-          i = inhibit(kk,np,k)
-          IF (itot_inhibit(kk,np,k) == 1) THEN
-            term2 = term2 * rinhibit(kk,np,k)/(rinhibit(kk,np,k)+s(i,jx,jy,jz))
+              i = inhibit(kk,np,k)
+              IF (itot_inhibit(kk,np,k) == 1) THEN
+                term2 = term2 * rinhibit(kk,np,k)/(rinhibit(kk,np,k)+s(i,jx,jy,jz))
+              ELSE
+                term2 = term2 * rinhibit(kk,np,k)/(rinhibit(kk,np,k)+sp10(i,jx,jy,jz))
+              END IF
+            END DO
+          END IF
+          pre_rmin(np,k) = term2
+        CASE (6,7)
+          pre_rmin(np,k) = 1.0D0
+        CASE (9)
+
+          IF (east_river) then
+            term2 = volfx(biomass_decay(np,k),jx,jy,jz)*(1/(1 + (bio_decay_KX/volfx(biomass_decay(np,k),jx,jy,jz))**10))
           ELSE
-            term2 = term2 * rinhibit(kk,np,k)/(rinhibit(kk,np,k)+sp10(i,jx,jy,jz))
-          END IF
-        END DO
+            term2 = volfx(biomass_decay(np,k),jx,jy,jz)
+          ENDIF
+  !!        term2 = term2/volmol(biomass_decay(np,k)) not applicable after volmol=1 for biomass
+          pre_rmin(np,k) = term2
 
-        pre_rmin(np,k) = term2
+  !       note on units:
+  !
+  !       * concentration of biomass is in mol-biomass/m3
+  !       * reaction rate constant is in 1/yr at this point
+  !       * the bulk rate calculated below is in mol-reaction/m3-bulk/yr
+  !       * this is a dissolution reaction where 1 mol-reaction = 1 mol-biomass
 
-      ELSE IF (imintype(np,k) == 6 .OR. imintype(np,k) == 7) THEN  !! Forward or reverse, constant area
+  ! sergi: first order biomass decay - may 2011
 
-        pre_rmin(np,k) = 1.0D0
 
-!!    Monod rate law with biomass and thermodynamic factor, F_T     
-      ELSE IF (imintype(np,k) == 8) THEN     
+        CASE DEFAULT
 
-        jj = p_cat_min(k)
+          WRITE(*,*)
+          WRITE(*,*) ' Rate formulation not recognized'
+          WRITE(*,*) ' Imintype = ', imintype(np,k)
+          WRITE(*,*) ' For mineral = ',umin(k)
+          WRITE(*,*) ' Parallel rate law = ', np
+          WRITE(*,*)
+          READ(*,*)
+          STOP
 
-!!      Metabolic lag function (see Wood et al, 1995)
-        IF (UseMetabolicLagMineral(np,jj)) THEN
+        END SELECT
+      END BLOCK blk_kinetic_dependence
 
-!!        S* == Critical substrate concentration
-!!        A* == Metabolic lag (in years)
-!!        B* == Metabolic lag + ramp up period (so B* - A* = ramp up period (yrs)
-          Astar = LagTimeMineral(np,jj)/365.0d0         !! Days converted to years
-          Bstar = RampTimeMineral(np,jj)/365.0d0        !! Days converted to years
-          Sstar = ThresholdConcentrationMineral(np,jj)  !! Critical concentration of substrate (acetate in this case)
-
-          IF (sn(SubstrateForLagMineral(np,jj),jx,jy,jz) > Sstar .AND. tauZeroMineral(np,jj,jx,jy,jz) == 0.0d0) THEN
-            tauZeroMineral(np,jj,jx,jy,jz) = time
-          END IF
-
-          IF (tauZeroMineral(np,jj,jx,jy,jz) == 0.0d0) THEN
-            MetabolicLagMineral(np,jj,jx,jy,jz) = 0.0d0
-          ELSE IF (tauZeroMineral(np,jj,jx,jy,jz) > 0.0d0 .AND. time < (tauZeroMineral(np,jj,jx,jy,jz)+Astar) ) THEN
-            MetabolicLagMineral(np,jj,jx,jy,jz) = 0.0D0
-          ELSE    
-            denominator = (tauZeroMineral(np,jj,jx,jy,jz)+Astar+Bstar) - (tauZeroMineral(np,jj,jx,jy,jz)+Astar)
-            IF (denominator == 0.0d0) THEN
-              MetabolicLagMineral(np,jj,jx,jy,jz) = 1.0d0
-            ELSE
-              MetabolicLagMineral(np,jj,jx,jy,jz) =  (time -(tauZeroMineral(np,jj,jx,jy,jz)+Astar) )/denominator
-            END IF
-          END IF
-          IF (MetabolicLagMineral(np,jj,jx,jy,jz) >= 1.0d0) THEN
-            MetabolicLagMineral(np,jj,jx,jy,jz) = 1.0D0
-          ELSE IF (MetabolicLagMineral(np,jj,jx,jy,jz) <= 0.0d0) THEN
-            MetabolicLagMineral(np,jj,jx,jy,jz) = 0.0D0
-          ELSE
-            CONTINUE
-          END IF
-
-        END IF
-
-!!  If in Monod rate law there is a Monod term for the mineral itself, do not use the mineral surface area (reset to 1.0) and use the hyperbolic expression  
-             
-        term2 = 1.0D0
-        DO kk = 1,nmonod(np,k)
-          IF (imonod(kk,np,k) == 0 .AND. kmonod(kk,np,k) == 1) THEN                !! Mineral Monod reaction depends on its own concentration
-            surf(np,k) = 1.0d0                                                        !! Resets surface area to a constant 1
-            MinConvert = volfx(k,jx,jy,jz)/(volmol(k)*por(jx,jy,jz)*ro(jx,jy,jz)*satliq(jx,jy,jz))  !! Converts mineral volume fraction to moles mineral per kg fluid (molality)                                  
-            checkmonod =  MinConvert/(MinConvert+halfsat(kk,np,k))
-            term2 = term2 * checkmonod 
-          ELSE                                                                     !! Monod term depends on aqueous species
-            i = imonod(kk,np,k)
-            IF (itot_monod(kk,np,k) == 1) THEN
-              checkmonod =  s(i,jx,jy,jz)/(s(i,jx,jy,jz)+halfsat(kk,np,k))
-              term2 = term2 * checkmonod             
-            ELSE
-              checkmonod =  sp10(i,jx,jy,jz)/(sp10(i,jx,jy,jz)+halfsat(kk,np,k))
-              term2 = term2 * checkmonod
-            END IF
-          END IF
-        END DO
-
-        pre_rmin(np,k) = term2
-
-! sergi: first order biomass decay - may 2011
-      
-      ELSE IF (imintype(np,k) == 9) THEN
-        
-        IF (east_river) then
-          term2 = volfx(biomass_decay(np,k),jx,jy,jz)*(1/(1 + (bio_decay_KX/volfx(biomass_decay(np,k),jx,jy,jz))**10))
-        ELSE
-          term2 = volfx(biomass_decay(np,k),jx,jy,jz)
-        ENDIF
-!!        term2 = term2/volmol(biomass_decay(np,k)) not applicable after volmol=1 for biomass
-        pre_rmin(np,k) = term2
-
-!       note on units:
-!
-!       * concentration of biomass is in mol-biomass/m3
-!       * reaction rate constant is in 1/yr at this point
-!       * the bulk rate calculated below is in mol-reaction/m3-bulk/yr
-!       * this is a dissolution reaction where 1 mol-reaction = 1 mol-biomass
-
-! sergi: first order biomass decay - may 2011
-
-        
-      ELSE
-
-        WRITE(*,*)
-        WRITE(*,*) ' Rate formulation not recognized'
-        WRITE(*,*) ' Imintype = ', imintype(np,k)
-        WRITE(*,*) ' For mineral = ',umin(k)
-        WRITE(*,*) ' Parallel rate law = ', np
-        WRITE(*,*)
-        READ(*,*)
-        STOP
-
-      END IF
-      
 !***************** Dependence on mineral saturation state *************
-     
-      IF (si(np,k) > 1.0D0) THEN
-        sign = 1.0D0
-      ELSE
-        sign = -1.0D0
-      END IF
 
-      IF (imintype(np,k) == 3 .OR. imintype(np,k) == 2) THEN     !!  Monod or irreversible
-
-        snorm(np,k) = 0.0D0
-
-!!    biomass
-      ELSE IF (imintype(np,k) == 8) THEN    !!  Monod, but with thermodynamic factor (Ft) a la Jin and Bethke
-
-!! added
-        jj = p_cat_min(k)
-
-!!  Add in here the thermodynamic factor, F_T
-
-!!  Formulation assumes that Delta G is negative and that it goes forward, but we have written the ppt reaction with 
-!!  the mineral on the left.  So invert the Q/Keq if supersaturated (sign will capture the direction)
-
-        IF ( si(np,k) > 1.0d0) then
-
-          if (direction_min(np,jj) == 1) THEN
-            snorm(np,k) = (1.0d0/si(np,k))**(1.0d0/chi_min(np,jj))
-          ELSE
-            snorm(np,k) = 1.0d0
-          END IF
-
+      blk_affinity: BLOCK
+        IF (si(np,k) > 1.0D0) THEN
+          sign = 1.0D0
         ELSE
- 
-          IF( direction_min(np,jj) == -1) THEN
-            snorm(np,k) = si(np,k)**(1.0d0/chi_min(np,jj))
-          ELSE
-            snorm(np,k) = 1.0d0
-          END IF
-
+          sign = -1.0D0
         END IF
 
-        term1 = sign*DABS(snorm(np,k) - 1.0D0)
+        IF (imintype(np,k) == 3 .OR. imintype(np,k) == 2) THEN     !!  Monod or irreversible
 
-        IF (direction_min(np,jj) == 1) THEN               !! Precipitation only
-          AffinityTerm = MAX(0.0d0,term1)
-        ELSE                                         !! Dissolution only
-          AffinityTerm = MIN(0.0d0,term1)
-        ENDIF
-              
-!!      end Monodbiomass
+          snorm(np,k) = 0.0D0
 
-! sergi: first order biomass decay - may 2011
-      
-      ELSE IF (imintype(np,k) == 9) THEN
-      
-        term1 = 1.d0
-        AffinityTerm = 1.0d0
-      
-! end sergi: first order biomass decay - may 2011
-        
-!!!  ******** Nucleation option  *********************
-        
-      ELSE IF (imintype(np,k) == 10) THEN
-          
-        pre_rmin(np,k) = 0.0d0
-        actenergy(np,k) = 0.0d0
-        v_min = 4.6629E-29
-        
-!!!        SigmaNucleation = 97.0
-!!!!        Bnucleation = 0.0009045710    !! 25C
-!!!        Bnucleation = 0.000480339      !! 95C
-!!!        Anucleation = 0.001
-        
-         IF (si(np,k) > 1.0) THEN
-            
-           checkNucleation = 16.0/3.0 * 3.1415 * v_min**2/(BoltzmannTerm**3 * Tk**3) *   &
-               SigmaNucleation(np,k)**3 / siln(np,k)**2
-          
-          BtimesSigma = Bnucleation(np,k)*SigmaNucleation(np,k)*SigmaNucleation(np,k)*SigmaNucleation(np,k)
-!!!          NucleationTerm = BtimesSigma/( siln(np,k)*siln(np,k) )
-!!!          NucleationExponentialTerm = DEXP(-BtimesSigma/( siln(np,k)*siln(np,k) ) )
-          NucleationTerm = checkNucleation
-          NucleationExponentialTerm = DEXP(-checkNucleation)
+  !!    biomass
+        ELSE IF (imintype(np,k) == 8) THEN    !!  Monod, but with thermodynamic factor (Ft) a la Jin and Bethke
 
-          AffinityTerm = Azero25C(np,k)*NucleationExponentialTerm 
-          rate0(np,k) = 1.0d0
-          actenergy(np,k) = 1.0d0
-          pre_rmin(np,k) = 1.0d0
-          
-          IF (HomogeneousNucleation(np,k)) THEN
+  !! added
+          jj = p_cat_min(k)
+
+  !!  Add in here the thermodynamic factor, F_T
+
+  !!  Formulation assumes that Delta G is negative and that it goes forward, but we have written the ppt reaction with
+  !!  the mineral on the left.  So invert the Q/Keq if supersaturated (sign will capture the direction)
+
+          IF ( si(np,k) > 1.0d0) then
+
+            if (direction_min(np,jj) == 1) THEN
+              snorm(np,k) = (1.0d0/si(np,k))**(1.0d0/chi_min(np,jj))
+            ELSE
+              snorm(np,k) = 1.0d0
+            END IF
+
+          ELSE
+
+            IF( direction_min(np,jj) == -1) THEN
+              snorm(np,k) = si(np,k)**(1.0d0/chi_min(np,jj))
+            ELSE
+              snorm(np,k) = 1.0d0
+            END IF
+
+          END IF
+
+          term1 = sign*DABS(snorm(np,k) - 1.0D0)
+
+          IF (direction_min(np,jj) == 1) THEN               !! Precipitation only
+            AffinityTerm = MAX(0.0d0,term1)
+          ELSE                                         !! Dissolution only
+            AffinityTerm = MIN(0.0d0,term1)
+          ENDIF
+
+  !!      end Monodbiomass
+
+  ! sergi: first order biomass decay - may 2011
+
+        ELSE IF (imintype(np,k) == 9) THEN
+
+          term1 = -1.d0
+          AffinityTerm = -1.0d0
+
+  ! end sergi: first order biomass decay - may 2011
+
+  !!!  ******** Nucleation option  *********************
+
+        ELSE IF (imintype(np,k) == 10) THEN
+
+          pre_rmin(np,k) = 0.0d0
+          actenergy(np,k) = 0.0d0
+          v_min = 4.6629E-29
+
+  !!!        SigmaNucleation = 97.0
+  !!!!        Bnucleation = 0.0009045710    !! 25C
+  !!!        Bnucleation = 0.000480339      !! 95C
+  !!!        Anucleation = 0.001
+
+          IF (si(np,k) > 1.0) THEN
+
+            checkNucleation = 16.0/3.0 * 3.1415 * v_min**2/(BoltzmannTerm**3 * Tk**3) *   &
+              SigmaNucleation(np,k)**3 / siln(np,k)**2
+
+            BtimesSigma = Bnucleation(np,k)*SigmaNucleation(np,k)*SigmaNucleation(np,k)*SigmaNucleation(np,k)
+  !!!          NucleationTerm = BtimesSigma/( siln(np,k)*siln(np,k) )
+  !!!          NucleationExponentialTerm = DEXP(-BtimesSigma/( siln(np,k)*siln(np,k) ) )
+            NucleationTerm = checkNucleation
+            NucleationExponentialTerm = DEXP(-checkNucleation)
+
+            AffinityTerm = Azero25C(np,k)*NucleationExponentialTerm
+            rate0(np,k) = 1.0d0
+            actenergy(np,k) = 1.0d0
+            pre_rmin(np,k) = 1.0d0
+
+            IF (HomogeneousNucleation(np,k)) THEN
               surf(np,k) = 1.0d0
-              
-          ELSE 
+
+            ELSE
               IF (SumMineralSurfaceArea(np,k)) THEN
                 surfTotal = 0.0d0
                 do kk = 1,nrct
@@ -1004,206 +891,269 @@ DO k = 1,nkin
                 end do
                 surf(np,k) = surfTotal
               ELSE
-                kk = NucleationSurface(np,k) 
+                kk = NucleationSurface(np,k)
                 surf(np,k) = area(kk,jx,jy,jz)
               END IF
+            END IF
+
+          ELSE       !! Undersaturated case
+
+            AffinityTerm = 0.0d0
+            surf(np,k) = 0.0d0
+
           END IF
-                    
-        ELSE       !! Undersaturated case
-            
-          AffinityTerm = 0.0d0
-          surf(np,k) = 0.0d0
-          
-        END IF
-        
-!!!  ******** End of nucleation option  *********************
-        
-!!!  ******** Ripening option  *********************
-        
-!!!      ELSE IF (imintype(np,k) == 11) THEN    !! Ripening, assumed to be isochemical??
 
-!!!     Calcite1 --> Calcite2
-!!!     Hydromagnesite --> Magnesite
+  !!!  ******** End of nucleation option  *********************
 
-      ELSE
-                  
-        IF (AffinityDepend2(np,k) == 1.0D0 .AND. AffinityDepend3(np,k) == 1.0d0) THEN
-          snorm(np,k) = si(np,k)
-        ELSE IF (AffinityDepend2(np,k) /= 1.0d0 .AND. AffinityDepend3(np,k) == 1.0d0) THEN
-          snorm(np,k) = si(np,k)**AffinityDepend2(np,k)
+  !!!  ******** Ripening option  *********************
+
+  !!!      ELSE IF (imintype(np,k) == 11) THEN    !! Ripening, assumed to be isochemical??
+
+  !!!     Calcite1 --> Calcite2
+  !!!     Hydromagnesite --> Magnesite
+
         ELSE
-          snorm(np,k) = DEXP(-AffinityDepend2(np,k)*(DABS(siln(np,k)))**AffinityDepend3(np,k) )
+
+          IF (AffinityDepend2(np,k) == 1.0D0 .AND. AffinityDepend3(np,k) == 1.0d0) THEN
+            snorm(np,k) = si(np,k)
+          ELSE IF (AffinityDepend2(np,k) /= 1.0d0 .AND. AffinityDepend3(np,k) == 1.0d0) THEN
+            snorm(np,k) = si(np,k)**AffinityDepend2(np,k)
+          ELSE
+            snorm(np,k) = DEXP(-AffinityDepend2(np,k)*(DABS(siln(np,k)))**AffinityDepend3(np,k) )
+          END IF
+
+        END IF    !! Sergi:  Need to move this down?
+
+  ! Specialized affinity laws must not be overwritten.
+        IF (imintype(np,k) /= 8 .AND. imintype(np,k) /= 9 .AND. imintype(np,k) /= 10) THEN
+        IF (AffinityDepend1(np,k) == 1.0D0) THEN
+          term1 = sign*DABS(snorm(np,k) - 1.0D0)
+        ELSE
+          term1 = sign*DABS(snorm(np,k) - 1.0D0)**(AffinityDepend1(np,k))
         END IF
 
-      END IF    !! Sergi:  Need to move this down?
-
-      IF (AffinityDepend1(np,k) == 1.0D0) THEN
-        term1 = sign*DABS(snorm(np,k) - 1.0D0)
-      ELSE      
-        term1 = sign*DABS(snorm(np,k) - 1.0D0)**(AffinityDepend1(np,k))
-      END IF
-
-      IF (imintype(np,k) == 5 .OR. UseDissolutionOnly) THEN                          !! Dissolution only
-!!        IF (UseDissolutionOnly) THEN
-!!          AffinityTerm = term1
-!!        ELSE
+        IF (imintype(np,k) == 5 .OR. UseDissolutionOnly) THEN                          !! Dissolution only
+  !!        IF (UseDissolutionOnly) THEN
+  !!          AffinityTerm = term1
+  !!        ELSE
           AffinityTerm = MIN(0.0d0,term1)
-!!        END IF
-      ELSE IF (imintype(np,k) == 4) THEN                               !! Precipitation only
-        AffinityTerm = MAX(0.0d0,term1)
-      ELSE IF (imintype(np,k) == 10) THEN
-        CONTINUE
-      ELSE
-        
-!! General case, which uses (or not) the exponents in "snorm"
-        AffinityTerm = term1
-        
-      END IF
+  !!        END IF
+        ELSE IF (imintype(np,k) == 4) THEN                               !! Precipitation only
+          AffinityTerm = MAX(0.0d0,term1)
+        ELSE IF (imintype(np,k) == 10) THEN
+          CONTINUE
+        ELSE
+
+  !! General case, which uses (or not) the exponents in "snorm"
+          AffinityTerm = term1
+
+        END IF
+        END IF
+      END BLOCK blk_affinity
 
 !************** End of dependence on mineral saturation state *************
 
-! commented out        rmin(np,k) = surf(k)*rate0(np,k)*actenergy(np,k)*pre_rmin(np,k)*AffinityTerm 
+! commented out        rmin(np,k) = surf(k)*rate0(np,k)*actenergy(np,k)*pre_rmin(np,k)*AffinityTerm
 
-!!    Biomass, with thermodynamic term, Ft         
-      IF (imintype(np,k) == 8) THEN   !! MonodBiomass
+!!    Biomass, with thermodynamic term, Ft
+      blk_rate_assembly: BLOCK
+        IF (imintype(np,k) == 8) THEN   !! MonodBiomass
 
-!       pointer to biomass for current reaction
-        jj = p_cat_min(k)
-!       pointer to biomass for current reaction
-        ib = ibiomass_min(jj)
+  !       pointer to biomass for current reaction
+          jj = p_cat_min(k)
+  !       pointer to biomass for current reaction
+          ib = ibiomass_min(jj)
 
-        IF (UseMetabolicLagMineral(np,jj)) THEN
-          rmin(np,k) = MetabolicLagMineral(np,jj,jx,jy,jz)*surf(np,k)*rate0(np,k)*           &
-              actenergy(np,k)*pre_rmin(np,k)*volfx(ib,jx,jy,jz)*AffinityTerm
-        ELSE
           rmin(np,k) = surf(np,k)*rate0(np,k)*           &
-             actenergy(np,k)*pre_rmin(np,k)*volfx(ib,jx,jy,jz)*AffinityTerm
-        END IF     
-! biomass end
+            actenergy(np,k)*pre_rmin(np,k)*volfx(ib,jx,jy,jz)*AffinityTerm
+  ! biomass end
 
-      ELSE
+        ELSE
 
-        IF (nIsotopeMineral > 0) THEN
+          IF (nIsotopeMineral > 0) THEN
 
-          IF (IsotopeMineralCommon(k)) THEN
+            IF (IsotopeMineralCommon(k)) THEN
 
-            kIsotopologue = kPointerIsotope(k)
-            kMineralRare = kIsotopeRare(kIsotopologue)
-            KMineralCommon = kIsotopeCommon(kIsotopologue)
-            isotopologue = PointerToPrimaryIsotope(kIsotopologue)
-            iPrimaryCommon = isotopeCommon(Isotopologue)
-
-            IF (isotopeBackReactionOption(kIsotopologue) == 'none' .OR. UseAqueousMoleFraction(kIsotopologue)) THEN
+              kIsotopologue = kPointerIsotope(k)
+              kMineralRare = kIsotopeRare(kIsotopologue)
+              KMineralCommon = kIsotopeCommon(kIsotopologue)
               isotopologue = PointerToPrimaryIsotope(kIsotopologue)
-              MoleFractionMineral = MoleFractionAqueousCommon(isotopologue)
-            ELSE
-              MoleFractionMineral = MoleFractionMineralCommon(kPointerIsotope(k))
-            END IF
+              iPrimaryCommon = isotopeCommon(Isotopologue)
 
-          ELSE IF (IsotopeMineralRare(k)) THEN
+              IF (isotopeBackReactionOption(kIsotopologue) == 'none' .OR. UseAqueousMoleFraction(kIsotopologue)) THEN
+                isotopologue = PointerToPrimaryIsotope(kIsotopologue)
+                MoleFractionMineral = MoleFractionAqueousCommon(isotopologue)
+              ELSE
+                MoleFractionMineral = MoleFractionMineralCommon(kPointerIsotope(k))
+              END IF
 
-            kIsotopologue = kPointerIsotope(k)
-            kMineralRare = kIsotopeRare(kIsotopologue)
-            KMineralCommon = kIsotopeCommon(kIsotopologue)
-            isotopologue = PointerToPrimaryIsotope(kIsotopologue)
-            iPrimaryCommon = isotopeCommon(Isotopologue)
+            ELSE IF (IsotopeMineralRare(k)) THEN
 
-            IF (isotopeBackReactionOption(kIsotopologue) == 'none' .OR. UseAqueousMoleFraction(kIsotopologue)) THEN
+              kIsotopologue = kPointerIsotope(k)
+              kMineralRare = kIsotopeRare(kIsotopologue)
+              KMineralCommon = kIsotopeCommon(kIsotopologue)
               isotopologue = PointerToPrimaryIsotope(kIsotopologue)
-              MoleFractionMineral = MoleFractionAqueousRare(isotopologue)
+              iPrimaryCommon = isotopeCommon(Isotopologue)
 
-!!            Use the bulk surface area (common)
-              surf(np,k) = surf(np,kIsotopeCommon(kIsotopologue))
+              IF (isotopeBackReactionOption(kIsotopologue) == 'none' .OR. UseAqueousMoleFraction(kIsotopologue)) THEN
+                isotopologue = PointerToPrimaryIsotope(kIsotopologue)
+                MoleFractionMineral = MoleFractionAqueousRare(isotopologue)
+
+  !!            Use the bulk surface area (common)
+                surf(np,k) = surf(np,kIsotopeCommon(kIsotopologue))
+              ELSE
+                MoleFractionMineral = MoleFractionMineralRare(kPointerIsotope(k))
+  !!            Use the bulk surface area (common)
+                surf(np,k) = surf(np,kIsotopeCommon(kIsotopologue))
+              END IF
+
             ELSE
-              MoleFractionMineral = MoleFractionMineralRare(kPointerIsotope(k))
-!!            Use the bulk surface area (common)
-              surf(np,k) = surf(np,kIsotopeCommon(kIsotopologue))
+              MoleFractionMineral = 1.0d0
             END IF
 
           ELSE
             MoleFractionMineral = 1.0d0
           END IF
-        
-        ELSE
-          MoleFractionMineral = 1.0d0
-        END IF
-        
-        IF (Qingyun) THEN
-            
-          PorosityFromSum = 1.0d0 - MineralVolumeSum
-          PoreFillFactor = (PorosityFromSum/PoreThreshold)**PoreFill
-          IF (PoreFillFactor > 1.0d0) THEN
-            PoreFillFactor = 1.0d0
-          END IF
-          IF (si(np,k) > 1.0d0) THEN   !!  This is the supersaturation, with SI > 1 supersaturated, SI < 1 undersaturated (Q/Keq)
-            surf(np,k) = surf(np,k)*PoreFillFactor
-          ELSE
-            CONTINUE
-          END IF
 
-        END IF
-        
-        IF (nIsotopeMineral > 0) THEN
-            
-          IF (IsotopeMineralCommon(k) .or. IsotopeMineralRare(k)) THEN
-            
-            kIsotopologue = kPointerIsotope(k)
-            KMineralCommon = kIsotopeCommon(kIsotopologue)
-            
-            IF (NoFractionationDissolution .and. IsotopeMineralRare(k) .and. si(np,k) < 1.0d0) THEN
-              rmin(np,k) = MoleFractionMineral*surf(np,k)*rate0(np,kMineralCommon)*actenergy(np,k)*pre_rmin(np,k)*AffinityTerm
-            ELSE
-              rmin(np,k) = MoleFractionMineral*surf(np,k)*rate0(np,k)*actenergy(np,k)*pre_rmin(np,k)*AffinityTerm
+          IF (Qingyun) THEN
+
+            PorosityFromSum = 1.0d0 - MineralVolumeSum
+            PoreFillFactor = (PorosityFromSum/PoreThreshold)**PoreFill
+            IF (PoreFillFactor > 1.0d0) THEN
+              PoreFillFactor = 1.0d0
             END IF
-            
-          ELSE
-            rmin(np,k) =   MoleFractionMineral*surf(np,k)*rate0(np,k)*actenergy(np,k)*pre_rmin(np,k)*AffinityTerm            
-            
-          END IF
-          
-        ELSE
-          
-          rmin(np,k) = MoleFractionMineral*surf(np,k)*rate0(np,k)*actenergy(np,k)*pre_rmin(np,k)*AffinityTerm
-        
-          CONTINUE
-          
-        END IF
-     
-              
-      END IF
+            IF (si(np,k) > 1.0d0) THEN   !!  This is the supersaturation, with SI > 1 supersaturated, SI < 1 undersaturated (Q/Keq)
+              surf(np,k) = surf(np,k)*PoreFillFactor
+            ELSE
+              CONTINUE
+            END IF
 
-    END IF
+          END IF
+
+          IF (nIsotopeMineral > 0) THEN
+
+            IF (IsotopeMineralCommon(k) .or. IsotopeMineralRare(k)) THEN
+
+              kIsotopologue = kPointerIsotope(k)
+              KMineralCommon = kIsotopeCommon(kIsotopologue)
+
+              IF (NoFractionationDissolution .and. IsotopeMineralRare(k) .and. si(np,k) < 1.0d0) THEN
+                rmin(np,k) = MoleFractionMineral*surf(np,k)*rate0(np,kMineralCommon)*actenergy(np,k)*pre_rmin(np,k)*AffinityTerm
+              ELSE
+                rmin(np,k) = MoleFractionMineral*surf(np,k)*rate0(np,k)*actenergy(np,k)*pre_rmin(np,k)*AffinityTerm
+              END IF
+
+            ELSE
+              rmin(np,k) =   MoleFractionMineral*surf(np,k)*rate0(np,k)*actenergy(np,k)*pre_rmin(np,k)*AffinityTerm
+
+            END IF
+
+
+          ELSE
+
+            blk_diffusion_rate: BLOCK
+    ! TODO_NUMERICAL: Review diffusion Jacobian consistency.
+              UseDiffusionLimit = silog(np,k) > 0.0D0 .AND. &
+                (imintype(np,k) == 1  .OR. &
+                imintype(np,k) == 4  .OR. &
+                imintype(np,k) == 12 .OR. &
+                imintype(np,k) == 13)
+
+              IF (.NOT. UseDiffusionLimit) THEN
+
+                ! Dissolution or equilibrium:
+                ! Retain original rate formulation.
+
+                rmin(np,k) = MoleFractionMineral * surf(np,k) * &
+                  rate0(np,k) * actenergy(np,k) * &
+                  pre_rmin(np,k) * AffinityTerm
+
+              ELSE
+
+                ! Precipitation:
+                ! Calculate maximum diffusive supply rate.
+
+                DO i = 1,ncomp
+                  nu(i) = mumin(np,k,i)
+                  total(i) = sn(i,jx,jy,jz)
+                END DO
+
+                CALL DiffusionRateMax(ncomp,total,nu,diff,blength, &
+                  limit_component,rdiffmax,ilim)
+
+                ! Surface-area-normalized TST rate (mol/m2/s).
+
+                ks = rate0(np,k) * actenergy(np,k) * pre_rmin(np,k)
+
+                rsurf = ks * AffinityTerm
+
+                rmixed = rsurf
+
+                ! Apply harmonic diffusion limitation.
+                ! Positive rate corresponds to precipitation.
+
+                IF (rsurf > 0.0D0 .AND. ilim /= 0) THEN
+
+                  IF (rdiffmax <= 0.0D0) THEN
+
+                    rmixed = 0.0D0
+
+                  ELSE IF (rsurf <= rdiffmax) THEN
+
+                    rmixed = rsurf / &
+                      (1.0D0 + rsurf/rdiffmax)
+
+                  ELSE
+
+                    rmixed = rdiffmax / &
+                      (1.0D0 + rdiffmax/rsurf)
+
+                  END IF
+
+                END IF
+
+                ! Convert to volumetric mineral reaction rate.
+
+                rmin(np,k) = MoleFractionMineral * surf(np,k) * rmixed
+
+              END IF    ! Saturation state
+            END BLOCK blk_diffusion_rate
+
+          END IF      ! nIsotopeMineral > 0
+
+        END IF        ! imintype(np,k) == 8 (MonodBiomass)
+      END BLOCK blk_rate_assembly
+
+    END IF          ! surf(np,k) == 0.0D0
 
     dppt(k,jx,jy,jz) = dppt(k,jx,jy,jz) + rmin(np,k)
 
-!********************
+  END DO            ! End of npth parallel reaction
   
-  END DO   !  End of npth parallel reaction
 
-  !Check if volume fraction goes below zero:
+  !--------------------------------------------------
+  ! Temporary diagnostic for associated minerals
+  !--------------------------------------------------
+  blk_debug_association: BLOCK
+
+
+
+
+
+  END BLOCK blk_debug_association
+
+  blk_mineral_depletion: BLOCK
+    !Check if volume fraction goes below zero:
 
     IF (umin(k)=='Biomass(s)_decay') THEN
 
-  ELSE
-
-    IF (MineralAssociate(k)) THEN
-      vcheck = volfx(MineralId(k),jx,jy,jz) + dppt(k,jx,jy,jz)*volmol(MineralId(k))*delt
     ELSE
-      vcheck = volfx(k,jx,jy,jz) + dppt(k,jx,jy,jz)*volmol(k)*delt
-    END IF
-    
-    IF (vcheck < 0.0) THEN
-      IF (MineralAssociate(k)) THEN
-        dppt(k,jx,jy,jz) = -volfx(MineralID(k),jx,jy,jz)/(volmol(MineralId(k))*delt)
-        rmin(1,k) = dppt(k,jx,jy,jz)
-        IF (nreactmin(k) > 1) THEN
-          DO np = 2,nreactmin(k)
-            rmin(np,k) = 0.0
-          END DO
-        END IF
-        ivolume(k) = 1
-      ELSE
-        dppt(k,jx,jy,jz) = -volfx(k,jx,jy,jz)/(volmol(k)*delt)
+
+      kPoint = k
+      IF (MineralAssociate(k)) kPoint = MineralID(k)
+      vcheck = volfx(kPoint,jx,jy,jz) + dppt(k,jx,jy,jz)*volmol(kPoint)*delt
+      IF (vcheck < 0.0) THEN
+        dppt(k,jx,jy,jz) = -volfx(kPoint,jx,jy,jz)/(volmol(kPoint)*delt)
         rmin(1,k) = dppt(k,jx,jy,jz)
         IF (nreactmin(k) > 1) THEN
           DO np = 2,nreactmin(k)
@@ -1212,18 +1162,20 @@ DO k = 1,nkin
         END IF
         ivolume(k) = 1
       END IF
-    END IF
 
-  ENDIF
-    
+    ENDIF
+  END BLOCK blk_mineral_depletion
+
 END DO     !  End of kth mineral
 
-CALL SYSTEM_CLOCK(COUNT=count_end)
+blk_reaction_timing: BLOCK
+  CALL SYSTEM_CLOCK(COUNT=count_end)
 
-elapsed_time = REAL(count_end-count_start, DP) / &
-               REAL(count_rate, DP)
+  elapsed_time = REAL(count_end-count_start, DP) / &
+    REAL(count_rate, DP)
 
-reaction_wall_total = reaction_wall_total + elapsed_time
+  reaction_wall_total = reaction_wall_total + elapsed_time
+END BLOCK blk_reaction_timing
 
 RETURN
 END SUBROUTINE reaction

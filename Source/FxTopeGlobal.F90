@@ -1,43 +1,43 @@
 !!! *** Copyright Notice ***
-!!! �CrunchFlow�, Copyright (c) 2016, The Regents of the University of California, through Lawrence Berkeley National Laboratory 
-!!! (subject to receipt of any required approvals from the U.S. Dept. of Energy).� All rights reserved.
-!!!�
-!!! If you have questions about your rights to use or distribute this software, please contact 
-!!! Berkeley Lab's Innovation & Partnerships Office at��IPO@lbl.gov.
-!!!�
-!!! NOTICE.� This Software was developed under funding from the U.S. Department of Energy and the U.S. Government 
-!!! consequently retains certain rights. As such, the U.S. Government has been granted for itself and others acting 
-!!! on its behalf a paid-up, nonexclusive, irrevocable, worldwide license in the Software to reproduce, distribute copies to the public, 
+!!! CrunchFlow, Copyright (c) 2016, The Regents of the University of California, through Lawrence Berkeley National Laboratory
+!!! (subject to receipt of any required approvals from the U.S. Dept. of Energy). All rights reserved.
+!!!
+!!! If you have questions about your rights to use or distribute this software, please contact
+!!! Berkeley Lab's Innovation & Partnerships Office atIPO@lbl.gov.
+!!!
+!!! NOTICE. This Software was developed under funding from the U.S. Department of Energy and the U.S. Government
+!!! consequently retains certain rights. As such, the U.S. Government has been granted for itself and others acting
+!!! on its behalf a paid-up, nonexclusive, irrevocable, worldwide license in the Software to reproduce, distribute copies to the public,
 !!! prepare derivative works, and perform publicly and display publicly, and to permit other to do so.
 !!!
 !!! *** License Agreement ***
-!!! �CrunchFlow�, Copyright (c) 2016, The Regents of the University of California, through Lawrence Berkeley National Laboratory)
+!!! CrunchFlow, Copyright (c) 2016, The Regents of the University of California, through Lawrence Berkeley National Laboratory)
 !!! subject to receipt of any required approvals from the U.S. Dept. of Energy).  All rights reserved."
-!!! 
+!!!
 !!! Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
-!!! 
+!!!
 !!! (1) Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
 !!!
-!!! (2) Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer 
+!!! (2) Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer
 !!! in the documentation and/or other materials provided with the distribution.
 !!!
-!!! (3) Neither the name of the University of California, Lawrence Berkeley National Laboratory, U.S. Dept. of Energy nor the names of 
+!!! (3) Neither the name of the University of California, Lawrence Berkeley National Laboratory, U.S. Dept. of Energy nor the names of
 !!! its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
 !!!
-!!! THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, 
-!!! BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT 
-!!! SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL 
-!!! DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; 
-!!! OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF 
-!!! LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF 
+!!! THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING,
+!!! BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT
+!!! SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+!!! DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS;
+!!! OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+!!! LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF
 !!! THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 !!!
-!!! You are under no obligation whatsoever to provide any bug fixes, patches, or upgrades to the features, functionality or 
+!!! You are under no obligation whatsoever to provide any bug fixes, patches, or upgrades to the features, functionality or
 !!! performance of the source code ("Enhancements") to anyone; however, if you choose to make your
-!!! Enhancements available either publicly, or directly to Lawrence Berkeley National Laboratory, without 
-!!! imposing a separate written license agreement for such 
-!!! Enhancements, then you hereby grant the following license: a  non-exclusive, royalty-free perpetual license to install, use, 
-!!! modify, prepare derivative works, incorporate into other computer software, distribute, and sublicense such enhancements or 
+!!! Enhancements available either publicly, or directly to Lawrence Berkeley National Laboratory, without
+!!! imposing a separate written license agreement for such
+!!! Enhancements, then you hereby grant the following license: a  non-exclusive, royalty-free perpetual license to install, use,
+!!! modify, prepare derivative works, incorporate into other computer software, distribute, and sublicense such enhancements or
 !!! derivative works thereof, in binary and source code form.
 
 !!!      ****************************************
@@ -254,6 +254,7 @@ xbdflux = 0.0d0
 ybdflux = 0.0d0
 
 r = 1.0D0/dt
+blk_geometry: BLOCK
 IF (cylindrical) THEN
   CellVolume = dyy(jy)*pi*( (x(jx)+dxx(jx)/2.0d0 )**2.0d0 - ( x(jx)-dxx(jx)/2.0d0 )**2.0d0  )
   df = 1.0d0
@@ -279,9 +280,11 @@ ELSE
 !!      df = 1.0/CellVolume
 !!      MultiplyCell = 1.0
 END IF
+END BLOCK blk_geometry
 
 fxmax = 0.0d0 
 
+blk_boundary_diffusion: BLOCK
 IF (species_diffusion .and. nBoundaryConditionZone == 0) THEN
 
   nbnd = 1
@@ -317,6 +320,7 @@ IF (species_diffusion .and. nBoundaryConditionZone == 0) THEN
   sumwtchg(jx,ny+1,jz) = sumchgbd
 
 END IF
+END BLOCK blk_boundary_diffusion
 
 IF (ierode /= 1) THEN
   IF (nsurf > 0 .OR. nexchange > 0) THEN
@@ -327,9 +331,11 @@ IF (ierode /= 1 .AND. nsurf > 0) THEN
   CALL totsurf_local(ncomp,nsurf,nsurf_sec,jx,jy,jz)
 END IF
 
-IF (activecell(jx,jy,jz) == 0) GO TO 800
+blk_active_residual: BLOCK
+IF (activecell(jx,jy,jz) == 0) EXIT blk_active_residual
 
-IF (nx == 1) GO TO 100
+blk_x_neighbors: BLOCK
+IF (nx == 1) EXIT blk_x_neighbors
 
 IF (jx == 1) THEN
 
@@ -499,8 +505,9 @@ ELSE
 
 END IF
 
-100 CONTINUE
-IF (ny == 1) GO TO 200
+END BLOCK blk_x_neighbors
+blk_y_neighbors: BLOCK
+IF (ny == 1) EXIT blk_y_neighbors
 
 IF (jy == 1) THEN
 
@@ -662,8 +669,10 @@ ELSE
   END IF        !  Block only used if ierode = 1 (erosion or burial)
 
 END IF
+END BLOCK blk_y_neighbors
 
-200 IF (species_diffusion) THEN
+blk_diffusion_gradients: BLOCK
+IF (species_diffusion) THEN
   dgradw = 0.0
   dgrade = 0.0
   dgrads = 0.0
@@ -683,6 +692,7 @@ END IF
   sumsigma_s = 0.5*(dstar(jx,jy,jz)*sumwtchg(jx,jy,jz) + dstar(jx,jy-1,jz)*sumwtchg(jx,jy-1,jz))
   sumsigma_n = 0.5*(dstar(jx,jy,jz)*sumwtchg(jx,jy,jz) + dstar(jx,jy+1,jz)*sumwtchg(jx,jy+1,jz))
 END IF
+END BLOCK blk_diffusion_gradients
 
 !!!IF (isaturate == 1) THEN
 !!!  IF (gaspump(1,jx,jy,jz) /= 0.0) THEN
@@ -694,7 +704,8 @@ DO i = 1,ncomp
   
   ind = (j-1)*(neqn) + i
   
-  IF (nx == 1) GO TO 300
+  blk_x_transport: BLOCK
+  IF (nx == 1) EXIT blk_x_transport
   
   IF (jx == 1) THEN
     
@@ -785,9 +796,10 @@ DO i = 1,ncomp
 
 ! ************************
   
-  300   CONTINUE
+  END BLOCK blk_x_transport
   
-  IF (ny == 1) GO TO 400
+  blk_y_transport: BLOCK
+  IF (ny == 1) EXIT blk_y_transport
   
   IF (jy == 1) THEN
 !!!    IF (jc(3) == 1) THEN    ! Dirichlet bdy
@@ -844,9 +856,10 @@ DO i = 1,ncomp
     yvec_ex = 0.0
   END IF
   
-  400   CONTINUE
+  END BLOCK blk_y_transport
   
-  IF (nx == 1) GO TO 500
+  blk_x_boundary_flux: BLOCK
+  IF (nx == 1) EXIT blk_x_boundary_flux
   
   IF (jx == 1 .AND. netflowx(0,jy,jz) > 0.0) THEN
     IF (jc(1) == 2 .or. JcByGrid(jx-1,jy,jz) == 2) THEN
@@ -864,8 +877,9 @@ DO i = 1,ncomp
     xbdflux = 0.0d0
   END IF
   
-  500   CONTINUE
-  IF (ny == 1) GO TO 600
+  END BLOCK blk_x_boundary_flux
+  blk_y_boundary_flux: BLOCK
+  IF (ny == 1) EXIT blk_y_boundary_flux
   
   IF (jy == 1 .AND. qy(jx,0,jz) > 0.0) THEN
     IF (jc(3) == 2 .or. JcByGrid(jx,jy-1,jz) == 2) THEN
@@ -883,8 +897,9 @@ DO i = 1,ncomp
     ybdflux = 0.0d0
   END IF
   
-600 CONTINUE
+  END BLOCK blk_y_boundary_flux
   
+blk_sources: BLOCK
 !!NOTE:  "GIMRT" source term in m**3/year
   source = 0.0d0
   IF (wells) THEN
@@ -938,7 +953,9 @@ DO i = 1,ncomp
   ELSE
     recharge = 0.0
   END IF
+END BLOCK blk_sources
   
+  blk_accumulation: BLOCK
   IF (i /= ikh2o) THEN
     aq_accum = xgram(jx,jy,jz) * portemp *                            &
       (H2Oreacted(jx,jy,jz)*rotemp*satl*s(i,jx,jy,jz) - rotempOld*satlOld*sn(i,jx,jy,jz))  *  &
@@ -964,13 +981,16 @@ DO i = 1,ncomp
     ex_accum = r*(sNCexch_local(i)+sNCsurf_local(i) -sexOld(i,jx,jy,jz) - ssurfOld(i,jx,jy,jz)) 
     ex_transport = 0.0
   END IF
+  END BLOCK blk_accumulation
   
-  IF (nx == 1 .AND. ny == 1) THEN
+  blk_component_residual: BLOCK
+  SELECT CASE (MERGE(0,1,nx == 1) + MERGE(0,2,ny == 1))
+  CASE (0)
 
     fxx(ind) = MultiplyCell*(aq_accum + gas_accum + ex_accum - source - GasSource)
 
 
-  ELSE IF (nx == 1) THEN
+  CASE (2)
     
     IF (ierode == 1) THEN
       ex_transport =  df*ebu(jx,jy,jz)*sch(i,jx,jy,jz)
@@ -985,7 +1005,7 @@ DO i = 1,ncomp
         + yvecgas*df + ex_transport  &
         + gas_transport 
     
-  ELSE IF (ny == 1) THEN  
+  CASE (1)
     
     IF (ierode == 1) THEN
       ex_transport =  df*bbu(jx,jy,jz)*sch(i,jx,jy,jz)
@@ -1007,7 +1027,7 @@ DO i = 1,ncomp
     
       CONTINUE
       
-  ELSE
+  CASE DEFAULT
       
     IF (ierode == 1) THEN
       ex_transport =  df*sch(i,jx,jy,jz)* ( bbu(jx,jy,jz) + ebu(jx,jy,jz) )
@@ -1025,7 +1045,8 @@ DO i = 1,ncomp
         + xspecdiffw*df + xspecdiffe*df   &
         + xspecdiffs*df + xspecdiffn*df       ! Species-dependent diffusion
         
-  END IF
+  END SELECT
+  END BLOCK blk_component_residual
   
   IF (DABS(fxx(ind)) > fxmax(i)) THEN
     fxmax(i) = DABS(fxx(ind))
@@ -1033,6 +1054,7 @@ DO i = 1,ncomp
   
 END DO
 
+blk_surface_residual: BLOCK
 DO is = 1,nsurf
   ind = (j-1)*(neqn) + is+ncomp+nexchange
   
@@ -1050,11 +1072,12 @@ DO is = 1,nsurf
     yvec_surf = 0.0
   END IF
   
-  IF (nx == 1 .AND. ny == 1) THEN
+  SELECT CASE (MERGE(0,1,nx == 1) + MERGE(0,2,ny == 1))
+  CASE (0)
     
     fxx(ind) = MultiplyCell*surf_accum
     
-  ELSE IF (nx == 1) THEN
+  CASE (2)
     
     IF (ierode == 1) THEN
       surf_transport = df*ebu(jx,jy,jz)*ssurf(is,jx,jy,jz)
@@ -1063,7 +1086,7 @@ DO is = 1,nsurf
     END IF
     fxx(ind) = MultiplyCell*(surf_accum) + surf_transport + yvec_surf*df
     
-  ELSE IF (ny == 1) THEN
+  CASE (1)
     
     IF (ierode == 1) THEN
       surf_transport = df*bbu(jx,jy,jz)*ssurf(is,jx,jy,jz)
@@ -1072,7 +1095,7 @@ DO is = 1,nsurf
     END IF
     fxx(ind) = MultiplyCell*(surf_accum) + surf_transport + xvec_surf*df
     
-  ELSE
+  CASE DEFAULT
     
     IF (ierode == 1) THEN
       surf_transport = df*ssurf(is,jx,jy,jz)*( bbu(jx,jy,jz) + ebu(jx,jy,jz) )
@@ -1081,11 +1104,14 @@ DO is = 1,nsurf
     END IF
     fxx(ind) = MultiplyCell*(surf_accum) + surf_transport + xvec_surf*df + yvec_surf*df
 
-  END IF
+  END SELECT
   
 END DO
+END BLOCK blk_surface_residual
+END BLOCK blk_active_residual
 
-800 IF (activecell(jx,jy,jz) == 0) THEN
+blk_inactive_residual: BLOCK
+IF (activecell(jx,jy,jz) == 0) THEN
 
   DO i = 1,ncomp
     ind = (j-1)*(neqn) + i
@@ -1102,6 +1128,7 @@ END DO
           *xgram(jx,jy,jz)*ro(jx,jy,jz)*satliq(jx,jy,jz)*por(jx,jy,jz)
   END DO
 END IF
+END BLOCK blk_inactive_residual
 
 RETURN
 END SUBROUTINE FxTopeGlobal

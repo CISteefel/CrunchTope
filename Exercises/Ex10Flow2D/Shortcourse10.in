@@ -135,14 +135,20 @@ FLOW
 distance_units      meters
 time_units          second
 calculate_flow      true
-read_PermeabilityFile  perm5_2D.hyc  SingleFile3D
-!!IF homogeneous flow:
-permeability_x      1.18602E-11   default
-permeability_y      1.18602E-11   default
-permeability_x      2.61491E-10  zone  0-0    1-40      1-1
-permeability_x      2.61491E-10  zone  31-31  1-40      1-1
+read_PermeabilityFile  mingliang_perm  FullForm
+!!! read_PermeabilityFile  perm5_2D.hyc  SingleFile3D
+
+!!! IF homogeneous flow:
+!!! permeability_x      1.18602E-11   default
+!!! permeability_y      1.18602E-11   default
+!!! permeability_x      2.61491E-10  zone  0-0    1-40      1-1
+!!! permeability_x      2.61491E-10  zone  31-31  1-40      1-1
+!!! End homogeneous flow
+
+!!! Set Y boundary permeabilities to 0
 permeability_y      0.00  zone  1-31    42-42      1-1
 permeability_y      0.00  zone  1-31    0-0        1-1
+
 pressure            30    default
 pressure            104.4365949  zone 0-0   1-41    1-1 fix
 pressure            0.0          zone 32-32 1-41    1-1 fix

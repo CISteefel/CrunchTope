@@ -6,25 +6,26 @@ END
  
 RUNTIME
 time_units          hours
-timestep_max        0.1
-timestep_init       1.0E-12
-time_tolerance      0.01
+timestep_max        0.01
+timestep_init       1.0E-10
+time_tolerance      0.001
 solver              gmres
 preconditioner      ilu
 precondition_level  1
-lag_activity        on
+lag_activity        off
 debye-huckel        on
 database_sweep      off
 speciate_only       false
-hindmarsh           true
+hindmarsh           false
 gimrt               true
+master              Cs+
 courant_number      1.0
 density_module      sodium_nitrate
 graphics            kaleidagraph
 screen_output       50
 database            HanfordTanksColumnFit3Site-GT.dbs
 save_restart        Column3NaNO3Flush1.rst
-later_inputfiles    HanfordTank-B.in HanfordTank-C.in
+!!! later_inputfiles    HanfordTank-B.in HanfordTank-C.in
 END
  
 OUTPUT
@@ -80,12 +81,10 @@ Cs+              1.05e-4
 I-               1.05e-4
 Na+              1.00
 NO3-             1.00
-!!!Na+              1.00
-!!!NO3-             1.00
-Ca++             0.000
-Mg++             0.0
+Ca++             1.d-06
+Mg++             1.d-06
 Tracer           0.001
-Cl-              0.0
+Cl-              1.d-06
 H2O              55.50843506
 !!Following to go with HanfordTanksColumnFit3Site-GT.dbs
 Xhan1-   -cec   2.277023E-08   
@@ -101,14 +100,14 @@ temperature      25.0
 pH               8.0
 HCO3-            CO2(g)  3.15e-04
 K+               1.e-5
-Cs+              0.0
-I-               0.0
+Cs+              1.d-10
+I-               1.d-10
 Na+              1.00
 NO3-             1.00
-Ca++             0.0
-Mg++             0.0
-Tracer           0.001
-Cl-              0.0
+Ca++             1.d-10
+Mg++             1.d-10
+Tracer           0.01
+Cl-              1.d-10
 H2O              55.50843506
 !!Following to go with HanfordTanksColumnFit3Site-GT.dbs
 Xhan1-   -cec   2.277023E-08    
@@ -118,7 +117,6 @@ Calcite        0.01    specific_surface_area   0.1
 SolidDensity  -ss_ratio  4698
 END
 
- 
 Condition initial_condition
 units            molar
 temperature      25.0
@@ -126,12 +124,12 @@ pH               8.0
 HCO3-            CO2(g)  3.15e-04
 K+               0.0015
 NO3-             0.001
-Cs+              0.000
-I-               0.000
+Cs+              1.d-10
+I-               1.d-10
 Na+              0.001
 Ca++             Calcite
 Mg++             0.00005
-Tracer           0.0
+Tracer           1.D-5
 Cl-              charge
 H2O              55.50843506
 !!Following to go with HanfordTanksColumnFit3Site-GT.dbs
