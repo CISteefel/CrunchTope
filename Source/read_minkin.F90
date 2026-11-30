@@ -901,30 +901,55 @@ IF (ssch == tempmin) THEN
 
       END IF                                  !!  User input, so skip block above
 
-      blk_affinity_parameters: BLOCK
-        REAL(DP) :: exponents(3)
-        INTEGER :: j
-        READ(18,'(a)',END=557) dummy1
-        CALL first_token()
-        AffinityFound = ssch == 'affinitydependence'
-        IF (AffinityFound) THEN
-          CALL next_token()
-          IF (ssch /= '=') THEN
-            write(*,*)
-            CALL database_error('Expected = after AffinityDependence')
-          END IF
-          DO j=1,3
-            CALL next_token()
-            exponents(j) = numeric_token()
-          END DO
-          AffinityDepend1(np,kmin) = exponents(1)
-          AffinityDepend2(np,kmin) = exponents(2)
-          AffinityDepend3(np,kmin) = exponents(3)
-        ELSE IF (ANY(imintype(np,kmin) == [1,12,13])) THEN
-          CALL database_error('Expected AffinityDependence after dependence')
-        END IF
-        IF (AffinityDepend3(np,kmin) /= 1.0d0) CALL database_error('AffinityDepend3 not supported')
-      END BLOCK blk_affinity_parameters
+blk_affinity_parameters: BLOCK
+
+  REAL(DP) :: exponents(3)
+  INTEGER :: j
+
+  READ(18,'(a)',END=557) dummy1
+  CALL first_token()
+
+  AffinityFound = (ssch == 'affinitydependence' .OR. &
+                   ssch == 'affinitydependence:' .OR. &
+                   ssch == 'affinitydependence=')
+
+  IF (AffinityFound) THEN
+
+    ! Allow both attached and separated delimiters.
+
+    IF (ssch == 'affinitydependence') THEN
+
+      CALL next_token()
+
+      IF (ssch /= ':' .AND. ssch /= '=') THEN
+        CALL database_error( &
+          'Expected : or = after AffinityDependence')
+      END IF
+
+    END IF
+
+    DO j = 1,3
+      CALL next_token()
+      exponents(j) = numeric_token()
+    END DO
+
+    AffinityDepend1(np,kmin) = exponents(1)
+    AffinityDepend2(np,kmin) = exponents(2)
+    AffinityDepend3(np,kmin) = exponents(3)
+
+  ELSE IF (ANY(imintype(np,kmin) == [1,12,13])) THEN
+
+    CALL database_error( &
+      'Expected AffinityDependence after dependence')
+
+  END IF
+
+  IF (AffinityDepend3(np,kmin) /= 1.0d0) THEN
+    CALL database_error('AffinityDepend3 not supported')
+  END IF
+
+END BLOCK blk_affinity_parameters
+      
       SELECT CASE (imintype(np,kmin))
       CASE (12)
         READ(18,'(a)',END=557) dummy1
