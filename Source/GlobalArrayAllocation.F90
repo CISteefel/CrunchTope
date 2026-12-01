@@ -68,18 +68,21 @@ IF (ALLOCATED(qx)) THEN
 ELSE
   ALLOCATE(qx(0:nx,ny,nz))
 END IF
+
 IF (ALLOCATED(qy)) THEN
   DEALLOCATE(qy)
   ALLOCATE(qy(nx,0:ny,nz))
 ELSE
   ALLOCATE(qy(nx,0:ny,nz))
 END IF
+
 IF (ALLOCATED(qz)) THEN
   DEALLOCATE(qz)
   ALLOCATE(qz(nx,ny,0:nz))
 ELSE
   ALLOCATE(qz(nx,ny,0:nz))
 END IF
+
 IF (ALLOCATED(dspx)) THEN
   DEALLOCATE(dspx)
   ALLOCATE(dspx(nx,ny,nz))

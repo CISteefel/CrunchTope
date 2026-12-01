@@ -345,6 +345,7 @@ GO TO 10
     ALLOCATE(qg(npumpzone,nx,ny,nz))
   END IF
   qg = 0.0d0
+  
   IF (ALLOCATED(intbnd)) THEN
     DEALLOCATE(intbnd)
     ALLOCATE(intbnd(npumpzone,nx,ny,nz))
@@ -377,10 +378,7 @@ IF (wells) THEN
             np = npump(jx,jy,jz)
             qg(np,jxxtemp,jyytemp,jzztemp) = qgTemp(npz,jxxtemp,jyytemp,jzztemp)
             intbnd(np,jxxtemp,jyytemp,jzztemp) = intbndTemp(npz,jxxtemp,jyytemp,jzztemp)
-            if (jxxtemp == 1 .and. jyytemp == 1) then
-              write(*,*) qg(np,jxxtemp,jyytemp,jzztemp)
-              continue
-            end if
+            
           END IF
 
         END DO 

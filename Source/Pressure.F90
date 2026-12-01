@@ -102,9 +102,8 @@ REAL(DP)                                                              :: printco
 !  ****** PARAMETERS  ****************************
 
 REAL(DP), PARAMETER                                                   :: visc=0.001d0
-REAL(DP), PARAMETER                                                   :: ctTransient=4.8D-07
 REAL(DP), PARAMETER                                                   :: ctSteady=0.00
-REAL(DP), PARAMETER                                                   :: big=100000.0D0
+REAL(DP), PARAMETER :: big=1.0D-14
 REAL(DP), PARAMETER                                                   :: zero=0.0d0
 REAL(DP), PARAMETER                                                   :: grav=9.806d0
 REAL(DP), PARAMETER                                                   :: alphaUnsat=0.001d0
@@ -114,6 +113,11 @@ REAL(DP), DIMENSION(-3:3)                                             :: coef
 
 REAL(DP)                                                              :: alphaBear
 REAL(DP)                                                              :: QreactTerm
+
+REAL(DP), PARAMETER :: ctTransient = 4.8D-14
+REAL(DP), PARAMETER :: dtReference = 1.0D-13/365.0D0
+REAL(DP), PARAMETER :: CtConstant = 0.01D0
+
 
 CHARACTER (LEN=1)                                                     :: Coordinate
 
@@ -136,7 +140,15 @@ ELSE
   ct = ctTransient
 END IF
 
-ct = ctTransient
+IF (SteadyFlow) THEN
+
+  ct = 0.0D0
+
+ELSE
+
+  ct = CtConstant * dt
+
+END IF
 
 alphaBear = alphaSat
 

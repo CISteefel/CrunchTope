@@ -231,13 +231,6 @@ IF(ls /= 0) THEN
       ALLOCATE(npump(1:nx,1:ny,1:nz))
     END IF
   
-    IF (ALLOCATED(qg)) THEN
-      DEALLOCATE(qg)
-      ALLOCATE(qg(1,nx,ny,nz))
-    ELSE
-      ALLOCATE(qg(1,nx,ny,nz))
-    END IF
-  
     IF (ALLOCATED(xdum1)) THEN
       DEALLOCATE(xdum1)
       ALLOCATE(xdum1(1:int(nbpump)))

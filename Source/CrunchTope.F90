@@ -197,6 +197,13 @@ REAL(DP)                                                   :: corrmax
 REAL(DP)                                                   :: time
 REAL(DP)                                                   :: timeflow
 REAL(DP)                                                   :: dtflow
+! Independent pressure pseudo-timestepping controls (internal time in years)
+REAL(DP), PARAMETER :: dtPressure = 1.0D-3
+REAL(DP), PARAMETER :: FlowTolerance = 1.0D-8
+REAL(DP), PARAMETER :: FlowAbsTolerance = 1.0D-6
+INTEGER(I4B), PARAMETER :: MaxPressureSteps = 10000
+REAL(DP) :: MaxPumpMass, RelativeDivergence
+INTEGER(I4B) :: iPressureStep
 REAL(DP)                                                   :: MaxDivergence
 REAL(DP)                                                   :: MaximumCorrection
 REAL(DP)                                                   :: TotalMass
@@ -366,6 +373,8 @@ REAL(DP)                                                   :: CumulativeCO2
 
 REAL(DP)                                                   :: checkValue
 
+REAL(DP), PARAMETER :: big = 100000.0D0
+
 CHARACTER (LEN=1)                                          :: trans
 
 INTEGER(I4B)                                               :: info
@@ -405,6 +414,8 @@ INTEGER(I4B)                                               :: kk
 INTEGER(I4B)                                               :: checkInteger1
 INTEGER(I4B)                                               :: checkInteger2
 INTEGER(I4B)                                               :: checkInteger3
+
+INTEGER(I4B)                                               :: its
 
 ! transient pump time series (Lucien Stolze)
 REAL(DP)                                                    :: time_norm
@@ -471,6 +482,10 @@ Vec                  bvec,xvec,bvecD,xvecD,bvecP,xvecP
 !!SLES                 sles
 PC                   pc
 KSP                  ksp
+IS :: isZeroDiag
+PetscInt :: nZeroDiag
+PCFailedReason :: pc_reason
+MatNullSpace :: pressureNullSpace
 !!Scalar               zeroPetsc
 ! ************************end PETSc declarations of PETSc variables ******
 
@@ -804,10 +819,9 @@ IF (CalculateFlow) THEN
  ! ******************************************************************
  ELSE initial_flow_solver_if
 
-  atolksp = 1.D-50
-!!!  rtolksp = GIMRT_rtolksp
-  rtolksp = 1.0D-25
-  dtolksp = 1.0D-30
+  atolksp = 1.0D-50
+  rtolksp = 1.0D-10
+  dtolksp = 1.0D+05
 
   pc%v = userP(5)
   ksp%v = userP(6)
@@ -818,22 +832,164 @@ IF (CalculateFlow) THEN
   WRITE(*,*) ' Running flow field to steady state prior to chemistry'
   WRITE(*,*)
   
-  IF (NavierStokes) THEN
-    CALL pressureNS(nx,ny,nz,dtflow,amatP,SteadyFlow)
+  ! Equilibrate the initial pressure independently of the chemistry timestep.
+  ! Restrict this branch to 2-D Cartesian Darcy flow with constant wells.
+  IF (nx > 1 .AND. ny > 1 .AND. nz == 1 .AND. &
+      .NOT. NavierStokes .AND. .NOT. cylindrical .AND. .NOT. spherical .AND. &
+      .NOT. pumptimeseries .AND. wells .AND. .NOT. InitializeHydrostatic) THEN
+
+    timeflow = 0.0D0
+    FlowConverged = .FALSE.
+    SteadyFlow = .TRUE.
+    CALL CrunchPETScTolerances(userP,rtolksp,atolksp,dtolksp,maxitsksp,ierr)
+    IF (ierr /= 0) STOP 'Pressure tolerance setup failed'
+    
+    !!! activecellPressure(1,1,1) = 0
+
+    PressureLoop: DO iPressureStep = 1,MaxPressureSteps
+
+      ! pressure() already zeros and assembles amatP.
+      
+      CALL pressure(nx,ny,nz,dtPressure,amatP,SteadyFlow)
+      
+      CALL MatFindZeroDiagonals(amatP,isZeroDiag,ierr)
+      CALL ISGetSize(isZeroDiag,nZeroDiag,ierr)
+
+!!!      WRITE(*,*) 'Number of zero diagonals = ',nZeroDiag
+
+      IF (nZeroDiag > 0) THEN
+        CALL ISView(isZeroDiag,PETSC_VIEWER_STDOUT_SELF,ierr)
+      END IF
+
+      CALL ISDestroy(isZeroDiag,ierr)
+
+      CALL MatScale(amatP,1.0D14,ierr)
+      IF (ierr /= 0) STOP 'Pressure MatScale failed'
+
+      CALL VecScale(BvecP,1.0D14,ierr)
+      IF (ierr /= 0) STOP 'Pressure VecScale failed'
+
+      CALL KSPSetOperators(ksp,amatP,amatP,ierr)
+      
+      CALL MatNullSpaceCreate(PETSC_COMM_WORLD, &
+          PETSC_TRUE,0, &
+          PETSC_NULL_VEC, &
+          pressureNullSpace,ierr)
+              
+      CALL MatSetNullSpace(amatP,pressureNullSpace,ierr)
+              
+			CALL MatNullSpaceRemove(pressureNullSpace,BvecP,ierr)
+
+      CALL KSPSolve(ksp,BvecP,XvecP,ierr)
+      
+      CALL KSPGetIterationNumber(ksp,its,ierr)
+      CALL KSPGetConvergedReason(ksp,reason,ierr)
+      CALL KSPGetPC(ksp,pc,ierr)
+      CALL PCGetFailedReason(pc,pc_reason,ierr)
+
+!!!      WRITE(*,*) 'Pressure iterations = ',its
+!!!      WRITE(*,*) 'KSP reason = ',reason
+!!!      WRITE(*,*) 'PC failure reason = ',pc_reason
+
+!!!			 CALL pressure(nx,ny,nz,dtPressure,amatP,SteadyFlow)
+!!!      CALL KSPSolve(ksp,BvecP,XvecP,ierr)
+      IF (ierr /= 0) STOP 'Pressure KSPSolve failed'
+      CALL KSPGetConvergedReason(ksp,reason,ierr)
+      IF (ierr /= 0) STOP 'Pressure KSP reason query failed'
+      IF (reason <= 0) THEN
+        WRITE(*,*) ' Pressure KSP reason = ',reason
+        STOP 'Pressure equilibration linear solve failed'
+      END IF
+
+      FORALL (jx=1:nx, jy=1:ny, jz=1:nz)
+        pres(jx,jy,jz) = XvecCrunchP((jz-1)*nx*ny + (jy-1)*nx + jx - 1)
+      END FORALL
+      CALL velocalc(nx,ny,nz)
+
+      MaxDivergence = 0.0D0
+      MaxPumpMass = 0.0D0
+      jxmax = 1
+      jymax = 1
+      jz = 1
+      DO jy = 1,ny
+        DO jx = 1,nx
+          Coordinate = 'X'
+          CALL AverageRo(Coordinate,jx,jy,jz,RoAveRight,RoAveLeft)
+          checkw = RoAveLeft*qx(jx-1,jy,jz)*dyy(jy)*dzz(jx,jy,jz)
+          checke = RoAveRight*qx(jx,jy,jz)*dyy(jy)*dzz(jx,jy,jz)
+          Coordinate = 'Y'
+          CALL AverageRo(Coordinate,jx,jy,jz,RoAveRight,RoAveLeft)
+          checkn = RoAveRight*qy(jx,jy,jz)*dxx(jx)*dzz(jx,jy,jz)
+          checks = RoAveLeft*qy(jx,jy-1,jz)*dxx(jx)*dzz(jx,jy,jz)
+          pumpterm = 0.0D0
+          DO npz = 1,npump(jx,jy,jz)
+            pumpterm = pumpterm + qg(npz,jx,jy,jz)
+          END DO
+          pumpterm = ro(jx,jy,jz)*pumpterm
+          MaxPumpMass = MAX(MaxPumpMass,ABS(pumpterm))
+          RealSum = pumpterm + checkw + checks - checke - checkn
+          IF (ABS(RealSum) > MaxDivergence) THEN
+            MaxDivergence = ABS(RealSum)
+            jxmax = jx
+            jymax = jy
+          END IF
+        END DO
+      END DO
+
+      RelativeDivergence = MaxDivergence/MAX(MaxPumpMass,1.0D-30)
+      timeflow = timeflow + dtPressure
+      FlowConverged = MaxDivergence <= MAX(FlowAbsTolerance,FlowTolerance*MaxPumpMass)
+      IF (iPressureStep == 1 .OR. MOD(iPressureStep,100) == 0 .OR. FlowConverged) THEN
+        WRITE(*,*) ' Pressure step = ',iPressureStep
+        WRITE(*,*) ' Maximum divergence (kg/yr) = ',MaxDivergence
+        WRITE(*,*) ' Relative divergence = ',RelativeDivergence
+        WRITE(*,*) ' Grid cell = ',jxmax,jymax
+      END IF
+      IF (FlowConverged) EXIT PressureLoop
+    END DO PressureLoop
+
+    IF (.NOT. FlowConverged) STOP 'Pressure equilibration failed to converge'
+    WRITE(*,*) ' Pressure equilibration completed in steps = ',iPressureStep
+    WRITE(*,*) ' Pressure pseudo-time (yr) = ',timeflow
+    WRITE(*,*) ' Chemistry timestep unchanged (yr) = ',delt
+
   ELSE
-    CALL pressure(nx,ny,nz,dtflow,amatP,SteadyFlow)
+    ! Preserve original initial flow solve for other configurations.
+  SteadyFlow = .TRUE.
+
+  CALL KSPSetOperators(ksp,amatP,amatP,ierr)
+  CALL harmonic(nx,ny,nz)
+
+  IF (NavierStokes) THEN
+     write(*,*) ' Navier-Stokes not supported'
+     write(*,*)
+     stop
+  ELSE
+    CALL pressure(nx,ny,nz,delt,amatP,SteadyFlow)
   END IF
 
-  CALL CrunchPETScTolerances(userP,rtolksp,atolksp,dtolksp,maxitsksp,ierr)
+  CALL MatScale(amatP,1.0D14,ierr)
+  IF (ierr /= 0) STOP 'Pressure MatScale failed'
+
+  CALL VecScale(BvecP,1.0D14,ierr)
+  IF (ierr /= 0) STOP 'Pressure VecScale failed'
+
+  CALL CrunchPETScTolerances(userP,rtolksp, &
+        atolksp,dtolksp,maxitsksp,ierr)
 
   CALL KSPSolve(ksp,BvecP,XvecP,ierr)
   CALL KSPGetIterationNumber(ksp,itsiterate,ierr)
-
-  WRITE(*,*)
-  WRITE(*,*) ' Number of iterations for initial flow calculation = ', itsiterate
-  WRITE(*,*)
-
+  
   CALL KSPGetConvergedReason(ksp,reason,ierr)
+
+  WRITE(*,*)
+  WRITE(*,*) ' Pressure KSP iterations = ',itsiterate
+  WRITE(*,*) ' Pressure KSP reason     = ',reason
+
+  IF (reason < 0) THEN
+    WRITE(*,*) ' Pressure solver failed to converge'
+    STOP
+  END IF
   IF (reason == 2) THEN
     WRITE(*,*) ' Converged on relative tolerance in linear solver'
   END IF
@@ -884,6 +1040,8 @@ IF (CalculateFlow) THEN
       CONTINUE
   END IF
   
+  END IF ! Pressure-only equilibration option
+
   END If initial_flow_solver_if
  ! End of If construct for solvers needing PETSc or not
    
@@ -1355,21 +1513,51 @@ DO WHILE (nn <= nend)
    
           atolksp = 1.D-50
 !!!          rtolksp = GIMRT_rtolksp
-          rtolksp = 1.0D-25
-          dtolksp = 1.0D-30
+          rtolksp = 1.0D-10
+          dtolksp = 1.0D+05
 
           pc%v = userP(5)
           ksp%v = userP(6)
 
-          SteadyFlow = .FALSE.
-          CALL KSPSetOperators(ksp,amatP,amatP,ierr)
-          CALL harmonic(nx,ny,nz)
+              SteadyFlow = .TRUE.
 
-          IF (NavierStokes) THEN
-            CALL pressureNS(nx,ny,nz,delt,amatP,SteadyFlow)
-          ELSE
-            CALL pressure(nx,ny,nz,delt,amatP,SteadyFlow)
-          END IF
+              CALL KSPSetOperators(ksp,amatP,amatP,ierr)
+              CALL harmonic(nx,ny,nz)
+
+              IF (NavierStokes) THEN
+                 write(*,*) ' Navier-Stokes not supported'
+                 write(*,*)
+                 stop
+              ELSE
+                CALL pressure(nx,ny,nz,delt,amatP,SteadyFlow)
+              END IF
+
+              CALL MatScale(amatP,1.0D14,ierr)
+              IF (ierr /= 0) STOP 'Pressure MatScale failed'
+
+              CALL VecScale(BvecP,1.0D14,ierr)
+              IF (ierr /= 0) STOP 'Pressure VecScale failed'
+
+              CALL CrunchPETScTolerances(userP,rtolksp, &
+                    atolksp,dtolksp,maxitsksp,ierr)
+              
+              CALL MatNullSpaceCreate(PETSC_COMM_WORLD, &
+                  PETSC_TRUE,0, &
+                  PETSC_NULL_VEC, &
+                  pressureNullSpace,ierr)
+              
+              CALL MatSetNullSpace(amatP,pressureNullSpace,ierr)
+              
+							CALL MatNullSpaceRemove(pressureNullSpace,BvecP,ierr)
+
+              CALL KSPSolve(ksp,BvecP,XvecP,ierr)
+              CALL KSPGetIterationNumber(ksp,itsiterate,ierr)
+  
+              CALL KSPGetConvergedReason(ksp,reason,ierr)
+
+ !!!             WRITE(*,*)
+ !!!             WRITE(*,*) ' Pressure KSP iterations = ',itsiterate
+ !!!             WRITE(*,*) ' Pressure KSP reason     = ',reason
 
           CALL CrunchPETScTolerances(userP,rtolksp,atolksp,dtolksp,maxitsksp,ierr)
 
@@ -1384,9 +1572,17 @@ DO WHILE (nn <= nend)
     !!!    CALL MatView(amatP, PETSC_VIEWER_STDOUT_SELF,ierr)
     !!!    CALL VecView(BvecP, PETSC_VIEWER_STDOUT_SELF,ierr)
         CALL KSPSolve(ksp,BvecP,XvecP,ierr)
-    !!!    CALL KSPGetIterationNumber(ksp,itsiterate,ierr)
 
-    !!!    CALL VecView(XvecP, PETSC_VIEWER_STDOUT_SELF,ierr)
+        CALL KSPGetIterationNumber(ksp,itsiterate,ierr)
+        CALL KSPGetConvergedReason(ksp,reason,ierr)
+
+!!!        WRITE(*,*) ' Pressure KSP iterations = ',itsiterate
+!!!         WRITE(*,*) ' Pressure KSP reason     = ',reason
+
+        IF (reason < 0) THEN
+          WRITE(*,*) ' Pressure solver failed to converge'
+          STOP
+        END IF
   
         IF (ierr /= 0) then
           WRITE(*,*)
@@ -3492,7 +3688,7 @@ END IF
       
 !!!      write(*,*) ' Species wallclock time    = ', species_wall_time
 !!!      write(*,*) ' Jacobian wallclock time   = ', jacobian_wall_time
-      write(*,*) ' CrunchFlow wallclock time = ', CrunchFlow_wall_total
+      write(*,*) ' CrunchFlow wallclock time (s) = ', CrunchFlow_wall_total
       write(*,*)    
 
       WRITE(*,*) '******** AssembleGlobal Timing Summary ********'

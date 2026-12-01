@@ -226,7 +226,6 @@ REAL(DP)                                                  :: Retardation
 REAL(DP)                                                  :: check
 !REAL(DP)                                                  :: A_transpi
 
-  !!! Added July 17 by Carl (hopefully not stomped on)
 
 !  This routine calculates (and assembles) the function residuals.
 
@@ -281,6 +280,25 @@ ELSE
 !!      MultiplyCell = 1.0
 END IF
 END BLOCK blk_geometry
+
+IF (wells) THEN
+  
+    check = 0.0d0
+
+    DO npz = 1,npump(jx,jy,jz)
+      check = check + qg(npz,jx,jy,jz)
+    END DO
+    
+   !!! write(*,*)
+   !!!  WRITE(*,*) 'Imbalance    = ', &
+   !!!      a(jx,jy,jz) + b(jx,jy,jz) + c(jx,jy,jz) + &
+   !!!      d(jx,jy,jz) + e(jx,jy,jz) + f(jx,jy,jz) - &
+   !!!      1000.0*check
+    
+    CONTINUE
+
+  !!! END IF
+END IF
 
 fxmax = 0.0d0 
 
@@ -906,21 +924,11 @@ blk_sources: BLOCK
    
     DO npz = 1,npump(jx,jy,jz)
     
-      IF (qg(npz,jx,jy,jz) > 0.0) THEN    ! Injection well
-        !!! if (i == 1) then
-        !!!   source = 0.d0
-        !!! else
+      IF (qg(npz,jx,jy,jz) > 0.0) THEN         ! Injection well
           source = source + xgram(jx,jy,jz)*qg(npz,jx,jy,jz)*rotemp*scond(i,intbnd(npz,jx,jy,jz))/CellVolume
           continue
-        !!! end if
-
       ELSE IF (qg(npz,jx,jy,jz) < 0.0) THEN    ! Pumping well
-        !!! if (i == 1) then
-        !!!   source = 0.d0
-        !!! else
-          source = source + xgram(jx,jy,jz)*qg(npz,jx,jy,jz)*rotemp*s(i,jx,jy,jz)/CellVolume
-        !!! end if
-        
+          source = source + xgram(jx,jy,jz)*qg(npz,jx,jy,jz)*rotemp*s(i,jx,jy,jz)/CellVolume   
       ELSE
         CONTINUE
       END IF

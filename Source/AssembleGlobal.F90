@@ -1124,8 +1124,8 @@ loop_grid_y: DO jy = 1,ny
     IF (wells) THEN
    
       DO npz = 1,npump(jx,jy,jz)
-        IF (qg(npz,jx,jy,jz) > 0.0) THEN       !  Injection well
-          CONTINUE                ! Source term on R.H.S.
+        IF (qg(npz,jx,jy,jz) > 0.0) THEN       ! Injection well
+          CONTINUE                             ! Source term on R.H.S.
         ELSE IF (qg(npz,jx,jy,jz) < 0.0) THEN  ! Pumping well, S(i,j) unknown
           source = source + xgram(jx,jy,jz)*qg(npz,jx,jy,jz)*rotemp/CellVolume   !!  GIMRT source term in m^3/year
         ELSE

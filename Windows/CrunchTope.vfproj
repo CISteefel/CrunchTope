@@ -40,7 +40,8 @@
 			<File RelativePath="..\Source\AqueousFluxInitialize.F90"/>
 			<File RelativePath="..\Source\AqueousFluxWrite.F90"/>
 			<File RelativePath="..\Source\AqueousToBulkConvert.F90"/>
-			<File RelativePath="..\Source\AssembleGlobal.F90"/>
+			<File RelativePath="..\Source\AssembleGlobal.F90">
+			</File>
 			<File RelativePath="..\Source\AssembleLocal.F90"/>
 			<File RelativePath="..\Source\AverageRo.F90"/>
 			<File RelativePath="..\Source\bd_diffuse.F90"/>
@@ -61,7 +62,8 @@
 			<File RelativePath="..\Source\CalciteStoichiometryBoundary.F90"/>
 			<File RelativePath="..\Source\CalculateDHAD.F90"/>
 			<File RelativePath="..\Source\CalculateTortuosity.F90"/>
-			<File RelativePath="..\Source\coeff.F90"/>
+			<File RelativePath="..\Source\coeff.F90">
+			</File>
 			<File RelativePath="..\Source\coeff_D.F90"/>
 			<File RelativePath="..\Source\coeffCylinder.F90"/>
 			<File RelativePath="..\Source\coeffCylinder_D.F90"/>
@@ -113,7 +115,8 @@
 			<File RelativePath="..\Source\FluxWeightedConcentrationWrite.F90"/>
 			<File RelativePath="..\Source\FormatForNameList.F90"/>
 			<File RelativePath="..\Source\FractureAperture.F90"/>
-			<File RelativePath="..\Source\FxTopeGlobal.F90"/>
+			<File RelativePath="..\Source\FxTopeGlobal.F90">
+			</File>
 			<File RelativePath="..\Source\FxTopeLocal.F90"/>
 			<File RelativePath="..\Source\gamma_co2.F90"/>
 			<File RelativePath="..\Source\gamma_init_co2.F90"/>
@@ -202,7 +205,8 @@
 			<File RelativePath="..\Source\PestSurface.F90"/>
 			<File RelativePath="..\Source\porcalc.F90"/>
 			<File RelativePath="..\Source\porperm.F90"/>
-			<File RelativePath="..\Source\Pressure.F90"/>
+			<File RelativePath="..\Source\Pressure.F90">
+			</File>
 			<File RelativePath="..\Source\PressureNS.F90"/>
 			<File RelativePath="..\Source\PrimarySpeciesCheck.F90"/>
 			<File RelativePath="..\Source\ratecheck.F90"/>
