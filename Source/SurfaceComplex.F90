@@ -42,7 +42,7 @@
 
 !!!      ****************************************
     
-SUBROUTINE SurfaceComplex(ncomp,nsurf,nsurf_sec,nx,ny,nz,igamma)
+SUBROUTINE SurfaceComplex(ncomp,nspec,nsurf,nsurf_sec,nx,ny,nz,igamma)
 USE crunchtype
 USE concentration
 USE mineral
@@ -56,6 +56,7 @@ IMPLICIT NONE
 !  External variables and arrays
 
 INTEGER(I4B), INTENT(IN)                                    :: ncomp
+INTEGER(I4B), INTENT(IN)                                    :: nspec
 INTEGER(I4B), INTENT(IN)                                    :: nsurf
 INTEGER(I4B), INTENT(IN)                                    :: nsurf_sec
 INTEGER(I4B), INTENT(IN)                                    :: nx

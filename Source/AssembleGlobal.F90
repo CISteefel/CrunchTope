@@ -284,7 +284,7 @@ fxx = 0.0
 
 IF (ierode /= 1) THEN
   IF (nsurf > 0) THEN
-    CALL SurfaceComplex(ncomp,nsurf,nsurf_sec,nx,ny,nz,igamma)
+    CALL SurfaceComplex(ncomp,nspec,nsurf,nsurf_sec,nx,ny,nz,igamma)
   END IF
 END IF
 
