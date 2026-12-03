@@ -149,9 +149,7 @@ SUBROUTINE gasdiff(nx,ny,nz)
       tk = 273.15 + t(jx,jy,jz)
       
       porp = por(jx,jy,jz)
-    
-      satp = 1.0-satliq(jx,jy,jz)    
-!!!      satp = 0.5*( 1.0-satliq(jx,jy,jz) + 1.0-satliqold(jx,jy,jz) )
+      satp = 1.0 - satliq(jx,jy,jz)    
       
       IF (nx == 1) GO TO 100
       
@@ -160,22 +158,15 @@ SUBROUTINE gasdiff(nx,ny,nz)
         dxe = 0.5*(dxx(jx)+dxx(jx+1))
         dxw = 0.5*dxx(1)
         pore = por(jx+1,jy,jz)
-        sate = 1.0-satliq(jx+1,jy,jz)
-!!!        sate = 0.5*( 1.0-satliq(jx+1,jy,jz) + 1.0-satliqold(jx+1,jy,jz) )
+        sate = 1.0 - satliq(jx+1,jy,jz)
         porw = por(jx,jy,jz)
-        satw = 1.0-satliq(jx,jy,jz)
-!!!        satw = 0.5*( 1.0-satliq(jx,jy,jz) + 1.0-satliqold(jx,jy,jz) )
-        if (east_river .and. gad_diff_T) then
-          gasd = (pore)**(PorPow)*(sate)**(SatPow)*dgas*(((t(jx+1,jy,jz)+273.15)/273.15)**1.81)
-          dume = pore*sate*gasd
-          gasd = (porp)**(PorPow)*(satp)**(SatPow)*dgas*(((t(jx,jy,jz)+273.15)/273.15)**1.81)
-          dumpx = porp*satp*gasd
-        else
-          gasd = (pore)**(PorPow)*(sate)**(SatPow)*dgas
-          dume = pore*sate*gasd
-          gasd = (porp)**(PorPow)*(satp)**(SatPow)*dgas
-          dumpx = porp*satp*gasd
-        endif
+        satw = 1.0 - satliq(jx,jy,jz)
+
+        gasd = (pore)**(PorPow)*(sate)**(SatPow)*dgas
+        dume = pore*sate*gasd
+        gasd = (porp)**(PorPow)*(satp)**(SatPow)*dgas
+        dumpx = porp*satp*gasd
+          
         dumw = dumpx
         
       ELSE IF (jx == nx) THEN
@@ -184,21 +175,12 @@ SUBROUTINE gasdiff(nx,ny,nz)
         dxe = 0.5*dxx(nx)
         pore = por(jx,jy,jz)
         sate = 1.0-satliq(jx,jy,jz)
-!!!        sate = 0.5*( 1.0-satliq(jx,jy,jz) + 1.0-satliqold(jx,jy,jz) )
         porw = por(jx-1,jy,jz)
         satw = 1.0-satliq(jx-1,jy,jz)
-!!!        satw = 0.5*( 1.0-satliq(jx-1,jy,jz) + 1.0-satliqold(jx-1,jy,jz) )
-        if (east_river .and. gad_diff_T) then
-          gasd = (porw)**(PorPow)*(satw)**(SatPow)*dgas*(((t(jx-1,jy,jz)+273.15)/273.15)**1.81)
-          dumw = porw*satw*gasd
-          gasd = porp**(PorPow)*(satp)**(SatPow)*dgas*(((t(jx,jy,jz)+273.15)/273.15)**1.81)
-          dumpx = porp*satp*gasd
-        else
-          gasd = (porw)**(PorPow)*(satw)**(SatPow)*dgas
-          dumw = porw*satw*gasd
-          gasd = porp**(PorPow)*(satp)**(SatPow)*dgas
-          dumpx = porp*satp*gasd
-        endif
+        gasd = (porw)**(PorPow)*(satw)**(SatPow)*dgas
+        dumw = porw*satw*gasd
+        gasd = porp**(PorPow)*(satp)**(SatPow)*dgas
+        dumpx = porp*satp*gasd
         dume = dumpx
         
       ELSE
@@ -207,25 +189,16 @@ SUBROUTINE gasdiff(nx,ny,nz)
         dxw = 0.5*(dxx(jx)+dxx(jx-1))
         pore = por(jx+1,jy,jz)
         sate = 1.0-satliq(jx+1,jy,jz)
-!!!        sate = 0.5*( 1.0-satliq(jx+1,jy,jz) + 1.0-satliqold(jx+1,jy,jz) )
         porw = por(jx-1,jy,jz)
         satw = 1.0-satliq(jx-1,jy,jz)
-!!!        satw = 0.5*( 1.0-satliq(jx-1,jy,jz) + 1.0-satliqold(jx-1,jy,jz) )
-        if (east_river .and. gad_diff_T) then
-          gasd = (pore)**(PorPow)*(sate)**(SatPow)*dgas*(((t(jx+1,jy,jz)+273.15)/273.15)**1.81)
-          dume = pore*sate*gasd
-          gasd = (porw)**(PorPow)*(satw)**(SatPow)*dgas*(((t(jx-1,jy,jz)+273.15)/273.15)**1.81)
-          dumw = porw*satw*gasd
-          gasd = (porp)**(PorPow)*(satp)**(SatPow)*dgas*(((t(jx,jy,jz)+273.15)/273.15)**1.81)
-          dumpx = porp*satp*gasd
-        else
-          gasd = (pore)**(PorPow)*(sate)**(SatPow)*dgas
-          dume = pore*sate*gasd
-          gasd = (porw)**(PorPow)*(satw)**(SatPow)*dgas
-          dumw = porw*satw*gasd
-          gasd = (porp)**(PorPow)*(satp)**(SatPow)*dgas
-          dumpx = porp*satp*gasd
-        endif
+        
+        gasd = (pore)**(PorPow)*(sate)**(SatPow)*dgas
+        dume = pore*sate*gasd
+        gasd = (porw)**(PorPow)*(satw)**(SatPow)*dgas
+        dumw = porw*satw*gasd
+        gasd = (porp)**(PorPow)*(satp)**(SatPow)*dgas
+        dumpx = porp*satp*gasd
+          
       END IF
       
       100     CONTINUE
@@ -325,10 +298,6 @@ SUBROUTINE gasdiff(nx,ny,nz)
         de = 0.00
       END IF      
       ae = DMAX1(-fe,0.0D0) + de
-
-      if (jx==100) then
-        continue
-      end if
       
    !!!  WEST
       
@@ -377,11 +346,7 @@ SUBROUTINE gasdiff(nx,ny,nz)
         ds = 0.00
       END IF
   
-!!!      IF ( jy == ny .AND. (jc(4) == 2 .OR. JcByGrid(jx,jy+1,jz) == 2) ) THEN  
-!!!        dn = 0.00
-!!!      END IF
-      
-      
+          
   !!  The following forces Dirichlet conditions for gases at all times (unless above is uncommented)
   
       fn = AreaN*qygas(jx,jy,jz)

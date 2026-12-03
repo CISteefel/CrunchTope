@@ -1393,6 +1393,7 @@ ELSE   !  XY plot          1D case
 !! One-dimensional case
 
 IF (isaturate == 1) THEN
+  
 !!  fn='totgas'
   fn='gas'
   ilength = 3

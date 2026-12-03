@@ -171,7 +171,6 @@ DO jy = 1,ny
     
     porp = por(jx,jy,jz)
     satp = satliq(jx,jy,jz)
-!!!    satp = 0.5*( satliq(jx,jy,jz)+satliqold(jx,jy,jz) )
     
     IF (nx == 1) GO TO 100
     
@@ -181,8 +180,6 @@ DO jy = 1,ny
       dxw = 0.5d0*dxx(1)
       pore = por(jx+1,jy,jz)
       porw = por(jx,jy,jz)
-!!!      sate = 0.5*( satliq(jx+1,jy,jz)+satliqold(jx+1,jy,jz) )
-!!!      satw = 0.5*( satliq(jx,jy,jz)+satliqold(jx,jy,jz) )
       sate = satliq(jx+1,jy,jz)
       satw = satliq(jx,jy,jz)
       IF (UseThresholdPorosity) THEN    
@@ -218,8 +215,6 @@ DO jy = 1,ny
       dxe = 0.5d0*dxx(nx)
       pore = por(jx,jy,jz)
       porw = por(jx-1,jy,jz)
-!!!      sate = 0.5*( satliq(jx,jy,jz)+satliqold(jx,jy,jz) )
-!!!      satw = 0.5*( satliq(jx-1,jy,jz)+satliqold(jx-1,jy,jz) )
       sate = satliq(jx,jy,jz)
       satw = satliq(jx-1,jy,jz)
       IF (UseThresholdPorosity) THEN
@@ -252,8 +247,6 @@ DO jy = 1,ny
       dxw = 0.5d0*(dxx(jx)+dxx(jx-1))
       pore = por(jx+1,jy,jz)
       porw = por(jx-1,jy,jz)
-!!!      sate = 0.5*( satliq(jx+1,jy,jz)+satliqold(jx+1,jy,jz) )
-!!!      satw = 0.5*( satliq(jx-1,jy,jz)+satliqold(jx-1,jy,jz) )
       sate = satliq(jx+1,jy,jz)
       satw = satliq(jx-1,jy,jz)
       
@@ -277,7 +270,7 @@ DO jy = 1,ny
         END IF
         dumpx = ro(jx,jy,jz)*dstar(jx,jy,jz)*satp*porp*tort
         
-      ELSE IF (MillingtonQuirk) THEN
+      ELSE IF (MillingtonQuirk) THEN     
         dume = ro(jx+1,jy,jz)*(sate)**(SatPow) * (pore)**(PorPow)*dstar(jx+1,jy,jz)
         dumpx = ro(jx,jy,jz)*(satp)**(SatPow) * (porp)**(PorPow)*dstar(jx,jy,jz)
         dumw = ro(jx-1,jy,jz)*(satw)**(SatPow) * (porw)**(PorPow)*dstar(jx-1,jy,jz)

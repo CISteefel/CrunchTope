@@ -1156,6 +1156,38 @@ IF (isaturate == 1) THEN
     END DO
     CLOSE(UNIT=8,STATUS='keep')
     
+    IF (O2Found .and. npointH2gas /= 0) THEN     !  Calculate pe based on O2-H2O couple--O2found refers to O2(aq)
+
+      fn='pe'
+      ilength = 2
+      CALL newfile(fn,suf1,fnv,nint,ilength)
+      OPEN(UNIT=8,FILE=fnv, ACCESS='sequential',STATUS='unknown')
+      WRITE(8,*) 'TITLE = "',char_time(1:ls),' Years"'
+      WRITE(8,*) 'VARIABLES = "X (meters)", "pe "'
+      WRITE(8,*) 'ZONE F=POINT,I=', nx
+      jz = 1
+      DO jy = 1,ny
+        DO jx = 1,nx
+          pHprint = -(sp(ikph,jx,jy,jz)+lngamma(ikph,jx,jy,jz))/clg
+          IF (ikh2o /= 0) THEN
+            peprint = (-0.5d0*keqgas(npointH2gas,jx,jy,jz) +             &
+              0.25d0*( sp(npointO2aq,jx,jy,jz)+lngamma(npointO2aq,jx,jy,jz)) - 0.5*lngamma(ikh2o,jx,jy,jz) -     &  
+              pHprint*clg + 0.25d0*keqgas(npointO2gas,jx,jy,jz) )/clg
+  !!          Ehprint = peprint*clg*rgas*(t(jx,jy,jz)+273.15)/23.06
+          ELSE
+            peprint = (-0.5d0*keqgas(npointH2gas,jx,jy,jz) +             &
+              0.25d0*( sp(npointO2aq,jx,jy,jz)+lngamma(npointO2aq,jx,jy,jz)) -     &  
+              pHprint*clg + 0.25d0*keqgas(npointO2gas,jx,jy,jz) )/clg
+          END IF
+          WRITE(8,184) x(jx)*OutputDistanceScale,peprint 
+
+        END DO
+      END DO
+
+      CLOSE(UNIT=8,STATUS='keep')
+    
+    END IF
+    
     fn='gases_conc'
     ilength = 10
     CALL newfile(fn,suf1,fnv,nint,ilength)

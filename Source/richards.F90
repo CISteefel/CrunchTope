@@ -1280,9 +1280,14 @@ CONTAINS
     REAL(DP) :: rho_water
     REAL(DP) :: mu_water
 
-    rho_water = 0.99823D0*1.0E3
-    mu_water = 0.0010005*86400.0D0*365.0D0 ! dynamic viscosity of water
+    !!! For 20C water (from Toshi)
+!!!    rho_water = 0.99823D0*1.0E3
+!!!    mu_water = 0.0010005*86400.0D0*365.0D0 ! dynamic viscosity of water
 !mu_water = 10.0d0**(-4.5318d0 - 220.57d0/(149.39 - temp - 273.15d0)) * 86400.0d0 * 365.0d0 ! dynamic viscosity of water
+
+    !!! For 25C water
+    rho_water = 0.99705D0*1.0E3                      ! density of water at 25 C (kg/m^3)
+    mu_water = 0.0008904D0*86400.0D0*365.0D0         ! dynamic viscosity of water at 25 C (kg/m/yr)
 
     xi = rho_water*g/mu_water
 
