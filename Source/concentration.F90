@@ -174,9 +174,9 @@ MODULE  concentration
   CHARACTER (LEN=mls), DIMENSION(:), ALLOCATABLE   :: namsurf_sec
 
   REAL(DP), DIMENSION(:,:), ALLOCATABLE            :: MoleChange
-  REAL(DP), DIMENSION(:), ALLOCATABLE            :: ChangeH2O
-  REAL(DP), DIMENSION(:), ALLOCATABLE            :: ChangeH2
-  REAL(DP), DIMENSION(:), ALLOCATABLE            :: ChangeH2_gas
+  REAL(DP), DIMENSION(:), ALLOCATABLE              :: ChangeH2O
+  REAL(DP), DIMENSION(:), ALLOCATABLE              :: ChangeH2
+  REAL(DP), DIMENSION(:), ALLOCATABLE              :: ChangeH2_gas
   
   REAL(DP), DIMENSION(:,:), ALLOCATABLE            :: fweight
   REAL(DP), DIMENSION(:,:), ALLOCATABLE            :: fanalyt
@@ -402,7 +402,7 @@ MODULE  concentration
   REAL(DP), DIMENSION(:,:,:,:), ALLOCATABLE        :: spgas
   REAL(DP), DIMENSION(:,:,:,:), ALLOCATABLE        :: spgasold
   REAL(DP), DIMENSION(:,:,:,:), ALLOCATABLE        :: spgas10
-  REAL(DP), DIMENSION(:,:,:,:), ALLOCATABLE     :: spgas10_old
+  REAL(DP), DIMENSION(:,:,:,:), ALLOCATABLE        :: spgas10_old
   REAL(DP), DIMENSION(:,:,:,:), ALLOCATABLE        :: sgas
   REAL(DP), DIMENSION(:,:,:,:), ALLOCATABLE        :: sgasn
   REAL(DP), DIMENSION(:,:,:,:), ALLOCATABLE        :: ssurf
@@ -436,7 +436,7 @@ MODULE  concentration
   
   REAL(DP)                                         :: GasFlux_FaceEast_H2 
   REAL(DP)                                         :: AqueousFlux_FaceEast_H2 
-  REAL(DP)                                         :: blength=10.d-06
+  REAL(DP)                                         :: blength=0.d0
 
 
 END MODULE concentration

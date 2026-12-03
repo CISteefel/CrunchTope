@@ -3538,7 +3538,7 @@ END IF
 
       IF (nz == 1 .OR. ny == 1) THEN
         CALL speciation(ncomp,nrct,nkin,nspec,ngas,nexchange,nexch_sec,nsurf,nsurf_sec,npot,  &
-           ndecay,ikin,nx,ny,nz,time,nn,nint,ikmast,ikph,delt)
+         ndecay,ikin,igamma,nx,ny,nz,time,nn,nint,ikmast,ikph,delt)
       END IF
       IF (xtool) THEN
         CALL xtoolOutput(ncomp,nrct,nkin,nspec,nexchange,nexch_sec,nsurf,  &

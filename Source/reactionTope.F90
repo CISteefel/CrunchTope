@@ -1052,12 +1052,14 @@ DO k = 1,nkin
           ELSE
 
             blk_diffusion_rate: BLOCK
-    ! TODO_NUMERICAL: Review diffusion Jacobian consistency.
+  
               UseDiffusionLimit = silog(np,k) > 0.0D0 .AND. &
                 (imintype(np,k) == 1  .OR. &
                 imintype(np,k) == 4  .OR. &
                 imintype(np,k) == 12 .OR. &
                 imintype(np,k) == 13)
+              
+              UseDiffusionLimit = .FALSE.
 
               IF (.NOT. UseDiffusionLimit) THEN
 
@@ -1130,15 +1132,12 @@ DO k = 1,nkin
 
   END DO            ! End of npth parallel reaction
   
-
   !--------------------------------------------------
   ! Temporary diagnostic for associated minerals
   !--------------------------------------------------
   blk_debug_association: BLOCK
-
-
-
-
+    
+    
 
   END BLOCK blk_debug_association
 
