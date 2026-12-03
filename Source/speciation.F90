@@ -75,29 +75,29 @@ END INTERFACE
 
 !  External variables and arrays
 
-REAL(DP), INTENT(IN)                               :: realtime
-REAL(DP), INTENT(IN)                               :: delt
-
 INTEGER(I4B), INTENT(IN)                           :: ncomp
 INTEGER(I4B), INTENT(IN)                           :: nrct
-INTEGER(I4B), INTENT(IN)                           :: nspec
-INTEGER(I4B), INTENT(IN)                           :: ndecay
-INTEGER(I4B), INTENT(IN)                           :: nsurf
-INTEGER(I4B), INTENT(IN)                           :: nsurf_sec
-INTEGER(I4B), INTENT(IN)                           :: npot
-INTEGER(I4B), INTENT(IN)                           :: ikin
-INTEGER(I4B), INTENT(IN)                           :: igamma
 INTEGER(I4B), INTENT(IN)                           :: nkin
+INTEGER(I4B), INTENT(IN)                           :: nspec
 INTEGER(I4B), INTENT(IN)                           :: ngas
 INTEGER(I4B), INTENT(IN)                           :: nexchange
 INTEGER(I4B), INTENT(IN)                           :: nexch_sec
+INTEGER(I4B), INTENT(IN)                           :: nsurf
+INTEGER(I4B), INTENT(IN)                           :: nsurf_sec
+INTEGER(I4B), INTENT(IN)                           :: npot
+INTEGER(I4B), INTENT(IN)                           :: ndecay
+INTEGER(I4B), INTENT(IN)                           :: ikin
+INTEGER(I4B), INTENT(IN)                           :: igamma
 INTEGER(I4B), INTENT(IN)                           :: nx
 INTEGER(I4B), INTENT(IN)                           :: ny
 INTEGER(I4B), INTENT(IN)                           :: nz
+REAL(DP), INTENT(IN)                               :: realtime
 INTEGER(I4B), INTENT(IN)                           :: nn
 INTEGER(I4B), INTENT(IN)                           :: nint
 INTEGER(I4B), INTENT(IN)                           :: ikmast
 INTEGER(I4B), INTENT(IN)                           :: ikph
+REAL(DP), INTENT(IN)                               :: delt
+
 
 !  Internal variables and arrays
 

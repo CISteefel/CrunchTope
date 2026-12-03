@@ -2433,7 +2433,7 @@ END DO
                   MaximumCorrection = corrmax
 
                   IF (i == ikph) MaximumCorrection = 1.0D0
-                  IF (i == iko2) MaximumCorrection = 10.0D0
+                  IF (i == iko2) MaximumCorrection = 2.0D0
 
                   IF (DABS(xn(ind)) > MaximumCorrection) THEN
                     xn(ind) = SIGN(MaximumCorrection,xn(ind))
@@ -3505,11 +3505,11 @@ END IF
     IF (ny == 1 .AND. nz == 1) THEN
 
       CALL speciation(ncomp,nrct,nkin,nspec,ngas,nexchange,nexch_sec,nsurf,nsurf_sec,npot,  &
-         ndecay,ikin,nx,ny,nz,time,nn,nint,ikmast,ikph,delt)
+         ndecay,ikin,igamma,nx,ny,nz,time,nn,nint,ikmast,ikph,delt)
       
       IF (kaleidagraph) THEN
         CALL GraphicsKaleidagraph(ncomp,nrct,nkin,nspec,ngas,nexchange,nexch_sec,nsurf,nsurf_sec,  &
-           ndecay,ikin,nx,ny,nz,time,nn,nint,ikmast,ikph,delt,jpor)
+           ndecay,ikin,igamma,nx,ny,nz,time,nn,nint,ikmast,ikph,delt,jpor)
       END IF
       IF (xmgr) THEN
 !!        CALL GraphicsXmgr(ncomp,nrct,nkin,nspec,nexchange,nexch_sec,nsurf,nsurf_sec,  &

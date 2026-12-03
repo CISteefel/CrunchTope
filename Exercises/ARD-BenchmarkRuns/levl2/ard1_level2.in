@@ -1,0 +1,205 @@
+TITLE
+ARD Benchmark (1D) in unsat mode with total fe values
+END
+
+DATABASE
+ard-benchmark-input-database-file-crunchflow.dbs
+END
+
+RUNTIME
+time_units      days
+timestep_max    0.183
+timestep_init   1.e-08
+time_tolerance  0.0001
+correction_max  2.0
+hindmarsh       false
+solver          bcgs
+pc              ilu
+pclevel         9
+debye-huckel    true
+database_sweep  false
+speciate_only   false
+gimrt           true
+master          O2(aq)
+screen_output   1000
+graphics        tecplot
+Duan            false
+!!ResidualTolerance  1.0E-08
+!!! read_saturationFile   ard_saturation-crunchflow.dat  FullForm
+!!! Benchmark        true
+END
+
+!!AQUEOUS_KINETICS
+!!FeII_oxidation
+!!END
+
+OUTPUT
+time_units               days
+spatial_profile          0.5  1.0  5.0  10.0
+time_series              ardMonitor1.out  1  1  1
+time_series              ardMonitor2.out  100  1  1
+time_series_print        O2(aq)  Fe++  SO4--  pH
+time_series_interval     1  
+WriteAqueousFlux         Plane1.out  101-101 1-1 1-1 
+WriteAqueousFlux         Plane2.out  1-1 1-1 1-1  
+FluxSpecies              O2(aq)  Fe++  SO4--
+END
+
+TEMPERATURE
+set_temperature  25.0
+END
+
+PRIMARY_SPECIES
+H2O
+Al+++
+Ca++
+K+
+HCO3-
+Cl-
+SiO2(aq)
+H+
+O2(aq)
+SO4--
+Fe++
+END
+
+SECONDARY_SPECIES
+Fe+++                                                                   
+H2(aq)                                                                  
+Al(OH)2+                                                                
+Al(SO4)2-                                                                                                                         
+AlO2-                                                                   
+AlOH++                                                                  
+AlSO4+                                                                  
+CO2(aq)                                                                 
+CO3--                                                                   
+CaCO3(aq)                                                                                                                             
+CaHCO3+                                                                                                                                 
+CaSO4(aq)                                                                                                                                                                                                                                                                                                                                                                              
+HAlO2(aq)                                                                                                                              
+HSO4-                                                                   
+HSiO3-                                                                                                                                                                                                                                                          
+KSO4-                                                                   
+OH-   
+FeOH+                                                                   
+FeSO4(aq)                                                                                                                                                                                                                                                                                                                                 
+Fe(OH)2+                                                                
+Fe(OH)3(aq)                                                                                                                                                                                             
+FeOH++                                                                  
+FeSO4+  
+HS-
+END
+
+GASES
+O2(g)
+CO2(g)
+END
+
+Condition recharge
+temperature      25.0
+pH               5.0  
+Al+++            1.28e-08 
+Ca++             1.90e-03 
+K+               8.70e-03
+HCO3-            CO2(g)   3.17E-04 
+Cl-              1.14e-04  
+SiO2(aq)         1.99e-04
+O2(aq)           O2(g)   0.21 
+SO4--            charge 
+Fe++             5.0E-07
+H2O              55.50843506
+END
+
+Condition initial
+temperature      25.0
+pH               7.0  
+Al+++            2.59e-08 
+Ca++             1.43e-02 
+K+               9.00e-03
+HCO3-            2.49e-03
+Cl-              1.14e-03  
+SiO2(aq)         1.93e-03
+O2(aq)           O2(g)  1.0e-10
+SO4--            charge  
+Fe++             1.45e-04
+H2O              55.50843506
+Pyrite           0.002     1.00
+Calcite          1.77e-03  1.00
+Gibbsite         8.30e-04  1.00
+Gypsum           0.00      1.00
+Ferrihydrite     0.00      1.00
+Jarosite         0.00      1.00
+END
+
+INITIAL_CONDITIONS
+initial            1-101 1-1  1-1
+END
+
+BOUNDARY_CONDITIONS
+X_begin     recharge             Dirichlet 
+X_end       initial              Flux 
+END
+
+TRANSPORT
+distance_units        meters
+time_units            seconds
+cementation_exponent  1.33333
+fix_diffusion         2.4E-09
+gas_diffusion         2.1E-05
+dispersivity          5.0E-04  0.0 
+END
+
+MINERALS
+!! Standard linear TST calcite
+Pyrite                  -label default        -rate  -6.522874528
+Calcite                 -label default        -rate  -5.00
+Gibbsite                -rate  -5.00
+Gypsum                  -rate  -5.00
+Ferrihydrite            -label new        -rate  -5.00
+Jarosite                -rate  -5.00
+END
+
+
+DISCRETIZATION 
+distance_units  meters
+xzones  1  0.025  99  0.05  1  0.025
+END
+
+FLOW
+distance_units          meters
+time_units              seconds
+calculate_flow          true
+permeability_x          9.112E-14 default
+permeability_y          0.0       default
+permeability_z          0.0       default
+
+!! Depth increases from x_begin (surface) to x_end (base).
+gravity                 0.0 90.0 90.0 up
+Richards                true
+Richards_steady         false
+psi_is_head             true
+read_richards_ic_file ard_benchmark_level1_spinup_10yr_head.dat SingleColumn
+Richards_print          false
+hydraulic_function      VGM
+psi_is_head             true
+theta_s_is_porosity     true
+theta_r_is_S_r          true
+vg_theta_r              0.05 default
+vg_alpha                3.5  default
+vg_is_n                 true
+vg_n                    1.4  default
+
+!! Top Darcy flux in m/s. Bottom gauge pressure head in m.
+boundary_condition      zone   0-0     1-1  1-1  flux      9.51E-09
+boundary_condition      zone   102-102 1-1  1-1  Dirichlet 2.5
+
+set_tol_a               1.0E-10
+set_max_Newton          30
+set_max_line_search     30
+END
+
+POROSITY
+fix_porosity     0.5
+porosity_update  false
+END
+

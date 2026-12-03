@@ -7530,7 +7530,7 @@ IF (FOUND) THEN
         blk_richards_allocate: BLOCK
     
         WRITE(*,*)
-        WRITE(*,*) ' Richards equation is solved to simualte unsaturated flow '
+        WRITE(*,*) ' Richards equation is solved to simulate unsaturated flow '
         WRITE(*,*)
   
         CALL RichardsDiscretize(nx, ny, nz)

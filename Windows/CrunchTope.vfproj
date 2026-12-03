@@ -5,7 +5,7 @@
 	</Platforms>
 	<Configurations>
 		<Configuration Name="Debug|x64" UseCompiler="ifxCompiler">
-			<Tool Name="VFFortranCompilerTool" SuppressStartupBanner="true" MultiProcessorCompilation="true" Optimization="optimizeFull" Preprocess="preprocessYes" AdditionalIncludeDirectories="$(OUTDIR);$(PETSC_DIR);$(PETSC_DIR)\$(PETSC_ARCH)\lib\petsc\conf;$(PETSC_DIR)\$(PETSC_ARCH)\include;$(PETSC_DIR)\include\petsc\finclude;$(PETSC_DIR)\lib\petsc\conf;$(PETSC_DIR)\include\;$(PETSC_DIR)\include\petsc;$(PETSC_DIR)\$(PETSC_ARCH)\lib;$(ONEAPI_ROOT)\mkl\latest\include\mkl\intel64\ilp64;$(ONEAPI_ROOT)\mpi\latest\include\mpi;$(ONEAPI_ROOT)\mpi\latest\lib;..\" DebugParameter="debugParameterAll" FloatingPointExceptionHandling="fpe0" FloatingPointModel="fast2" UseMkl="mklParallel"/>
+			<Tool Name="VFFortranCompilerTool" SuppressStartupBanner="true" MultiProcessorCompilation="true" Preprocess="preprocessYes" AdditionalIncludeDirectories="$(OUTDIR);$(PETSC_DIR);$(PETSC_DIR)\$(PETSC_ARCH)\lib\petsc\conf;$(PETSC_DIR)\$(PETSC_ARCH)\include;$(PETSC_DIR)\include\petsc\finclude;$(PETSC_DIR)\lib\petsc\conf;$(PETSC_DIR)\include\;$(PETSC_DIR)\include\petsc;$(PETSC_DIR)\$(PETSC_ARCH)\lib;$(ONEAPI_ROOT)\mkl\latest\include\mkl\intel64\ilp64;$(ONEAPI_ROOT)\mpi\latest\include\mpi;$(ONEAPI_ROOT)\mpi\latest\lib;..\" DebugParameter="debugParameterAll" FloatingPointExceptionHandling="fpe0" FloatingPointModel="fast2" UseMkl="mklParallel"/>
 			<Tool Name="VFLinkerTool" LinkIncremental="linkIncrementalYes" SuppressStartupBanner="true" AdditionalLibraryDirectories="$(OUTDIR);$(PETSC_DIR);$(PETSC_DIR)\$(PETSC_ARCH)\lib\petsc\conf;$(PETSC_DIR)\$(PETSC_ARCH)\include;$(PETSC_DIR)\include\petsc\finclude;$(PETSC_DIR)\lib\petsc\conf;$(PETSC_DIR)\include\;$(PETSC_DIR)\include\petsc;$(PETSC_DIR)\$(PETSC_ARCH)\lib;$(ONEAPI_ROOT)\mkl\latest\include\mkl\intel64\ilp64;$(ONEAPI_ROOT)\mpi\latest\include\mpi;$(ONEAPI_ROOT)\mpi\latest\lib;..\" GenerateDebugInformation="true" SubSystem="subSystemConsole" InterproceduralOptimizations="false" AdditionalDependencies="libpetsc.lib impi.lib Advapi32.lib  Gdi32.lib User32.lib  Kernel32.lib Ws2_32.lib mkl_intel_thread.lib libiomp5md.lib"/>
 			<Tool Name="VFResourceCompilerTool"/>
 			<Tool Name="VFMidlTool" SuppressStartupBanner="true"/>
@@ -40,8 +40,7 @@
 			<File RelativePath="..\Source\AqueousFluxInitialize.F90"/>
 			<File RelativePath="..\Source\AqueousFluxWrite.F90"/>
 			<File RelativePath="..\Source\AqueousToBulkConvert.F90"/>
-			<File RelativePath="..\Source\AssembleGlobal.F90">
-			</File>
+			<File RelativePath="..\Source\AssembleGlobal.F90"/>
 			<File RelativePath="..\Source\AssembleLocal.F90"/>
 			<File RelativePath="..\Source\AverageRo.F90"/>
 			<File RelativePath="..\Source\bd_diffuse.F90"/>
@@ -62,8 +61,7 @@
 			<File RelativePath="..\Source\CalciteStoichiometryBoundary.F90"/>
 			<File RelativePath="..\Source\CalculateDHAD.F90"/>
 			<File RelativePath="..\Source\CalculateTortuosity.F90"/>
-			<File RelativePath="..\Source\coeff.F90">
-			</File>
+			<File RelativePath="..\Source\coeff.F90"/>
 			<File RelativePath="..\Source\coeff_D.F90"/>
 			<File RelativePath="..\Source\coeffCylinder.F90"/>
 			<File RelativePath="..\Source\coeffCylinder_D.F90"/>
@@ -71,7 +69,8 @@
 			<File RelativePath="..\Source\coeffCylinderNUFT.F90"/>
 			<File RelativePath="..\Source\coeffDiffuse.F90"/>
 			<File RelativePath="..\Source\coeffNuft.F90"/>
-			<File RelativePath="..\Source\coeffSphericalNew.F90"/>
+			<File RelativePath="..\Source\coeffSphericalNew.F90">
+			</File>
 			<File RelativePath="..\Source\coeffSphericalNew_d.F90"/>
 			<File RelativePath="..\Source\concentration.F90"/>
 			<File RelativePath="..\Source\convan.F90"/>
@@ -85,7 +84,8 @@
 			<File RelativePath="..\Source\CrunchPETScInitializeDiffusion.F90"/>
 			<File RelativePath="..\Source\CrunchPETScInitializePressure.F90"/>
 			<File RelativePath="..\Source\CrunchPETScTolerances.F90"/>
-			<File RelativePath="..\Source\CrunchTope.F90"/>
+			<File RelativePath="..\Source\CrunchTope.F90">
+			</File>
 			<File RelativePath="..\Source\CrunchTopeDriver.F90"/>
 			<File RelativePath="..\Source\crunchtype.F90"/>
 			<File RelativePath="..\Source\database.F90"/>
@@ -115,8 +115,7 @@
 			<File RelativePath="..\Source\FluxWeightedConcentrationWrite.F90"/>
 			<File RelativePath="..\Source\FormatForNameList.F90"/>
 			<File RelativePath="..\Source\FractureAperture.F90"/>
-			<File RelativePath="..\Source\FxTopeGlobal.F90">
-			</File>
+			<File RelativePath="..\Source\FxTopeGlobal.F90"/>
 			<File RelativePath="..\Source\FxTopeLocal.F90"/>
 			<File RelativePath="..\Source\gamma_co2.F90"/>
 			<File RelativePath="..\Source\gamma_init_co2.F90"/>
@@ -138,8 +137,10 @@
 			<File RelativePath="..\Source\GlobalArrayAllocation.F90"/>
 			<File RelativePath="..\Source\GlobalDensity.F90"/>
 			<File RelativePath="..\Source\graphics3d.F90"/>
-			<File RelativePath="..\Source\GraphicsKaleidagraph.F90"/>
-			<File RelativePath="..\Source\GraphicsTecplot.F90"/>
+			<File RelativePath="..\Source\GraphicsKaleidagraph.F90">
+			</File>
+			<File RelativePath="..\Source\GraphicsTecplot.F90">
+			</File>
 			<File RelativePath="..\Source\GraphicsVisit.F90"/>
 			<File RelativePath="..\Source\harmonic.F90"/>
 			<File RelativePath="..\Source\hydraulic_function.F90"/>
@@ -205,8 +206,7 @@
 			<File RelativePath="..\Source\PestSurface.F90"/>
 			<File RelativePath="..\Source\porcalc.F90"/>
 			<File RelativePath="..\Source\porperm.F90"/>
-			<File RelativePath="..\Source\Pressure.F90">
-			</File>
+			<File RelativePath="..\Source\Pressure.F90"/>
 			<File RelativePath="..\Source\PressureNS.F90"/>
 			<File RelativePath="..\Source\PrimarySpeciesCheck.F90"/>
 			<File RelativePath="..\Source\ratecheck.F90"/>
@@ -276,7 +276,8 @@
 			<File RelativePath="..\Source\read_pumptimeseries.F90"/>
 			<File RelativePath="..\Source\read_pumptimeseriesfile.F90"/>
 			<File RelativePath="..\Source\read_restart.F90"/>
-			<File RelativePath="..\Source\read_richards.F90"/>
+			<File RelativePath="..\Source\read_richards.F90">
+			</File>
 			<File RelativePath="..\Source\read_series.F90"/>
 			<File RelativePath="..\Source\read_snapshot.F90"/>
 			<File RelativePath="..\Source\read_SolidDensity.F90"/>
@@ -327,7 +328,8 @@
 			<File RelativePath="..\Source\SolveDiffuseSpherical.F90"/>
 			<File RelativePath="..\Source\SolveGasDiffuse.F90"/>
 			<File RelativePath="..\Source\solver.F90"/>
-			<File RelativePath="..\Source\speciation.F90"/>
+			<File RelativePath="..\Source\speciation.F90">
+			</File>
 			<File RelativePath="..\Source\species.F90"/>
 			<File RelativePath="..\Source\species_init.F90">
 				<FileConfiguration Name="Debug|x64">
@@ -338,7 +340,8 @@
 			<File RelativePath="..\Source\squeeze.F90"/>
 			<File RelativePath="..\Source\sschaine.F90"/>
 			<File RelativePath="..\Source\sschaine_hyph.F90"/>
-			<File RelativePath="..\Source\startTope.F90"/>
+			<File RelativePath="..\Source\startTope.F90">
+			</File>
 			<File RelativePath="..\Source\SteadyState.F90"/>
 			<File RelativePath="..\Source\stringlen.F90"/>
 			<File RelativePath="..\Source\strings.F90"/>
