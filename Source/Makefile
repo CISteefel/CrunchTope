@@ -134,6 +134,7 @@ SOURCEF = \
           jacexchange_init.F90\
           jacgas.F90\
           jacgas_local.F90\
+          DiffusionRateMax.F90\
           jacminTope.F90\
           jacobian.F90\
           jacobian_init.F90\
@@ -472,6 +473,7 @@ OBJSF  =  crunchtype.o\
           jacexchange_init.o\
           jacgas.o\
           jacgas_local.o\
+          DiffusionRateMax.o\
           jacminTope.o\
           jacobian.o\
           jacobian_init.o\
