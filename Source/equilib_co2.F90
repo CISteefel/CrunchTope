@@ -793,8 +793,7 @@ DO  ktrial = 1,ntrial
       ulabPrint = ulab(i)
       IF (ulabPrint(1:3) == 'H2O' .or. ulabPrint(1:3) == 'HHO') THEN
         
-!!!        lnActivity = gamtmp(i)
-        lnActivity = 0.0d0
+        lnActivity = gamtmp(1)
       else 
         lnActivity = sptmp(i)+gamtmp(i)
       end if
@@ -1413,7 +1412,7 @@ DO  ktrial = 1,ntrial
     END DO
     sion_tmp = 0.50D0*sum
     
-    gammawatertmp = EXP(gamtmp(ih2o))
+    gammawatertmp = gamtmp(ikh2o)
     
     WRITE(iunit2,555) tempc
     WRITE(iunit2,564) PressureCond(nco)

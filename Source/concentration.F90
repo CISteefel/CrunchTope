@@ -51,6 +51,7 @@ MODULE  concentration
   LOGICAL(LGT)                                      :: IncludeBdot
   
   LOGICAL(LGT)                                      :: ReadInitialConditions
+
   
   CHARACTER (LEN=mls)                               :: InitialConditionsFile
   
@@ -86,10 +87,10 @@ MODULE  concentration
   REAL(DP) :: local_wall_total  = 0.0_DP
   REAL(DP) :: insert_wall_total = 0.0_DP
   REAL(DP) :: fx_wall_total = 0.0_DP
-     REAL(DP) :: ion_water_wall_total = 0.0_DP
-   REAL(DP) :: reaction_calls_wall_total = 0.0_DP
-   REAL(DP) :: neighbor_alf_wall_total   = 0.0_DP
-   REAL(DP) :: primary_alf_wall_total    = 0.0_DP
+  REAL(DP) :: ion_water_wall_total = 0.0_DP
+  REAL(DP) :: reaction_calls_wall_total = 0.0_DP
+  REAL(DP) :: neighbor_alf_wall_total   = 0.0_DP
+  REAL(DP) :: primary_alf_wall_total    = 0.0_DP
   REAL(DP) :: reaction_call_wall_total = 0.0_DP
   REAL(DP) :: jacmin_call_wall_total = 0.0_DP
   REAL(DP) :: reactkin_call_wall_total = 0.0_DP
@@ -436,7 +437,7 @@ MODULE  concentration
   
   REAL(DP)                                         :: GasFlux_FaceEast_H2 
   REAL(DP)                                         :: AqueousFlux_FaceEast_H2 
-  REAL(DP)                                         :: blength=0.d0
+  REAL(DP)                                         :: blength=10.D-06
 
 
 END MODULE concentration

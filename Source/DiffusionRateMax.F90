@@ -27,11 +27,15 @@ SUBROUTINE DiffusionRateMax(ncomp, total, nu, diff, &
   rdiffmax = HUGE(1.0D0)
   ilim = 0
 
-  IF (blength <= 0.0D0) RETURN
+  IF (blength < 0.0D0) RETURN
 
   ! Factor of 1000 converts mol/L to mol/m^3.
 
-  d_over_l = 1000.0D0 * diff / blength
+  IF (blength /= 0.d0) THEN
+    d_over_l = 1000.0D0 * diff / blength
+  ELSE
+    d_over_l = 1.d0
+  END IF
 
   DO j = 1, ncomp
 

@@ -108,6 +108,8 @@ MODULE runtime
   LOGICAL(LGT)                                                :: Switcheroo
   LOGICAL(LGT)                                                :: ReadGridVolumes
   
+  LOGICAL(LGT)                                                :: UseDiffusionLimit
+  
   REAL(DP)                                                    :: PorosityDamp
   REAL(DP)                                                    :: OutputTimeScale
   REAL(DP)                                                    :: OutputDistanceScale

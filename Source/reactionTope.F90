@@ -196,7 +196,7 @@ REAL(DP)             :: rsurf
 REAL(DP)             :: rmixed
 REAL(DP)             :: rdiffmax
 INTEGER(I4B)         :: ilim
-LOGICAL              :: UseDiffusionLimit
+
 !!! Diffusion limitation of rate
 
 INTEGER(INT64) :: count_start, count_end, count_rate
@@ -212,16 +212,13 @@ blk_reaction_initialize: BLOCK
 
   rmin = 0.0d0
 
-  limit_component = .TRUE.
-  limit_component(1) = .FALSE.
-  if (ikph /= 0) THEN
-    limit_component(ikph) = .FALSE.
-  end IF
-  if (iko2 /= 0) THEN
-    limit_component(iko2) = .FALSE.
-  end IF
-
-  diff = dcoeff
+  IF (UseDiffusionLimit) THEN
+    limit_component = .TRUE.
+    limit_component(1) = .FALSE.
+    IF (ikph /= 0) limit_component(ikph) = .FALSE.
+    IF (iko2 /= 0) limit_component(iko2) = .FALSE.
+    diff = dcoeff
+  END IF
 
   !!CSD    sigma(3) = 200.0/1000.0
   !!CSD    sigma(4) = 90.0/1000.0
@@ -621,15 +618,34 @@ DO k = 1,nkin
           WRITE(*,*) ' Associated mineral should be earlier in mineral list'
           STOP
         END IF
-        surf(np,k) = area(local_area_mineral,jx,jy,jz)*porfactor   !!! points back to mineral earlier in list being tracked
-      ELSE IF (silog(np,k) >= 0.0D0 .AND. iarea(k,jinit(jx,jy,jz)) == 0) THEN
-        surf(np,k) = areainByGrid(k,jx,jy,jz)*porfactor
-        IF (SetSurfaceAreaConstant .AND. por(jx,jy,jz) < 0.0001) THEN
-          surf(np,k) = areainByGrid(k,jx,jy,jz)*PorosityDamp
+        surf(np,k) = area(local_area_mineral,jx,jy,jz)   !!! points back to mineral earlier in list being tracked
+ 
+      ELSE IF (iarea(k,jinit(jx,jy,jz)) == 0 .AND. volinByGrid(k,jx,jy,jz) == 0.0D0 .AND. &
+               ANY(imintype(np,k) == [1,4,5,12,13])) THEN
+        ! Use the input area when supersaturated or when mineral is present.
+        IF (silog(np,k) > 0.0D0 .OR. volfx(k,jx,jy,jz) > 0.0D0) THEN
+          surf(np,k) = areainByGrid(k,jx,jy,jz)
+        ELSE
+          surf(np,k) = 0.0D0
         END IF
+
+      ELSE IF ( silog(np,k) >= 0.0D0 .AND. iarea(k,jinit(jx,jy,jz)) == 0       &
+               .AND. volin(k,jinit(jx,jy,jz)) /= 0.0) THEN
+        
+        surf(np,k) = area(k,jx,jy,jz)
+        
+      ELSE IF (silog(np,k) >= 0.0D0 .AND. iarea(k,jinit(jx,jy,jz)) == 0 &
+               .AND. volin(k,jinit(jx,jy,jz)) == 0.0D0) THEN
+                 
+        !!! surf(np,k) = area(k,jx,jy,jz)
+        !!! IF (volfx(k,jx,jy,jz) <= 0.0D0) surf(np,k) = areainByGrid(k,jx,jy,jz)  
+        surf(np,k) = areainByGrid(k,jx,jy,jz)
+        
       ELSE
+                 
         surf(np,k) = area(k,jx,jy,jz)
         IF (porfactor < 0.01d0) surf(np,k) = surf(np,k)*porfactor
+        
       END IF
 
       ! Preserve the legacy rate-specific overrides.
@@ -1052,73 +1068,36 @@ DO k = 1,nkin
           ELSE
 
             blk_diffusion_rate: BLOCK
-  
-              UseDiffusionLimit = silog(np,k) > 0.0D0 .AND. &
-                (imintype(np,k) == 1  .OR. &
-                imintype(np,k) == 4  .OR. &
-                imintype(np,k) == 12 .OR. &
-                imintype(np,k) == 13)
-              
-              UseDiffusionLimit = .FALSE.
-
-              IF (.NOT. UseDiffusionLimit) THEN
-
-                ! Dissolution or equilibrium:
-                ! Retain original rate formulation.
-
-                rmin(np,k) = MoleFractionMineral * surf(np,k) * &
-                  rate0(np,k) * actenergy(np,k) * &
-                  pre_rmin(np,k) * AffinityTerm
-
-              ELSE
-
-                ! Precipitation:
-                ! Calculate maximum diffusive supply rate.
+              IF (UseDiffusionLimit .AND. silog(np,k) > 0.0D0 .AND. &
+                  ANY(imintype(np,k) == [1, 4, 12, 13])) THEN
 
                 DO i = 1,ncomp
                   nu(i) = mumin(np,k,i)
                   total(i) = sn(i,jx,jy,jz)
                 END DO
-
                 CALL DiffusionRateMax(ncomp,total,nu,diff,blength, &
                   limit_component,rdiffmax,ilim)
 
-                ! Surface-area-normalized TST rate (mol/m2/s).
-
-                ks = rate0(np,k) * actenergy(np,k) * pre_rmin(np,k)
-
-                rsurf = ks * AffinityTerm
-
+                ks = rate0(np,k)*actenergy(np,k)*pre_rmin(np,k)
+                rsurf = ks*AffinityTerm
                 rmixed = rsurf
 
-                ! Apply harmonic diffusion limitation.
-                ! Positive rate corresponds to precipitation.
-
                 IF (rsurf > 0.0D0 .AND. ilim /= 0) THEN
-
                   IF (rdiffmax <= 0.0D0) THEN
-
                     rmixed = 0.0D0
-
                   ELSE IF (rsurf <= rdiffmax) THEN
-
-                    rmixed = rsurf / &
-                      (1.0D0 + rsurf/rdiffmax)
-
+                    rmixed = rsurf/(1.0D0 + rsurf/rdiffmax)
                   ELSE
-
-                    rmixed = rdiffmax / &
-                      (1.0D0 + rdiffmax/rsurf)
-
+                    rmixed = rdiffmax/(1.0D0 + rdiffmax/rsurf)
                   END IF
-
                 END IF
 
-                ! Convert to volumetric mineral reaction rate.
-
-                rmin(np,k) = MoleFractionMineral * surf(np,k) * rmixed
-
-              END IF    ! Saturation state
+                rmin(np,k) = MoleFractionMineral*surf(np,k)*rmixed
+              ELSE
+                rmin(np,k) = MoleFractionMineral * surf(np,k) * &
+                  rate0(np,k) * actenergy(np,k) * &
+                  pre_rmin(np,k) * AffinityTerm
+              END IF
             END BLOCK blk_diffusion_rate
 
           END IF      ! nIsotopeMineral > 0
