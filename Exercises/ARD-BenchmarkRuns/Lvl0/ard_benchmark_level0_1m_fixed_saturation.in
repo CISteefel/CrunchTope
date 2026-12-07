@@ -1,0 +1,174 @@
+TITLE
+ARD Level 0: 1 m, fixed saturation, prescribed water throughflow
+END
+
+DATABASE
+ard-benchmark-input-database-file-crunchflow.dbs
+END
+
+RUNTIME
+time_units        days
+timestep_max      0.0005
+timestep_init     1.e-12
+time_tolerance    0.0002
+correction_max    2.0
+hindmarsh         false
+solver            bcgs
+pc                ilu
+pclevel           9
+debye-huckel      true
+database_sweep    false
+speciate_only     false
+gimrt             true
+master            O2(aq)
+screen_output     1000
+graphics          tecplot
+Duan              false
+MillingtonQuirk   true
+UseDiffusionLimit false
+!!! fix_saturation    0.7382
+ fix_saturation    0.700
+END
+
+!!AQUEOUS_KINETICS
+!!FeII_oxidation
+!!END
+
+OUTPUT
+time_units                        days
+spatial_profile                   0.5  2.0  5.0  10.0
+time_series                       ardMonitor1.out  1  1  1
+time_series                       ardMonitor2.out  20  1  1
+time_series_print                 O2(aq)  Fe++  SO4--  pH
+time_series_interval              1  
+WriteAqueousFlux                  Plane1.out  20-20 1-1 1-1 
+FluxSpecies                       Fe++  SO4-- O2(aq)  
+WriteFluxWeightedConcentration    FluxWeighted1.out  20-20 1-1 1-1
+WriteFluxWeightedConcentration    FluxWeighted2.out  1-1 1-1 1-1
+FluxWeightedConcentrationSpecies  Fe++  SO4-- O2(aq)  
+END
+
+TEMPERATURE
+set_temperature  25.0
+END
+
+Condition recharge
+!!! set_saturation   0.7382
+set_saturation   0.700
+temperature      25.0
+pH               5.0  
+Al+++            1.28e-08 
+Ca++             1.90e-03 
+K+               8.70e-03
+CO2(aq)          CO2(g)   3.17E-04 
+Cl-              1.14e-04  
+SiO2(aq)         1.99e-04
+O2(aq)           O2(g)   0.2
+!!! O2(aq)           O2(g)   0.207253886 
+SO4--            charge 
+Fe++             5.0E-7
+H2O              55.50843506
+END
+
+Condition initial
+!!! set_saturation   0.7382
+set_saturation   0.700
+temperature      25.0
+pH               7.0  
+Al+++            2.59e-08 
+Ca++             1.43e-02 
+K+               9.00e-03
+CO2(aq)          2.49e-03
+Cl-              1.14e-03  
+SiO2(aq)         1.93e-03
+O2(aq)           O2(g)  1.0e-10
+SO4--            charge 
+Fe++             1.45e-04
+H2O              55.50843506
+END
+
+INITIAL_CONDITIONS
+initial            1-20 1-1  1-1
+END
+
+BOUNDARY_CONDITIONS
+X_begin     recharge             Dirichlet 
+X_end       initial              Flux 
+END
+
+TRANSPORT
+distance_units        meters
+time_units            seconds
+cementation_exponent  1.33333
+fix_diffusion         2.4E-09
+gas_diffusion         2.1E-05
+dispersivity          5.0E-04  0.0 
+MillingtonQuirk       true
+END
+
+DISCRETIZATION 
+distance_units  meters
+xzones  20  0.05
+END
+
+FLOW
+distance_units          meters
+time_units              seconds
+calculate_flow          false
+Richards                false
+!! Prescribed downward Darcy flux (0.29990736 m/yr).
+constant_flow           9.51E-09  0.0  0.0
+constant_gasflow        0.0       0.0  0.0
+END
+
+POROSITY
+fix_porosity     0.5
+porosity_update  false
+END
+
+PRIMARY_SPECIES
+H2O
+Al+++
+Ca++
+K+
+CO2(aq)
+Cl-
+SiO2(aq)
+H+
+O2(aq)
+SO4--
+Fe++
+END
+
+SECONDARY_SPECIES
+Fe+++                                                                   
+H2(aq)                                                                  
+Al(OH)2+                                                                
+Al(SO4)2-                                                                                                                         
+AlO2-                                                                   
+AlOH++                                                                  
+AlSO4+                                                                  
+HCO3-                                                                
+CO3--                                                                   
+CaCO3(aq)                                                                                                                             
+CaHCO3+                                                                                                                                 
+CaSO4(aq)                                                                                                                                                                                                                                                                                                                                                                              
+HAlO2(aq)                                                                                                                              
+HSO4-                                                                   
+HSiO3-                                                                                                                                                                                                                                                          
+KSO4-                                                                   
+OH-   
+FeOH+                                                                   
+FeSO4(aq)                                                                                                                                                                                                                                                                                                                                 
+Fe(OH)2+                                                                
+Fe(OH)3(aq)                                                                                                                                                                                             
+FeOH++                                                                  
+FeSO4+  
+HS-
+END
+
+GASES
+O2(g)
+CO2(g)
+H2(g)
+END

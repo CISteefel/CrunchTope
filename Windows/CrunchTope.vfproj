@@ -122,7 +122,8 @@
 			<File RelativePath="..\Source\gamma_local.F90"/>
 			<File RelativePath="..\Source\gammaUpdated.F90"/>
 			<File RelativePath="..\Source\gascoeffCylinder.F90"/>
-			<File RelativePath="..\Source\gasdiff.F90"/>
+			<File RelativePath="..\Source\gasdiff.F90">
+			</File>
 			<File RelativePath="..\Source\gases.F90"/>
 			<File RelativePath="..\Source\gases_init.F90"/>
 			<File RelativePath="..\Source\gases_init_co2.F90"/>
