@@ -31,19 +31,11 @@ For those wanting to run CrunchFlow directly from Visual Studio, the easiest way
 
 #### Windows
 
-Instructions for installation on **Windows** machines can be found here:  
-
-```
-https://github.com/CISteefel/CrunchTope/blob/master/docs/installation/Windows_installation.md
-```
+[Installation instructions for Windows](https://github.com/CISteefel/CrunchTope/blob/master/docs/installation/Windows_installation.md)
 
 #### Linux and Unix
 
-Instructions for installation on **Linux and Unix** machines can be found here: 
-
-```
-https://github.com/CISteefel/CrunchTope/blob/master/docs/installation/LinuxUnix_Installation.md
-```
+[Installation instructions for Linux and Unix](https://github.com/CISteefel/CrunchTope/blob/master/docs/installation/LinuxUnix_Installation.md)
 
 ### RunTime
 
