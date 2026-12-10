@@ -1,4 +1,4 @@
-# Instructions for building PETSc and CrunchFlow on Windows (edited on 2026/12/7)
+# Instructions for building PETSc and CrunchFlow on Windows
 
 ## Install Microsoft Visual Studio with Fortran compilers
 
@@ -64,7 +64,7 @@ mv /usr/bin/link.exe /usr/bin/link-cygwin.exe`
 
 ### Install PETSc
 
-It turns out that much of the difficulty in getting PETSc to build easily is due to the failure to find the right Environmental Variables and compilers in the Cygwin BASH shell. The key is to set the Environment Variables needed by oneAPI with a Windows command window.  The easiest way to do this is to search for the app: "Intel oneAPI Command prompt" in the Start menu.  Opening this app will launch a Command window with all of the Intel oneAPI Environment Variables set. Then the real trick is to launch a Cygwin (UNIX) terminal from the Windows Command window:
+It turns out that much of the difficulty in getting PETSc to build easily is due to the failure to find the right Environmental Variables and compilers in the Cygwin BASH shell. The key is to set the Environment Variables needed by oneAPI within a Windows command window.  The easiest way to do this is to search for the app: "Intel oneAPI Command prompt" in the Start menu.  Opening this app will launch a Command window with all of the Intel oneAPI Environment Variables set (you should see these Enviornment Variables echoed when the Command window opens). Then the real trick is to launch a Cygwin (UNIX) terminal **from the Windows Command window**:
 
 ```
 C:\cygwin64\bin\mintty.exe -
@@ -98,13 +98,13 @@ Next, install PETSc on your machine.
 git clone --branch v3.21.6 https://gitlab.com/petsc/petsc.git petsc_NewInstall
 ```
 
-At this point, you can change the name of the directory from to "petsc". Then, we set a variable `PETSC_DIR` by
+At this point, you can change the name of the directory from to "petsc". Then, we set a variable `PETSC_DIR`(after moving (cd) to the "petsc" directory) by
 
 ```
 cd petsc 
 export PETSC_DIR=$PWD
 ```
-Or if you prefer something closer to plain English, after moving (cd) to the "petsc" directory, you give the command:
+Or if you prefer something closer to plain English, you can give the command:
 
 ```
 export PETSC_DIR=/cygdrive/c/software/petsc
@@ -116,7 +116,7 @@ You can confugure PETSc in the same Cygwin terminal. You can configure PETSc wit
 
 Since CrunchFlow is not currently setup for parallel computation, we recommend building without MPI (i.e., the "--with-mpi=0" option). 
 
-### Configure PETSc without MPI (optimized version)
+### Configure PETSc without MPI
 
 Before configuring PETSc without MPI, run the following command:
 
@@ -136,7 +136,7 @@ And then, run the command below to get a Debug version of PETSC:
 --with-debugging=1 \
 --with-shared-libraries=0 
 ```
-If you are not into debugging PETSC (not recommended for Earth and Environmental Scientists), then just go for the optimized build of PETSc.
+If you are not into debugging PETSC (not recommended for Earth and Environmental Scientists), then just go for the optimized build of PETSc (the difference here is the "--with-debugging=0").
 
 ```
 ./configure PETSC_ARCH=oneAPI-noMPI-opt \
@@ -179,7 +179,7 @@ PETSC_ARCH: oneAPI-noMPI-opt
 PETSC_DIR: C:\software\petsc
 ```
 
-Similarly, add the following paths to the "path" in the system Enviroment Variables.
+Similarly, add the following paths to the "Path" in the system Enviroment Variables.
 
 ```
 C:\Program Files (x86)\Intel\oneAPI\compiler\latest\bin
@@ -193,7 +193,8 @@ At this point, you can test running the executable file of the "Hello, world!" p
 
 Next we prepare to build CrunchFlow on your computer. If you just create a Visual Studio project yourself and try to build CrunchFlow, it would not work because Visual Studio does not know the path to PETSc! To fix this, we need to change the Visual Studio setting. By right clicking the Visual Studio Project, and selecting property, you can change the setting. If you use the Visual Studio project file from the Github repository of CrunchFlow, the following setting was already done.
 
--   Fortran General Add the following paths to Addtitional include directories:
+Under the dropdown in Visual Studio Project you should see at the bottom *CrunchTope Properties*. Opening this tab, you should see *Configuration Properties*. Navigate to *Fortran General* and you will see the option to edit 
+*Additional Include Directories*:
 
 ```
 $(OUTDIR)
@@ -211,8 +212,12 @@ $(ONEAPI_ROOT)\mpi\latest\include\mpi
 ..\
 ```
 
--   Fortran preprocessor The key setting here is to turn on preprocessing, since this is necessary for compiling the PETSc instructions included in the dominantly Fortran CrunchFlow.
--   Linker General Put these paths to Addtitioanal library directories:
+Then you can set the level of optimization and debugging (recommended to start, or any time debugging is desired, e.g., for use of "Run to Cursor") with *Debug Information Format* and *Optimization* to set the desired Debug and Optimization levels.
+
+Then, *Preprocessor*, select Preprocess Source File and choose "Yes (/fpp)" This is necessary for compiling the PETSc instructions included in the dominantly Fortran CrunchFlow. During the Debugging stage, you can select
+*Runtime* and then *Check Array and String Bounds* to trap various subscripting errors.  This takes up time, so be sure to turn this off when you are ready to run optimized code. 
+
+Then under *Linker General* add these paths to *Additional Library Directories*:
 
 ```
 $(OUTDIR)
@@ -230,37 +235,40 @@ $(ONEAPI_ROOT)\mpi\latest\lib
 $(ONEAPI_ROOT)\mpi\latest\include\mpi
 ..\
 ```
+Under *Linker Input* add these *Additional Dependencies*: 
 
--   Linker Input Add them to Additional dependencies: libpetsc.lib impi.lib Advapi32.lib Gdi32.lib User32.lib Kernel32.lib Ws2_32.lib mkl_intel_thread.lib libiomp5md.lib
+```
+libpetsc.lib impi.lib Advapi32.lib Gdi32.lib User32.lib Kernel32.lib Ws2_32.lib mkl_intel_thread.lib libiomp5md.lib
+```
 
-## Build CrunchFlow
+## Build CrunchFlow on Windows
 
 ### Install CrunchFlow from Github
 
-Finally, you are ready to build CrunchFlow. First, you install CrunchFlow from the [Github repository](https://github.com/CISteefel/CrunchTope/). You can use "Gitbash" terminal (you can get it by installing Git into your computer) to install it by running the command below at a location where you want to install CrunchFlow (e.g., "C:\\Users{your_user_name}\\Documents"), or directly into the Cygwin terminal.  Best is to run "git clone" from your Cygwin terminal:
+Finally, you are ready to build CrunchFlow. First, you install CrunchFlow from the [Github repository](https://github.com/CISteefel/CrunchTope/). You can use the "Gitbash" terminal (you can get it by installing Git with Cygwin).  Best is to run "git clone" from your Cygwin terminal:
 
 ```
 git clone https://github.com/CISteefel/CrunchTope.git
 ```
 
-Then, you should be able to see "CrunchTope" directory in your computer.
+Then, you should be able to see "CrunchTope" directory on your computer.
 
 ### Build CrunchFlow with Visual Studio
 
-You can use the Visual Studio Project file in the CrunchTope directory you just installed to build CrunchFlow. Open it and first select "clean solution" in "Build" and then select "Build Solution" in "Build". If everything was set correctly, you should be able to see something like:
+You can use the Visual Studio Project file in the CrunchTope directory you just installed to build CrunchFlow. Open it and first select "clean solution" in "Build" and then select "Build Solution" in "Build". This may work directly to the extent that your own folders/directories are mentioned (hopefully nothing from "CISteefel"). If everything was set correctly, you should be able to see something like:
 
-```
-CrunchTope - 0 error(s), 1 warning(s)
+
+`CrunchTope - 0 error(s), 1 warning(s)
 ========== Build: 1 succeeded, 0 failed, 0 up-to-date, 0 skipped ==========
-```
+`
 
-Then, you can get the executable file built by Microsoft Visual Studio in "C:\\Users{location_of_CrunchFlow}\\CrunchTope\\x64\\Debug" or in "C:\\Users{location_of_CrunchFlow}\\CrunchTope\\x64\\Release". You can test the executable by placing it into one of the exercise problems in "C:\\Users{location_of_CrunchFlow}\\CrunchTope\\Exercises".
+Then, you can get the executable file built by Microsoft Visual Studio in "C:\\Users{location_of_CrunchFlow}\\CrunchTope\\x64\\Debug" or in "C:\\Users{location_of_CrunchFlow}\\CrunchTope\\x64\\Release". You can test the executable by copying the executable to one of the exercise problems in "C:\\Users{location_of_CrunchFlow}\\CrunchTope\\Exercises".
 
 ### Running CrunchFlow exercises
 
-It is highly recommended to run as many of the exercises in the Repo from GitHub as you can.  There are example problems in advection, diffusion, multicomponent diffusion, transverse dispersion with multicomponent diffusion (Massimo Rolle problem), surface complexation (PHREEQC Problem 8) and ion exchange (Hanford ion exchange, see Steefel et al., 2004), isotopic exchange, CO2 attack on concrete, microbial sulfur, and 2D reaction-induced porosity and permeability change from Mingliang Xie et al (2015). 
+It is highly recommended to run as many of the exercises in the Repo from GitHub as you can.  There are example problems in advection, diffusion, multicomponent diffusion, transverse dispersion with multicomponent diffusion (Rolle et al., 2009, with a benchmark resolution to be found in Rasouli et al, 2015), surface complexation (PHREEQC Example 8) and ion exchange (Hanford ion exchange, see Steefel et al., 2004), isotopic exchange, CO<sub>2</sub> attack on concrete, microbial sulfur, and 2D reaction-induced porosity and permeability change from Xie et al (2015). 
 
-Then there are a suite of Richards examples provided by Toshi Bandai (Exercises 13 through 16). The latest addition is the ARD-Benchmarks based on Mayer et al (2015), with direct use of the Richards equation for flow. Here we show an exact match with the analytical solution for gas diffusion (lvl0), and three different reactive transport levels (lvl1, lvl2, lvl3) where CrunchFlow goes *mano a mano* with PFLOTRAN (and ToughReact).
+Then there are a suite of Richards flow examples provided by Toshi Bandai (Exercises 13 through 16). The latest addition using Richards flow is the ARD-Benchmarks based on Mayer et al (2015). Here we show an exact match with the analytical solution for gas diffusion (lvl0), and three different reactive transport levels (lvl1, lvl2, lvl3) where CrunchFlow goes *mano a mano* with PFLOTRAN (and ToughReact).
 
 Here is the lvl0 benchmark on gas diffusion:
 
