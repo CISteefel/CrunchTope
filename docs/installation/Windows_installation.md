@@ -18,7 +18,7 @@ The following instructions assume the following versions:
 
 Currently, the latest version of PETSc (ver. 3.26.0) is not compatible with CrunchFlow. We recommend using version 3.21.6.
 
-Use this git command to install the older version of PETSC. Normally we would use "...petsc.git petsc", but since you may have an existing petsc folder, Git-Baby will not overwrite it:
+Use this git command to install the older version of PETSC. Normally we would use "...petsc.git petsc", but since you may have an existing petsc folder, Git will not overwrite it:
 
 ```
 git clone --branch v3.21.6 https://gitlab.com/petsc/petsc.git petsc_NewInstall
@@ -104,6 +104,7 @@ At this point, you can change the name of the directory from to "petsc". Then, w
 cd petsc 
 export PETSC_DIR=$PWD
 ```
+
 Or if you prefer something closer to plain English, you can give the command:
 
 ```

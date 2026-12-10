@@ -27,6 +27,24 @@ Newly added are capabilities for 1D and 2D fully transient unsaturated flow base
 
 For those wanting to run CrunchFlow directly from Visual Studio, the easiest way to change from one input directory to another is by going to *Configuration Properties/Debugging/Working Directory* and copying and pasting the directory (AKA folder location) from Windows.  This way, Visual Studio will look for your input files there and also write the output files to the same directory.
 
+### Installation
+
+#### Windows
+
+Instructions for installation on **Windows** machines can be found here:  
+
+```
+https://github.com/CISteefel/CrunchTope/blob/master/docs/installation/Windows_installation.md
+```
+
+#### Linux and Unix
+
+Instructions for installation on **Linux and Unix** machines can be found here: 
+
+```
+https://github.com/CISteefel/CrunchTope/blob/master/docs/installation/LinuxUnix_Installation.md
+```
+
 ### RunTime
 
 ---> Add "H2O" to the beginning of the list of PRIMARY SPECIES (Species #1).  
@@ -114,7 +132,7 @@ I have deleted the "null" comment at the end of minerals and before oxides altog
 
 Then append a mineral kinetics section (see Crunch Manual and Shortcourse Exercises for more kinetic options)
 
-**NOTE (December, 2026) The line beginning with *AffinityDependence* must be included now for all TST-based rate laws.**
+### NOTE (December, 2026) The line beginning with *AffinityDependence* following *dependence* must be included now for all TST-based rate laws.**
 
     Begin mineral kinetics
     +----------------------------------------------------
@@ -171,7 +189,7 @@ where the *type = tst_inhibition* informs CrunchFlow to look for an *inhibition*
 
 ### Passivation for TST Rate Laws
 
-A new option is to include mineral passivation by a second mineral (e.g., goethite) using a TST rate with a hyperbolic function. An example syntax is given by:
+A new option is to include mineral passivation by a second mineral (e.g., goethite) using a TST rate with a hyperbolic function. The number following the passivating mineral name (goethite, in this case) refers to its volume fraction. An example syntax is given by:
 
 ```
 +---------------------------------------------------
