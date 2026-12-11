@@ -1560,6 +1560,11 @@ IF (found) THEN
   ELSE
     ispeciate= 0
   END IF
+  
+  UseDiffusionLimit = .FALSE.
+  parchar = 'UseDiffusionLimit'
+  parfind = ' '
+  CALL read_logical(nout,lchar,parchar,parfind,UseDiffusionLimit)
 
   parchar = 'generic_rates'
   parfind = ' '

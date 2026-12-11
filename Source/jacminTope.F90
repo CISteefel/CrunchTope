@@ -1,4 +1,4 @@
-!!! *** Copyright Notice ***
+!!! *** Copyright Notice ***!!! *** Copyright Notice ***
 !!! CrunchFlow, Copyright (c) 2016, The Regents of the University of California, through Lawrence Berkeley National Laboratory
 !!! (subject to receipt of any required approvals from the U.S. Dept. of Energy). All rights reserved.
 !!!
@@ -205,15 +205,10 @@ REAL(DP)             :: diff
 LOGICAL              :: limit_component(ncomp)
 REAL(DP)             :: ks
 REAL(DP)             :: rsurf
-REAL(DP)             :: rmixed
 REAL(DP)             :: rdiffmax
-REAL(DP)             :: DiffSupplyJac(ncomp)
-REAL(DP)             :: DiffSupplyJacFactor
-REAL(DP)             :: DiffSupplyCoefficient
 REAL(DP)             :: diffjacfactor
 REAL(DP)             :: ratio
 INTEGER(I4B)         :: ilim
-LOGICAL              :: UseDiffusionLimit
 !!! Diffusion limitation of rate
 
 INTEGER(INT64) :: count_start, count_end, count_rate
@@ -227,16 +222,13 @@ blk_jacobian_initialize: BLOCK
 
   !!!NoFractionationDissolution = .false.
 
-  limit_component = .TRUE.
-  limit_component(1) = .FALSE.
-  if (ikph /= 0) THEN
-    limit_component(ikph) = .FALSE.
-  end IF
-  if (iko2 /= 0) THEN
-    limit_component(iko2) = .FALSE.
-  end IF
-
-  diff = dcoeff
+  IF (UseDiffusionLimit) THEN
+    limit_component = .TRUE.
+    limit_component(1) = .FALSE.
+    IF (ikph /= 0) limit_component(ikph) = .FALSE.
+    IF (iko2 /= 0) limit_component(iko2) = .FALSE.
+    diff = dcoeff
+  END IF
 
   SetToAqueousMoleFraction = .FALSE.
 
@@ -901,108 +893,41 @@ DO k = 1,nkin
           ELSE    !! Non-isotope case
 
             blk_diffusion_jacobian: BLOCK
-              ! Calculate diffusion correction to Jacobian.
-              ! Default = conventional surface reaction control.
-
-              ! Piecewise derivative with the limiting component held fixed.
-              ! Assumes fjac/fjac_loc differentiate the totals in sn.
-              ! Verify this assumption against the aqueous Jacobian assembly.
-              UseDiffusionLimit = silog(np,k) > 0.0D0 .AND. &
-                (imintype(np,k) == 1  .OR. &
-                imintype(np,k) == 4  .OR. &
-                imintype(np,k) == 12 .OR. &
-                imintype(np,k) == 13)
-
               DiffJacFactor = 1.0D0
-              DiffSupplyJac = 0.0D0
-              DiffSupplyJacFactor = 0.0D0
 
-              IF (UseDiffusionLimit) THEN
+              IF (UseDiffusionLimit .AND. silog(np,k) > 0.0D0 .AND. &
+                  ANY(imintype(np,k) == [1, 4, 12, 13])) THEN
 
                 DO i = 1,ncomp
                   nu(i) = mumin(np,k,i)
                   total(i) = sn(i,jx,jy,jz)
                 END DO
-
                 CALL DiffusionRateMax(ncomp,total,nu,diff,blength, &
                   limit_component,rdiffmax,ilim)
 
                 ks = rate0(np,k)*actenergy(np,k)*pre_rmin(np,k)
-
                 rsurf = ks*AffinityTerm
 
+                ! The supply limit depends on sn, which is fixed during Newton iteration.
                 IF (rsurf > 0.0D0 .AND. ilim /= 0) THEN
-
                   IF (rdiffmax <= 0.0D0) THEN
-
                     DiffJacFactor = 0.0D0
-
                   ELSE IF (rsurf <= rdiffmax) THEN
-
                     ratio = rsurf/rdiffmax
                     DiffJacFactor = 1.0D0/(1.0D0 + ratio)**2
-                    DiffSupplyJacFactor = (ratio/(1.0D0 + ratio))**2
-
                   ELSE
-
                     ratio = rdiffmax/rsurf
-
                     DiffJacFactor = (ratio/(1.0D0 + ratio))**2
-                    DiffSupplyJacFactor = 1.0D0/(1.0D0 + ratio)**2
-
                   END IF
-
-                  ! sn is held fixed during Newton iteration.
-
                 END IF
 
               END IF
 
-              ! End of diffusion correction calculation.
+              DO i = 1,ncomp
+                jac_rmin(i,np,k) = surf(np,k)*actenergy(np,k)*rate0(np,k)* &
+                  (pre_rmin(np,k)*jac_sat(i) + jac_pre(i,np)*AffinityTerm)*DiffJacFactor
+              END DO
             END BLOCK blk_diffusion_jacobian
-            ! Now calculate the mineral reaction Jacobian.
-
-            DO i = 1,ncomp
-
-              IF (umin(k)=='TOC_soil' .OR. umin(k)=='TOCsoil') THEN
-
-                liqsat_fac = 1
-
-                IF (satliq(jx,jy,jz) > thres_OM2) THEN
-                  liqsat_fac = 1/(1 + &
-                    (thres_OM1/satliq(jx,jy,jz))**exp_OM)
-                ELSE
-                  liqsat_fac = 1/(1 + &
-                    (thres_OM1/thres_OM2)**exp_OM)
-                END IF
-
-                jac_rmin(i,np,k) = liqsat_fac*surf(np,k)* &
-                  actenergy(np,k)*rate0(np,k)* &
-                  (pre_rmin(np,k)*jac_sat(i) + &
-                  jac_pre(i,np)*AffinityTerm)
-
-              ELSE IF (umin(k)=='Root_respiration' .OR. &
-                  umin(k)=='Root_exudates') THEN
-
-                liqsat_fac = 1/(1 + &
-                  (thres_root/satliq(jx,jy,jz))**exp_root)
-
-                jac_rmin(i,np,k) = liqsat_fac*surf(np,k)* &
-                  actenergy(np,k)*rate0(np,k)* &
-                  (pre_rmin(np,k)*jac_sat(i) + &
-                  jac_pre(i,np)*AffinityTerm)
-
-              ELSE
-
-                jac_rmin(i,np,k) = surf(np,k)* &
-                  actenergy(np,k)*rate0(np,k)* &
-                  (pre_rmin(np,k)*jac_sat(i) + &
-                  jac_pre(i,np)*AffinityTerm)*DiffJacFactor + &
-                   surf(np,k)*DiffSupplyJacFactor*DiffSupplyJac(i)
-
-              END IF
-
-            END DO
 
           END IF
 

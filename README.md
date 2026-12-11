@@ -21,75 +21,21 @@ CrunchFlow is reactive transport software developed by Carl I. Steefel, Toshiyuk
 
 ### News and Updates
 
-Newly added are capabilities for 1D and 2D fully transient unsaturated flow based on the Richards equation (courtesy Toshi Bandai).  Check out Ex13UnsaturatedFlow, Ex14UnsaturatedFlow_evaporation, and Ex15UnsaturatedFlow_transient...
+Newly added are capabilities for 1D and 2D fully transient unsaturated flow based on the Richards equation (courtesy Toshi Bandai).  Check out Ex13UnsaturatedFlow, Ex14UnsaturatedFlow_evaporation, Ex15UnsaturatedFlow_transient, and Ex16UnsaturatedFlow2D. The most recent addition is a fully coupled Richards flow and reactive transport exercise on acid rock drainage (ARD) based on Mayer et al (2015). This last exercise also includes a comparison with the analytical solution for gas diffusion PFLOTRAN (lvl0). Then one can find three different treatments of the ARD problem:  lvl1, lvl2, and lvl3.
+
+## Tip of the Day
+
+For those wanting to run CrunchFlow directly from Visual Studio, the easiest way to change from one input directory to another is by going to *Configuration Properties/Debugging/Working Directory* and copying and pasting the directory (AKA folder location) from Windows.  This way, Visual Studio will look for your input files there and also write the output files to the same directory.
 
 ### Installation
 
-Do not use petsc-3.22 with CrunchFlow, since the newly developed PETSc Fortran hooks there do not work.  Instead, use petsc-3.21 (3.21.6). The "git clone" command that follows should put the petsc distribution into ~/petsc (so PETSC_DIR=petsc).
+#### Windows
 
-    git clone https://gitlab.com/petsc/petsc.git --branch v3.21.6
+[Installation instructions for Windows](https://github.com/CISteefel/CrunchTope/blob/master/docs/installation/Windows_installation.md)
 
-Then to download CrunchTope for the first time (i.e., a clone) use
+#### Linux and Unix
 
-    git clone https://github.com/CISteefel/CrunchTope.git
-
-After the CrunchTope Repo is installed, you can use the various GitHub commands to update (either git Blah_Blah from the Command line, or from GitHub Desktop on Windows)
-
-For those using the pre-built executable (located in the Windows directory in the GitHub repo), you may need to install the Intel oneAPI redistributable libraries:
-
-    https://registrationcenter-download.intel.com/akdlm/IRC_NAS/f6a44238-5cb6-4787-be83-2ef48bc70cba/w_ifort_runtime_p_2024.1.0.968.exe
-
-### Compilation
-
-To run on Windows, first download and install Visual Studio 2022.  Then download and install Intel oneAPI Base Toolkit, choosing the option to integrate with Visual Studio.  The installation script should provide the option to link with Visual Studio 2022, if it doesn't, then something is wrong with the Visual Studio installation.  Then download and install Intel oneAPI HPC toolkit.  
-
-Once installed, you should see the option to start a Intel oneAPI command prompt for Intel 64 for Visual Studio in the list of Apps under Windows 11 (Intel oneAPI 2025).  Starting this will set all of the Environment Variables for the use of oneAPI.  Then run from this from the same Command Window: 
-
-    C:\cygwin64\bin\mintty.exe -
-
-to start up a Cygwin terminal (Unix) that inherits the Environment Variables from the oneAPI Command Prompt.  From here set the PETSC_DIR
-
-    export PETSC_DIR=/cygdrive/c/software/petsc
-
-and continue to build PETSC-3.21.6 from the same Cygwin terminal.
-
-A limited set of tests indicate that the "simpler" build of PETSc and Crunch with downloaded Blas-Lapack libraries (no MKL) and no MPI is faster.  So we recommend using this configure.py script to build (first) PETSc, then Crunch:
-
-    export PETSC_DIR=/cygdrive/c/software/petsc
-
-    ./configure PETSC_ARCH=oneAPI-noMPI-ifx-opt \
-    --with-cc=/cygdrive/c/software/petsc/lib/petsc/bin/win32fe/win32fe_icx \
-    --with-fc=/cygdrive/c/software/petsc/lib/petsc/bin/win32fe/win32fe_ifx \
-    --with-cxx=0 \
-    --with-mpi=0 \
-    --download-fblaslapack \
-    --with-debugging=0 \
-    --with-shared-libraries=0
-
-And then to use Visual Studio 2022 to build Crunch (use "ifx" Fortran compiler), with maximum optimizations set (unless you want to use the Visual Studio Debugger, in which Optimizations=None).  Attempts to use Interprocedural Optimization doubled the execution time.
-
-    Additional Include Directories
-    $(OUTDIR)
-    $(PETSC_DIR)
-    $(PETSC_DIR)\$(PETSC_ARCH)\lib\petsc\conf
-    $(PETSC_DIR)\$(PETSC_ARCH)\include
-    $(PETSC_DIR)\include\petsc\finclude
-    $(PETSC_DIR)\lib\petsc\conf
-    $(PETSC_DIR)\include\
-    $(PETSC_DIR)\include\petsc
-    $(PETSC_DIR)\$(PETSC_ARCH)\lib
-    $(ONEAPI_ROOT)\mkl\mkl\latest\include\mkl\intel64\ilp64
-    $(ONEAPI_ROOT)\mpi\latest\include\mpi
-    $(ONEAPI_ROOT)\mpi\latest\lib
-    ..\
-
-For fully optimized production code, be sure to configure PETSc with "--with-debugging=0" and make sure the CrunchTope Makefile includes the -O3 flag for maximum optimization (this is for Linux or Mac).
-
-    FFLAGS  = -w -O3 -ffpe-trap=invalid,overflow,zero 
-
-### Tip of the Day
-
-For those wanting to run CrunchFlow directly from Visual Studio, the easiest way to change from one input directory to another is by going to Configuration Properties/Debugging/Working Directory and copying and pasting the directory (AKA folder) from Windows.  This way, Visual Studio will look for your input files there and also write the output files to the same directory.
+[Installation instructions for Linux and Unix](https://github.com/CISteefel/CrunchTope/blob/master/docs/installation/LinuxUnix_Installation.md)
 
 ### RunTime
 
@@ -171,12 +117,14 @@ and so on to:
     'End of gases'     0.  1  1. '0' 0. 0. 0. 0. 0. 0. 0. 0. 0. 
     'End of minerals'  0.  1  0. '0' 0. 0. 0. 0. 0. 0. 0. 0.
 
-I deleted the "null" comment at the end of minerals and before oxides altogether (Crunch would consider the oxides as just additional minerals).  So delete this line in the Pflotran-->Crunch database altogether:
+I have deleted the "null" comment at the end of minerals and before oxides altogether (Crunch would consider the oxides as just additional minerals).  So delete this line in the Pflotran-->Crunch database altogether:
 
     'null' 1 0. '0' 0. 0. 0. 0. 0. 0. 0. 0. 0. 0. 0.
     !:oxide_name molar_vol  num (n_i A_i, i=1,num) log K (1:8)  formula weight [g]
 
 Then append a mineral kinetics section (see Crunch Manual and Shortcourse Exercises for more kinetic options)
+
+### NOTE (December, 2026) The line beginning with *AffinityDependence* following *dependence* must be included now for all TST-based rate laws.**
 
     Begin mineral kinetics
     +----------------------------------------------------
@@ -186,6 +134,7 @@ Then append a mineral kinetics section (see Crunch Manual and Shortcourse Exerci
       rate(25C) = -6.00
       activation = 15.0  (kcal/mole)
       dependence :
+      AffinityDependence  1.0  1.0  1.0
     +----------------------------------------------------
     Lizardite
       label = default
@@ -193,21 +142,59 @@ Then append a mineral kinetics section (see Crunch Manual and Shortcourse Exerci
       rate(25C) = -6.00
       activation = 15.0  (kcal/mole)
       dependence :  H+  -0.13
-    +----------------------------------------------------
+      AffinityDependence  1.0  1.0  1.0
+    +-----------------------------------------------
     Magnetite
       label = default
       type  = tst
       rate(25C) = -6.00
       activation = 15.0  (kcal/mole)
       dependence :
-    +----------------------------------------------------
+      AffinityDependence  1.0  1.0  1.0
+    +-----------------------------------------------
     Brucite
       label = default
       type  = tst
       rate(25C) = -6.00
       activation = 15.0  (kcal/mole)
       dependence :
-    +----------------------------------------------------
+      AffinityDependence  1.0  1.0  1.0
+    +-----------------------------------------------
+
+### Hyperbolic Inhibition for TST Rate Laws
+
+A new option is to include an inhibition of a TST rate with a hyperbolic function (similar to inhibition in Monod kinetics).  An example syntax in the database is:
+
+```
+        Pyrite
+        label = testing_inhibition
+        type  = tst_inhibition
+        rate(25C) = -8.9
+        activation = 0.0  (kcal/mole)
+        dependence : Fe+++  0.93 
+        AffinityDependence = 1.d0  1.d0  1.d0
+        inhibition : tot_Fe++  1.D-03
+        +------------------------------------------
+```
+
+where the *type = tst_inhibition* informs CrunchFlow to look for an *inhibition* line following *AffinityDependence*. 
+
+### Passivation for TST Rate Laws
+
+A new option is to include mineral passivation by a second mineral (e.g., goethite) using a TST rate with a hyperbolic function. The number following the passivating mineral name (goethite, in this case) refers to its volume fraction. An example syntax is given by:
+
+```
++---------------------------------------------------
+Chalcopyrite
+  label = acero
+  type  = tst_passivation
+  rate(25C) = -5.52
+  activation = 0.0  (kcal/mole)
+  dependence : 
+  affinitydependence = 1.d0  1.d0  1.d0
+  passivation : Goethite  1.D-04
++---------------------------------------------------
+```
 
 ### Pumping Wells
  
