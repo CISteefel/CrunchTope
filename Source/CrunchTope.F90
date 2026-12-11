@@ -3509,7 +3509,7 @@ END IF
       
       IF (kaleidagraph) THEN
         CALL GraphicsKaleidagraph(ncomp,nrct,nkin,nspec,ngas,nexchange,nexch_sec,nsurf,nsurf_sec,  &
-           ndecay,ikin,igamma,nx,ny,nz,time,nn,nint,ikmast,ikph,delt,jpor)
+           ndecay,ikin,nx,ny,nz,time,nn,nint,ikmast,ikph,delt,jpor)
       END IF
       IF (xmgr) THEN
 !!        CALL GraphicsXmgr(ncomp,nrct,nkin,nspec,nexchange,nexch_sec,nsurf,nsurf_sec,  &
