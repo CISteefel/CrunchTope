@@ -5,7 +5,7 @@
 	</Platforms>
 	<Configurations>
 		<Configuration Name="Debug|x64" UseCompiler="ifxCompiler">
-			<Tool Name="VFFortranCompilerTool" SuppressStartupBanner="true" MultiProcessorCompilation="true" Preprocess="preprocessYes" AdditionalIncludeDirectories="$(OUTDIR);$(PETSC_DIR);$(PETSC_DIR)\$(PETSC_ARCH)\lib\petsc\conf;$(PETSC_DIR)\$(PETSC_ARCH)\include;$(PETSC_DIR)\include\petsc\finclude;$(PETSC_DIR)\lib\petsc\conf;$(PETSC_DIR)\include\;$(PETSC_DIR)\include\petsc;$(PETSC_DIR)\$(PETSC_ARCH)\lib;$(ONEAPI_ROOT)\mkl\latest\include\mkl\intel64\ilp64;$(ONEAPI_ROOT)\mpi\latest\include\mpi;$(ONEAPI_ROOT)\mpi\latest\lib;..\" DebugParameter="debugParameterAll" FloatingPointExceptionHandling="fpe0" FloatingPointModel="fast2" UseMkl="mklParallel"/>
+			<Tool Name="VFFortranCompilerTool" SuppressStartupBanner="true" MultiProcessorCompilation="true" Preprocess="preprocessYes" AdditionalIncludeDirectories="$(OUTDIR);$(PETSC_DIR);$(PETSC_DIR)\$(PETSC_ARCH)\lib\petsc\conf;$(PETSC_DIR)\$(PETSC_ARCH)\include;$(PETSC_DIR)\include\petsc\finclude;$(PETSC_DIR)\lib\petsc\conf;$(PETSC_DIR)\include\;$(PETSC_DIR)\include\petsc;$(PETSC_DIR)\$(PETSC_ARCH)\lib;$(ONEAPI_ROOT)\mkl\latest\include\mkl\intel64\ilp64;$(ONEAPI_ROOT)\mpi\latest\include\mpi;$(ONEAPI_ROOT)\mpi\latest\lib;..\" DebugParameter="debugParameterAll" LocalSavedScalarsZero="true" FloatingPointExceptionHandling="fpe0" FloatingPointModel="fast2" UseMkl="mklParallel"/>
 			<Tool Name="VFLinkerTool" LinkIncremental="linkIncrementalYes" SuppressStartupBanner="true" AdditionalLibraryDirectories="$(OUTDIR);$(PETSC_DIR);$(PETSC_DIR)\$(PETSC_ARCH)\lib\petsc\conf;$(PETSC_DIR)\$(PETSC_ARCH)\include;$(PETSC_DIR)\include\petsc\finclude;$(PETSC_DIR)\lib\petsc\conf;$(PETSC_DIR)\include\;$(PETSC_DIR)\include\petsc;$(PETSC_DIR)\$(PETSC_ARCH)\lib;$(ONEAPI_ROOT)\mkl\latest\include\mkl\intel64\ilp64;$(ONEAPI_ROOT)\mpi\latest\include\mpi;$(ONEAPI_ROOT)\mpi\latest\lib;..\" GenerateDebugInformation="true" SubSystem="subSystemConsole" InterproceduralOptimizations="false" AdditionalDependencies="libpetsc.lib impi.lib Advapi32.lib  Gdi32.lib User32.lib  Kernel32.lib Ws2_32.lib mkl_intel_thread.lib libiomp5md.lib"/>
 			<Tool Name="VFResourceCompilerTool"/>
 			<Tool Name="VFMidlTool" SuppressStartupBanner="true"/>
@@ -16,8 +16,8 @@
 			<Tool Name="VFManifestTool" SuppressStartupBanner="true"/>
 		</Configuration>
 		<Configuration Name="Release|x64" UseCompiler="ifxCompiler">
-			<Tool Name="VFFortranCompilerTool" SuppressStartupBanner="true" MultiProcessorCompilation="true" Optimization="optimizeFull" InterproceduralOptimizations="ipoSingleFile" Preprocess="preprocessYes" AdditionalIncludeDirectories="$(OUTDIR);$(PETSC_DIR);$(PETSC_DIR)\$(PETSC_ARCH)\lib\petsc\conf;$(PETSC_DIR)\$(PETSC_ARCH)\include;$(PETSC_DIR)\include\petsc\finclude;$(PETSC_DIR)\lib\petsc\conf;$(PETSC_DIR)\include;$(PETSC_DIR)\include\petsc;$(PETSC_DIR)\include\petsc\mpiuni;$(PETSC_DIR)\$(PETSC_ARCH)\lib;$(I_MPI_ONEAPI_ROOT)\lib\release;$(I_MPI_ONEAPI_ROOT)\include;$(ONEAPI_ROOT)\mkl\2022.1.0\lib\intel64" WarnUnalignedData="false" LocalSavedScalarsZero="true" FloatingPointExceptionHandling="fpe0" FloatingPointModel="strict" BuildDependencies="true" OutputCarriageControl="outputCCFortran" RuntimeChecks="rtChecksNone" BoundsCheck="true" ArrayShapeCheck="true" UninitializedVariablesCheck="true" UseMkl="mklParallel"/>
-			<Tool Name="VFLinkerTool" LinkIncremental="linkIncrementalNo" SuppressStartupBanner="true" AdditionalLibraryDirectories="$(PETSC_DIR)\$(PETSC_ARCH)\lib;$(I_MPI_ONEAPI_ROOT)\lib\release;$(I_MPI_ONEAPI_ROOT)\include;$(ONEAPI_ROOT)\mkl\2022.1.0\lib\intel64" GenerateDebugInformation="true" SubSystem="subSystemConsole" AdditionalDependencies="Gdi32.lib User32.lib Advapi32.lib Kernel32.lib Ws2_32.lib libpetsc.lib impi.lib"/>
+			<Tool Name="VFFortranCompilerTool" SuppressStartupBanner="true" MultiProcessorCompilation="true" Optimization="optimizeFull" InterproceduralOptimizations="ipoMultiFile" Preprocess="preprocessYes" AdditionalIncludeDirectories="$(OUTDIR);$(PETSC_DIR);$(PETSC_DIR)\$(PETSC_ARCH)\lib\petsc\conf;$(PETSC_DIR)\$(PETSC_ARCH)\include;$(PETSC_DIR)\include\petsc\finclude;$(PETSC_DIR)\lib\petsc\conf;$(PETSC_DIR)\include;$(PETSC_DIR)\include\petsc;$(PETSC_DIR)\include\petsc\mpiuni;$(PETSC_DIR)\$(PETSC_ARCH)\lib;$(I_MPI_ONEAPI_ROOT)\lib\release;$(I_MPI_ONEAPI_ROOT)\include;$(ONEAPI_ROOT)\mkl\2022.1.0\lib\intel64" WarnUnalignedData="false" LocalSavedScalarsZero="true" FloatingPointExceptionHandling="fpe0" FloatingPointModel="fast2" OutputCarriageControl="outputCCFortran" RuntimeChecks="rtChecksNone" BoundsCheck="true" ArrayShapeCheck="true" UninitializedVariablesCheck="true" UseMkl="mklParallel"/>
+			<Tool Name="VFLinkerTool" LinkIncremental="linkIncrementalNo" SuppressStartupBanner="true" AdditionalLibraryDirectories="$(OUTDIR);$(PETSC_DIR);$(PETSC_DIR)\$(PETSC_ARCH)\lib\petsc\conf;$(PETSC_DIR)\$(PETSC_ARCH)\include;$(PETSC_DIR)\include\petsc\finclude;$(PETSC_DIR)\lib\petsc\conf;$(PETSC_DIR)\include\;$(PETSC_DIR)\include\petsc;$(PETSC_DIR)\$(PETSC_ARCH)\lib;$(ONEAPI_ROOT)\mkl\latest\include\mkl\intel64\ilp64;$(ONEAPI_ROOT)\mpi\latest\include\mpi;$(ONEAPI_ROOT)\mpi\latest\lib;..\" GenerateDebugInformation="true" SubSystem="subSystemConsole" AdditionalDependencies="libpetsc.lib impi.lib Advapi32.lib  Gdi32.lib User32.lib  Kernel32.lib Ws2_32.lib mkl_intel_thread.lib libiomp5md.lib"/>
 			<Tool Name="VFResourceCompilerTool"/>
 			<Tool Name="VFMidlTool" SuppressStartupBanner="true"/>
 			<Tool Name="VFCustomBuildTool"/>
@@ -71,8 +71,7 @@
 			<File RelativePath="..\Source\coeffNuft.F90"/>
 			<File RelativePath="..\Source\coeffSphericalNew.F90"/>
 			<File RelativePath="..\Source\coeffSphericalNew_d.F90"/>
-			<File RelativePath="..\Source\concentration.F90">
-			</File>
+			<File RelativePath="..\Source\concentration.F90"/>
 			<File RelativePath="..\Source\convan.F90"/>
 			<File RelativePath="..\Source\CourantStep.F90"/>
 			<File RelativePath="..\Source\CourantStepAlt.F90"/>
@@ -122,8 +121,7 @@
 			<File RelativePath="..\Source\gamma_local.F90"/>
 			<File RelativePath="..\Source\gammaUpdated.F90"/>
 			<File RelativePath="..\Source\gascoeffCylinder.F90"/>
-			<File RelativePath="..\Source\gasdiff.F90">
-			</File>
+			<File RelativePath="..\Source\gasdiff.F90"/>
 			<File RelativePath="..\Source\gases.F90"/>
 			<File RelativePath="..\Source\gases_init.F90"/>
 			<File RelativePath="..\Source\gases_init_co2.F90"/>
@@ -157,8 +155,7 @@
 			<File RelativePath="..\Source\jacexchange_init.F90"/>
 			<File RelativePath="..\Source\jacgas.F90"/>
 			<File RelativePath="..\Source\jacgas_local.F90"/>
-			<File RelativePath="..\Source\jacminTope.F90">
-			</File>
+			<File RelativePath="..\Source\jacminTope.F90"/>
 			<File RelativePath="..\Source\jacobian.F90"/>
 			<File RelativePath="..\Source\jacobian_init.F90"/>
 			<File RelativePath="..\Source\jacobian_plus.F90"/>
@@ -178,8 +175,7 @@
 			<File RelativePath="..\Source\medium.F90"/>
 			<File RelativePath="..\Source\mindecay.F90"/>
 			<File RelativePath="..\Source\mineral.F90"/>
-			<File RelativePath="..\Source\mineral_update.F90">
-			</File>
+			<File RelativePath="..\Source\mineral_update.F90"/>
 			<File RelativePath="..\Source\MineralBreakthroughInitialize.F90"/>
 			<File RelativePath="..\Source\MineralBreakthroughWrite.F90"/>
 			<File RelativePath="..\Source\mineralfind.F90"/>
@@ -210,8 +206,7 @@
 			<File RelativePath="..\Source\PressureNS.F90"/>
 			<File RelativePath="..\Source\PrimarySpeciesCheck.F90"/>
 			<File RelativePath="..\Source\ratecheck.F90"/>
-			<File RelativePath="..\Source\reactionTope.F90">
-			</File>
+			<File RelativePath="..\Source\reactionTope.F90"/>
 			<File RelativePath="..\Source\reactkin.F90"/>
 			<File RelativePath="..\Source\read98.F90"/>
 			<File RelativePath="..\Source\read_AqueousFluxSeries.F90"/>
@@ -321,8 +316,7 @@
 			<File RelativePath="..\Source\restart.F90"/>
 			<File RelativePath="..\Source\richards.F90"/>
 			<File RelativePath="..\Source\rocalc.F90"/>
-			<File RelativePath="..\Source\RunTime.F90">
-			</File>
+			<File RelativePath="..\Source\RunTime.F90"/>
 			<File RelativePath="..\Source\satcalc.F90"/>
 			<File RelativePath="..\Source\solbt90.F90"/>
 			<File RelativePath="..\Source\SolveDiffuse.F90"/>
@@ -340,8 +334,7 @@
 			<File RelativePath="..\Source\squeeze.F90"/>
 			<File RelativePath="..\Source\sschaine.F90"/>
 			<File RelativePath="..\Source\sschaine_hyph.F90"/>
-			<File RelativePath="..\Source\startTope.F90">
-			</File>
+			<File RelativePath="..\Source\startTope.F90"/>
 			<File RelativePath="..\Source\SteadyState.F90"/>
 			<File RelativePath="..\Source\stringlen.F90"/>
 			<File RelativePath="..\Source\strings.F90"/>

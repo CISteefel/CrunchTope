@@ -11,7 +11,7 @@ time_units          days
 timestep_max        0.001
 timestep_init       1.d-13
 correction_max      2.0
-time_tolerance      0.0002
+time_tolerance      0.0005
 debye-huckel        true
 database_sweep      false
 speciate_only       false
@@ -20,9 +20,9 @@ gimrt               true
 graphics            tecplot
 master_variable     O2(aq)
 hindmarsh           false
-solver              direct
-PC                  ilu
-PClevel             5
+solver              bcgs
+pc                  ilu
+pclevel             9
 GIMRT_PC            bjacobi
 GIMRT_PClevel       0
 GIMRT_solver        gmres
@@ -31,6 +31,7 @@ ResidualTolerance   1.0E-08
 aqueousdatabase     Fe_redox_aqueous_v5_5_kunits.dbs
 !!! restart             coppersulfide4.rst  append
 save_restart        coppersulfide1.rst
+UseDiffusionLimit   true
 END
 
 OUTPUT

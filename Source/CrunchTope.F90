@@ -2433,7 +2433,7 @@ END DO
                   MaximumCorrection = corrmax
 
                   IF (i == ikph) MaximumCorrection = 1.0D0
-                  IF (i == iko2) MaximumCorrection = 2.0D0
+                  IF (i == iko2) MaximumCorrection = 4.0D0
 
                   IF (DABS(xn(ind)) > MaximumCorrection) THEN
                     xn(ind) = SIGN(MaximumCorrection,xn(ind))
