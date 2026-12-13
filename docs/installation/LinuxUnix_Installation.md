@@ -100,6 +100,7 @@ export PETSC_DIR=/cygdrive/c/software/petsc
 ```
 within the terminal where you will build PETSC and CrunchFlow.
 
+
 ### Configure PETSc
 
 You can configure PETSc with or without MPI depending on the configuration options you give. Inside the PETSc directory, run the script below to configure PETSc. The value set for PETSC_ARCH will override what is set elsewhere (e.g., in .bashrc). One can create as many PETSC_ARCH as needed, since each configure build will create a separate directory with that name. The user can then switch between these various PETSC_ARCH options, by running the command within the terminal window where the build will occur:
@@ -112,10 +113,14 @@ Since CrunchFlow is not currently setup for parallel computation, we recommend b
 
 ### Configure PETSc without MPI
 
-Before configuring PETSc without MPI, run the following command:
+Before configuring PETSc without MPI, run the following commands:
+
+Or set all of the Environment Variables for Intel oneAPI on Linux and Unix:
 
 ```
-export PETSC_ARCH=oneAPI-noMPI-opt
+export CrunchTope_DIR=/home/<username>/CrunchTope/Source
+export PETSC_DIR=/home/<username>/petsc
+export PETSC_ARCH=nompi-oneAPI-fast
 ```
 
 And then, run the command below to get a Debug version of PETSC:
@@ -162,7 +167,15 @@ Once done, you can use PETSc on your Linux or Unix machine.
 
 ## Environment Variables for gcc and gfortran (Linux or Mac)
 
-To build PETSC with gcc and gfortran, use the following configure.py script:
+To build PETSC with gcc and gfortran, start by setting the Environment Variables for gfortran and gcc. 
+
+```
+export CrunchTope_DIR=/home/<username>/CrunchTope-gfortran/
+export PETSC_DIR=/home/<username>/petsc
+export PETSC_ARCH=gnu-opt
+```
+
+Then use the following configure.py script:
 
 ./configure \
 --with-cc=gcc \
@@ -176,14 +189,6 @@ COPTFLAGS='-O3 -march=native -mtune=native' \
 CXXOPTFLAGS='-O3 -march=native -mtune=native' \
 FOPTFLAGS='-O3 -march=native -mtune=native'
 PETSC_ARCH=gnu-FullOpt
-
-followed by setting the Environment Variables for gcc and gfortran:
-
-```
-export CrunchTope_DIR=/home/cisteefel/CrunchTope-gfortran/
-export PETSC_DIR=/home/cisteefel/petsc
-export PETSC_ARCH=gnu-opt
-```
 
 ## Building CrunchFlow
 
