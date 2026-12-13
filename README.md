@@ -42,6 +42,56 @@ For those wanting to run CrunchFlow directly from Visual Studio, the easiest way
 ---> Add "H2O" to the beginning of the list of PRIMARY SPECIES (Species #1).  
 ---> Add also to each of the CONDITION blocks  "H2O  55.50843506"
 
+### New empirical diffusion supply limiter for mineral precipitation
+
+The `UseDiffusionLimit` option in the `RUNTIME` block limits mineral
+precipitation rates when diffusion cannot supply the required aqueous
+components fast enough. Dissolution retains its original rate law.
+
+For a mineral reaction written in the dissolution direction, let
+$\nu_i$ be the stoichiometric coefficient of aqueous component $i$.
+Components with $\nu_i > 0$ are released during dissolution and consumed
+during precipitation. For the standard transition-state theory (TST)
+rate law, the intrinsic surface rate is
+
+$$
+r_0 = k_s(1-\Omega_b), \qquad
+\Omega_b = \frac{Q_b}{K_{\mathrm{eq}}},
+$$
+
+where $Q_b$ is the ion activity product evaluated in the bulk solution.
+With this sign convention, $r_0 < 0$ corresponds to precipitation.
+
+For each eligible component consumed during precipitation, CrunchFlow
+estimates the maximum diffusive supply across a boundary layer of
+thickness $L$. Dividing the component flux by $\nu_i$ expresses its
+supply capacity in moles of mineral per unit surface area per unit time.
+
+$$
+r_{d,i} = \frac{D\,C_{i,b}}{L\,\nu_i}, \qquad
+r_{d,\max} = \min_{i \in \mathcal{I}} r_{d,i}.
+$$
+
+Here $D$ is the diffusivity used in the limiter, $C_{i,b}$ is the
+lagged bulk aqueous component total in mol m⁻³, and $\mathcal{I}$
+contains the eligible components with $\nu_i > 0$. The component
+with the smallest supply capacity sets the upper bound on the
+precipitation rate magnitude.
+
+CrunchFlow combines the intrinsic precipitation rate and this supply
+capacity using a harmonic rate law.
+
+$$
+r = \frac{r_0}{1 + |r_0|/r_{d,\max}}
+\qquad \text{for } r_0 < 0 \text{ and } r_{d,\max} > 0.
+$$
+
+When $|r_0|$ is small relative to $r_{d,\max}$, the rate approaches the
+intrinsic TST rate. When $|r_0|$ is large, the precipitation rate
+magnitude approaches $r_{d,\max}$. A zero supply capacity gives zero
+precipitation, and the intrinsic rate applies when no eligible
+component is available to set the limit.
+
 ### Thermodynamic Database
 
 It turns out that the "Pflotran" thermodynamic database is almost identical to that used by CrunchFlow.  This is because lead Crunch developer Carl Steefel "borrowed" this format from Peter Lichtner way back in 1991 or 1992 when they were both at Universitat Bern in Switzerland.
