@@ -43,6 +43,19 @@
 !!!      ****************************************
 
 SUBROUTINE reaction(ncomp,nkin,nrct,nspec,nexchange,nsurf,ndecay,jx,jy,jz,ikph,iko2,delt,time)
+  USE crunchtype, ONLY: DP,I4B
+  IMPLICIT NONE
+  INTEGER(I4B), INTENT(IN) :: ncomp,nkin,nrct,nspec,nexchange,nsurf,ndecay,jx,jy,jz,ikph,iko2
+  REAL(DP), INTENT(IN) :: delt,time
+  REAL(DP) :: cache_rdiffmax(0,nkin)
+  INTEGER(I4B) :: cache_ilim(0,nkin)
+
+  CALL reaction_with_diffusion_cache(ncomp,nkin,nrct,nspec,nexchange,nsurf,ndecay,jx,jy,jz,ikph,iko2,delt,time, &
+    0_I4B,cache_rdiffmax,cache_ilim)
+END SUBROUTINE reaction
+
+SUBROUTINE reaction_with_diffusion_cache(ncomp,nkin,nrct,nspec,nexchange,nsurf,ndecay,jx,jy,jz,ikph,iko2,delt,time, &
+    cache_nrate,cache_rdiffmax,cache_ilim)
 USE crunchtype
 USE params
 USE concentration
@@ -72,6 +85,10 @@ INTEGER(I4B), INTENT(IN)                                        :: iko2
 
 REAL(DP), INTENT(IN)                                            :: delt
 REAL(DP), INTENT(IN)                                            :: time
+
+INTEGER(I4B), INTENT(IN) :: cache_nrate
+REAL(DP), INTENT(OUT) :: cache_rdiffmax(cache_nrate,nkin)
+INTEGER(I4B), INTENT(OUT) :: cache_ilim(cache_nrate,nkin)
 
 !  Internal variables and arrays
 
@@ -171,7 +188,8 @@ REAL(DP)                                                        :: testSigma
 
 REAL(DP)                                                        :: DecayTerm
 
-REAL(DP)                                                        :: lnActivity
+REAL(DP)             :: lnActivity(ncomp)
+
 CHARACTER (LEN=3)                                               :: ulabPrint
 CHARACTER (LEN=10)                                               :: uMinPrint
 REAL(DP)                                                        :: LoadingPressureEffect
@@ -211,6 +229,8 @@ blk_reaction_initialize: BLOCK
   ! --- Your calculations ---
 
   rmin = 0.0d0
+  ! A negative index marks a rate entry whose limit was not evaluated for this cell.
+  cache_ilim = -1
 
   IF (UseDiffusionLimit) THEN
     limit_component = .TRUE.
@@ -350,6 +370,16 @@ blk_rate_initialize: BLOCK
   UseDissolutionOnly = .FALSE.
 END BLOCK blk_rate_initialize
 
+! Primary log activities are shared by the mineral rate laws in this cell.
+DO i = 1,ncomp
+  ulabPrint = ulab(i)
+  IF (ulabPrint == 'H2O' .OR. ulabPrint == 'HHO') THEN
+    lnActivity(i) = lngamma(i,jx,jy,jz)
+  ELSE
+    lnActivity(i) = sp(i,jx,jy,jz) + lngamma(i,jx,jy,jz)
+  END IF
+END DO
+
 DO k = 1,nkin
 
   blk_mineral_initialize: BLOCK
@@ -424,16 +454,7 @@ DO k = 1,nkin
 
           sumiap = 0.0D0
           DO i = 1,ncomp
-
-            ulabPrint = ulab(i)
-            IF (ulabPrint(1:3) == 'H2O' .or. ulabPrint(1:3) == 'HHO') THEN
-              lnActivity = lngamma(i,jx,jy,jz)
-            ELSE
-              lnActivity = sp(i,jx,jy,jz) + lngamma(i,jx,jy,jz)
-            END IF
-
-            sumiap = sumiap + decay_correct(i,k)*mumin(1,kk,i)*lnActivity
-
+            sumiap = sumiap + decay_correct(i,k)*mumin(np,k,i)*lnActivity(i)
           END DO
 
           silog(np,k) = (sumiap - keqmin(1,kk,jx,jy,jz))/clg
@@ -448,15 +469,7 @@ DO k = 1,nkin
 
           sumiap = 0.0D0
           DO i = 1,ncomp
-
-            ulabPrint = ulab(i)
-            IF (ulabPrint(1:3) == 'H2O' .or. ulabPrint(1:3) == 'HHO') THEN
-              lnActivity = lngamma(i,jx,jy,jz)
-            ELSE
-              lnActivity = sp(i,jx,jy,jz) + lngamma(i,jx,jy,jz)
-            END IF
-
-            sumiap = sumiap + muminTMP(np,jj,i)*lnActivity
+            sumiap = sumiap + decay_correct(i,k)*mumin(np,k,i)*lnActivity(i)
           END DO
 
           silog(np,k) = (sumiap - keqminTMP(np,jj) - BQ_min(np,jj)/(rgas*Tk))/clg    !!  BQ in kJ/e-mole
@@ -468,15 +481,7 @@ DO k = 1,nkin
 
           sumiap = 0.0D0
           DO i = 1,ncomp
-
-            ulabPrint = ulab(i)
-            IF (ulabPrint(1:3) == 'H2O' .or. ulabPrint(1:3) == 'HHO') THEN
-              lnActivity = lngamma(i,jx,jy,jz)
-            ELSE
-              lnActivity = sp(i,jx,jy,jz) + lngamma(i,jx,jy,jz)
-            END IF
-
-            sumiap = sumiap + decay_correct(i,k)*mumin(np,k,i)*lnActivity
+            sumiap = sumiap + decay_correct(i,k)*mumin(np,k,i)*lnActivity(i)
           END DO
 
 
@@ -1077,6 +1082,10 @@ DO k = 1,nkin
                 END DO
                 CALL DiffusionRateMax(ncomp,total,nu,diff,blength, &
                   limit_component,rdiffmax,ilim)
+                IF (cache_nrate > 0) THEN
+                  cache_rdiffmax(np,k) = rdiffmax
+                  cache_ilim(np,k) = ilim
+                END IF
 
                 ks = rate0(np,k)*actenergy(np,k)*pre_rmin(np,k)
                 rsurf = ks*AffinityTerm
@@ -1156,4 +1165,4 @@ blk_reaction_timing: BLOCK
 END BLOCK blk_reaction_timing
 
 RETURN
-END SUBROUTINE reaction
+END SUBROUTINE reaction_with_diffusion_cache

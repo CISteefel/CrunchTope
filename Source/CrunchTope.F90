@@ -3699,18 +3699,20 @@ END IF
 !!!      WRITE(*,*) ' Other overhead            = ', assemble_wall_time - &
 !!!          local_wall_total - insert_wall_total - final_wall_total
       WRITE(*,*) ' Total AssembleGlobal time = ', assemble_wall_time
+      
+
       WRITE(*,*) ' FxTopeGlobal time         = ', fx_wall_total
       WRITE(*,*) ' Ionic strength/H2O time   = ', ion_water_wall_total
       WRITE(*,*) ' Reaction/kinetics calls   = ', reaction_calls_wall_total
-!!!      WRITE(*,*) ' reaction                  = ', reaction_call_wall_total
-!!!      WRITE(*,*) ' jacmin                    = ', jacmin_call_wall_total
-!!!      WRITE(*,*) ' reactkin                  = ', reactkin_call_wall_total
-!!!      WRITE(*,*) ' jacrkin                   = ', jacrkin_call_wall_total
-!!!      WRITE(*,*) ' Neighbor alf blocks       = ', neighbor_alf_wall_total
-!!!      WRITE(*,*) ' Primary species/alf loop  = ', primary_alf_wall_total
-!!!      WRITE(*,*) ' Remaining local time      = ', &
-!!!           local_wall_total - fx_wall_total - ion_water_wall_total - &
-!!!           reaction_calls_wall_total - neighbor_alf_wall_total - primary_alf_wall_total
+      WRITE(*,*) ' reaction                  = ', reaction_call_wall_total
+      WRITE(*,*) ' jacmin                    = ', jacmin_call_wall_total
+      WRITE(*,*) ' reactkin                  = ', reactkin_call_wall_total
+      WRITE(*,*) ' jacrkin                   = ', jacrkin_call_wall_total
+      WRITE(*,*) ' Neighbor alf blocks       = ', neighbor_alf_wall_total
+      WRITE(*,*) ' Primary species/alf loop  = ', primary_alf_wall_total
+      WRITE(*,*) ' Remaining local time      = ', &
+           local_wall_total - fx_wall_total - ion_water_wall_total - &
+           reaction_calls_wall_total - neighbor_alf_wall_total - primary_alf_wall_total
       WRITE(*,*) ' Other local computation   = ', &
            local_wall_total - fx_wall_total - ion_water_wall_total
       WRITE(*,*)

@@ -128,26 +128,31 @@ export PETSC_ARCH=oneAPI-noMPI-opt
 And then, run the command below to get a Debug version of PETSC:
 
 ```
-./configure PETSC_ARCH=oneAPI-noMPI-opt \
---with-cc=/cygdrive/c/software/petsc/lib/petsc/bin/win32fe/win32fe_icx \
---with-fc=/cygdrive/c/software/petsc/lib/petsc/bin/win32fe/win32fe_ifx \
---with-cxx=0 \
---with-mpi=0 \
---download-fblaslapack \
---with-debugging=1 \
---with-shared-libraries=0 
+./configure \
+  PETSC_ARCH=nompi-oneAPI-dbg \
+  --with-cc=icx \
+  --with-cxx=icx \
+  --with-fc=ifx \
+  --with-mpi=0 \
+  --download-fblaslapack \
+  --with-debugging=1 \
+  --with-shared-libraries=0
 ```
-If you are not into debugging PETSC (not recommended for Earth and Environmental Scientists), then just go for the optimized build of PETSc (the difference here is the "--with-debugging=0").
+If you are not into debugging PETSC (not recommended for Earth and Environmental scientists), then just go for the optimized build of PETSc (the difference here is the "--with-debugging=0").
 
 ```
-./configure PETSC_ARCH=oneAPI-noMPI-opt \
---with-cc=/cygdrive/c/software/petsc/lib/petsc/bin/win32fe/win32fe_icx \
---with-fc=/cygdrive/c/software/petsc/lib/petsc/bin/win32fe/win32fe_ifx \
---with-cxx=0 \
---with-mpi=0 \
---download-fblaslapack \
---with-debugging=0 \
---with-shared-libraries=0 
+./configure \
+  PETSC_ARCH=nompi-oneAPI-opt \
+  --with-cc=icx \
+  --with-cxx=icx \
+  --with-fc=ifx \
+  --with-mpi=0 \
+  --download-fblaslapack \
+  --with-debugging=0 \
+  --with-shared-libraries=0 \
+  COPTFLAGS="-O3" \
+  CXXOPTFLAGS="-O3" \
+  FOPTFLAGS="-O3"
 ```
 
 ### Build PETSc libraries

@@ -43,6 +43,19 @@
 !!!      ****************************************
 
 SUBROUTINE jacmin(ncomp,nspec,nexchange,nsurf,nkin,nrct,jx,jy,jz,ikph,iko2,time,round)
+  USE crunchtype, ONLY: DP,I4B
+  IMPLICIT NONE
+  INTEGER(I4B), INTENT(IN) :: ncomp,nspec,nexchange,nsurf,nkin,nrct,jx,jy,jz,ikph,iko2,round
+  REAL(DP), INTENT(IN) :: time
+  REAL(DP) :: cache_rdiffmax(0,nkin)
+  INTEGER(I4B) :: cache_ilim(0,nkin)
+
+  CALL jacmin_with_diffusion_cache(ncomp,nspec,nexchange,nsurf,nkin,nrct,jx,jy,jz,ikph,iko2,time,round, &
+    0_I4B,cache_rdiffmax,cache_ilim)
+END SUBROUTINE jacmin
+
+SUBROUTINE jacmin_with_diffusion_cache(ncomp,nspec,nexchange,nsurf,nkin,nrct,jx,jy,jz,ikph,iko2,time,round, &
+    cache_nrate,cache_rdiffmax,cache_ilim)
 USE crunchtype
 USE runtime
 USE params
@@ -199,6 +212,9 @@ CHARACTER (LEN=3)                                               :: ulabPrint
 INTEGER(I4B)                                         :: id
 
 !!! Diffusion limitation of rate
+INTEGER(I4B), INTENT(IN) :: cache_nrate
+REAL(DP), INTENT(IN) :: cache_rdiffmax(cache_nrate,nkin)
+INTEGER(I4B), INTENT(IN) :: cache_ilim(cache_nrate,nkin)
 REAL(DP)             :: total(ncomp)
 REAL(DP)             :: nu(ncomp)
 REAL(DP)             :: diff
@@ -309,11 +325,10 @@ DO k = 1,nkin
 
   ELSE   !! Case where Jacobian of mineral reactions are calculated (block above skips all computation of Jacobian)
 
-    jac_pre = 0.0d0
-
     DO np = 1,nreactmin(k)
 
       IF (surf(np,k) == 0.0D0 .OR. imintype(np,k) == 9) CYCLE
+      jac_pre(:,np) = 0.0d0
       jac_sat = 0.0d0
 
 !***********  What surface area to use ************************
@@ -898,12 +913,19 @@ DO k = 1,nkin
               IF (UseDiffusionLimit .AND. silog(np,k) > 0.0D0 .AND. &
                   ANY(imintype(np,k) == [1, 4, 12, 13])) THEN
 
-                DO i = 1,ncomp
-                  nu(i) = mumin(np,k,i)
-                  total(i) = sn(i,jx,jy,jz)
-                END DO
-                CALL DiffusionRateMax(ncomp,total,nu,diff,blength, &
-                  limit_component,rdiffmax,ilim)
+                ilim = -1
+                IF (cache_nrate > 0) THEN
+                  ilim = cache_ilim(np,k)
+                  IF (ilim >= 0) rdiffmax = cache_rdiffmax(np,k)
+                END IF
+                IF (ilim < 0) THEN
+                  DO i = 1,ncomp
+                    nu(i) = mumin(np,k,i)
+                    total(i) = sn(i,jx,jy,jz)
+                  END DO
+                  CALL DiffusionRateMax(ncomp,total,nu,diff,blength, &
+                    limit_component,rdiffmax,ilim)
+                END IF
 
                 ks = rate0(np,k)*actenergy(np,k)*pre_rmin(np,k)
                 rsurf = ks*AffinityTerm
@@ -974,5 +996,5 @@ CONTAINS
       END IF
     END IF
   END SUBROUTINE jm_concentration
-END SUBROUTINE jacmin
+END SUBROUTINE jacmin_with_diffusion_cache
 !  ***************************************************************

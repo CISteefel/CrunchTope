@@ -43,7 +43,7 @@
 !!!      ****************************************  
 
 SUBROUTINE GraphicsKaleidagraph(ncomp,nrct,nkin,nspec,ngas,nexchange,nexch_sec,nsurf,nsurf_sec,  &
-    ndecay,ikin,nx,ny,nz,realtime,nn,nint,ikmast,ikph,delt,jpor)
+    ndecay,ikin,igamma,nx,ny,nz,realtime,nn,nint,ikmast,ikph,delt,jpor)
 USE crunchtype
 USE params
 USE runtime
@@ -86,6 +86,7 @@ INTEGER(I4B), INTENT(IN)                           :: ndecay
 INTEGER(I4B), INTENT(IN)                           :: nsurf
 INTEGER(I4B), INTENT(IN)                           :: nsurf_sec
 INTEGER(I4B), INTENT(IN)                           :: ikin
+INTEGER(I4B), INTENT(IN)                           :: igamma
 INTEGER(I4B), INTENT(IN)                           :: nkin
 INTEGER(I4B), INTENT(IN)                           :: nexchange
 INTEGER(I4B), INTENT(IN)                           :: nexch_sec

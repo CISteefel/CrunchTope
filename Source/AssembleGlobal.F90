@@ -66,6 +66,10 @@ USE petscmat
 !**************************** End PETSc include statements **************
 IMPLICIT NONE
 
+INTEGER(I4B) :: cache_nrate
+REAL(DP), ALLOCATABLE :: cache_rdiffmax(:,:)
+INTEGER(I4B), ALLOCATABLE :: cache_ilim(:,:)
+
 INTEGER, PARAMETER :: JAC_WEST = 1
 INTEGER, PARAMETER :: JAC_CENTER = 2
 INTEGER, PARAMETER :: JAC_EAST = 3
@@ -215,7 +219,6 @@ INTEGER(I4B)                                   :: ksp
 REAL(DP)                                       :: IonicStrength
 REAL(DP)                                       :: ChargeSum
 REAL(DP)                                       :: TotalMoles
-REAL(DP)                                       :: sumder
 REAL(DP)                                       :: gammaH2O
 REAL(DP)                                       :: CheckH2O
 INTEGER(I4B)                                   :: icomp2
@@ -422,6 +425,11 @@ END IF
 END BLOCK blk_boundary_diffusion
 !!!  ***** Nernst-Planck ******
 
+! Reuse the scratch arrays for each cell. reaction resets the cached indices.
+cache_nrate = 0
+IF (UseDiffusionLimit .AND. nrct > 0) cache_nrate = SIZE(rmin,1)
+ALLOCATE(cache_rdiffmax(cache_nrate,nkin),cache_ilim(cache_nrate,nkin))
+
 jz = 1
 loop_grid_y: DO jy = 1,ny
   DO jx = 1,nx
@@ -507,13 +515,15 @@ loop_grid_y: DO jy = 1,ny
     CALL SYSTEM_CLOCK(COUNT=reaction_start)
     IF (nrct > 0) THEN
       CALL SYSTEM_CLOCK(COUNT=individual_start)
-      CALL reaction(ncomp,nkin,nrct,nspec,nexchange,nsurf,ndecay,jx,jy,jz,ikph,iko2,delt,time)
+      CALL reaction_with_diffusion_cache(ncomp,nkin,nrct,nspec,nexchange,nsurf,ndecay,jx,jy,jz,ikph,iko2,delt,time, &
+        cache_nrate,cache_rdiffmax,cache_ilim)
       CALL SYSTEM_CLOCK(COUNT=individual_end)
       reaction_call_wall_total = reaction_call_wall_total + &
         REAL(individual_end-individual_start,REAL64)/REAL(count_rate,REAL64)
       round = 1
       CALL SYSTEM_CLOCK(COUNT=individual_start)
-      CALL jacmin(ncomp,nspec,nexchange,nsurf,nkin,nrct,jx,jy,jz,ikph,iko2,time,round)
+      CALL jacmin_with_diffusion_cache(ncomp,nspec,nexchange,nsurf,nkin,nrct,jx,jy,jz,ikph,iko2,time,round, &
+        cache_nrate,cache_rdiffmax,cache_ilim)
       CALL SYSTEM_CLOCK(COUNT=individual_end)
       jacmin_call_wall_total = jacmin_call_wall_total + &
         REAL(individual_end-individual_start,REAL64)/REAL(count_rate,REAL64)
@@ -1262,27 +1272,43 @@ loop_grid_y: DO jy = 1,ny
     DO i = 1,ncomp
       ind = (j-1)*(neqn) + i
       
+      sumrct = 0.0d0
+      sumrd = 0.0d0
+
+      ! Accumulate the mineral residual and Jacobian in the same rate-entry order.
       IF (nradmax > 0) THEN
-        sumrct = 0.0
         DO k = 1,nkin
           DO np = 1,nreactmin(k)
-            IF (rmin(np,k) >= 0.0) then
+            IF (rmin(np,k) >= 0.0) THEN
               sumrct = sumrct + decay_correct(i,k)*mumin(np,k,i)*rmin(np,k)
+              IF (mumin(np,k,i) /= 0.0) THEN
+                DO i2 = 1,ncomp+nexchange+nsurf
+                  sumrd(i2) = sumrd(i2) + decay_correct(i,k)*mumin(np,k,i)*jac_rmin(i2,np,k)
+                END DO
+              END IF
             ELSE
               sumrct = sumrct + decay_correct(i,k)*mumin_decay(np,k,i,jx,jy,jz)*rmin(np,k)
+              IF (mumin(np,k,i) /= 0.0) THEN
+                DO i2 = 1,ncomp+nexchange+nsurf
+                  sumrd(i2) = sumrd(i2) + decay_correct(i,k)*mumin_decay(np,k,i,jx,jy,jz)*jac_rmin(i2,np,k)
+                END DO
+              END IF
             END IF
           END DO
         END DO
       ELSE
-        sumrct = 0.0d0
         DO k = 1,nkin
           DO np = 1,nreactmin(k)
             sumrct = sumrct + mumin(np,k,i)*rmin(np,k)
-!!!            sumrct = sumrct + decay_correct(i,k)*mumin(np,k,i)*rmin(np,k)
+            IF (mumin(np,k,i) /= 0.0) THEN
+              DO i2 = 1,ncomp+nexchange+nsurf
+                sumrd(i2) = sumrd(i2) + decay_correct(i,k)*mumin(np,k,i)*jac_rmin(i2,np,k)
+              END DO
+            END IF
           END DO
         END DO
-      ENDIF
-      
+      END IF
+
       sumkin = 0.0
       DO ir = 1,ikin
         sumkin = sumkin - mukin(ir,i)*raq_tot(ir,jx,jy,jz)
@@ -1293,37 +1319,7 @@ loop_grid_y: DO jy = 1,ny
       fxx(ind) = fxx(ind) + MultiplyCell*(sumrct + 0.5*(satl+satlold)*xgram(jx,jy,jz)*portemp*rotemp*sumkin)
 !!!      fxx(ind) = fxx(ind) + MultiplyCell*(sumrct)
       
-      sumrd = 0.0d0
       sumjackin = 0.0d0
-      
-      IF (nradmax > 0) THEN
-        DO k = 1,nkin
-          DO np = 1,nreactmin(k)
-            IF (mumin(np,k,i) /= 0.0) THEN
-              IF (rmin(np,k) >= 0.0) THEN
-                DO i2 = 1,ncomp+nexchange+nsurf
-                  sumrd(i2) = sumrd(i2) + decay_correct(i,k)*mumin(np,k,i)*jac_rmin(i2,np,k)
-                END DO
-              ELSE
-                DO i2 = 1,ncomp+nexchange+nsurf
-                  sumrd(i2) = sumrd(i2) + decay_correct(i,k)*mumin_decay(np,k,i,jx,jy,jz)*jac_rmin(i2,np,k)
-                END DO
-              END IF 
-            END IF
-          END DO
-        END DO
-      ELSE
-        DO k = 1,nkin
-          DO np = 1,nreactmin(k)
-            IF (mumin(np,k,i) /= 0.0) THEN
-              DO i2 = 1,ncomp+nexchange+nsurf
-                sumrd(i2) = sumrd(i2) + decay_correct(i,k)*mumin(np,k,i)*jac_rmin(i2,np,k)         
-              END DO
-            END IF
-          END DO
-        END DO
-      END IF
-
       DO ir = 1,ikin
         IF (mukin(ir,i) /= 0.0) THEN
           DO i2 = 1,ncomp
@@ -1647,6 +1643,8 @@ loop_grid_y: DO jy = 1,ny
 !!! +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
       
     blk_solution_chemistry: BLOCK
+      REAL(DP) :: sum_charge_der, sum_water_der, secondary_derivative
+
     CALL SYSTEM_CLOCK(COUNT=chemistry_start)
 !!! --> Start of new functionality section (Ionic Strength and Activity of Water)
     
@@ -1669,46 +1667,6 @@ loop_grid_y: DO jy = 1,ny
       ind = (j-1)*(neqn) + pos_IonS
       fxx(ind) =  LOG( 0.5D0 * ChargeSum / IonicStrength)
  
-!!!  NOTE: First subscript points to residual, second to variable differentiated with respect to...
-      
-      !!! Derivative of ionic strength with respect to "icomp" primary species
-      DO icomp = 1, ncomp
-        sumder = 0D0
-        ulabPrint = ulab(icomp)
-        IF (ulabPrint(1:3) /= 'H2O' .and. ulabPrint(1:3) /= 'HHO') THEN
-          sumder = sp10(icomp,jx,jy,jz)*chg(icomp)*chg(icomp)
-          DO ksp = 1, nspec
-            nk = ksp + ncomp
-            sumder = sumder + chg(nk)*chg(nk) * deriv_conc(nk,icomp,jx,jy,jz)
-          END DO
-        END IF
-
-        der_residuals(pos_IonS,icomp) = sumder / ChargeSum
-        continue
-        
-      END DO  
-      
-!!! Derivative of ionic strength with respect to ionic strength (diagonal)
-      pos_der = ncomp + nexchange + nsurf + npot + 1     !! Diagonal element 
-      sumder = 0D0
-      DO ksp = 1, nspec
-        nk = ksp + ncomp
-        sumder = sumder + chg(nk)*chg(nk) * deriv_conc(nk,pos_der,jx,jy,jz)
-      END DO
-      der_residuals(pos_IonS,pos_der) = sumder / ChargeSum - 1.0D0
-
-
-!!! Derivative of ionic strength with respect to gamma water
-      pos_der = ncomp + nexchange + nsurf + npot + 1 + 1
-      sumder = 0D0
-      DO ksp = 1, nspec
-        nk = ksp + ncomp
-        sumder = sumder + chg(nk)*chg(nk) * deriv_conc(nk,pos_der,jx,jy,jz)
-      END DO
-      der_residuals(pos_IonS,pos_der) = sumder / ChargeSum
-      
-!!!             +++++++++++++++++++++++++++++++++
-         
 !!! --> Add in residual for activity of water
       
       der_residuals(pos_gammawater,:) = 0D0
@@ -1736,53 +1694,44 @@ loop_grid_y: DO jy = 1,ny
       end IF
       
       fxx(ind) = LOG( CheckH2O/ gammaH2O )
-        
-!!!   Derivative of activity of water (gammawater) with respect to primary species 
 
-      sumder = 0D0
+      ! First subscript is the residual; second is the variable differentiated.
       DO icomp = 1, ncomp
-
+        sum_charge_der = 0.0D0
+        sum_water_der  = 0.0D0
         ulabPrint = ulab(icomp)
-        IF (ulabPrint(1:3) /= 'H2O' .and. ulabPrint(1:3) /= 'HHO') THEN
-          
-          sumder = sp10(icomp,jx,jy,jz)
+        IF (ulabPrint(1:3) /= 'H2O' .AND. ulabPrint(1:3) /= 'HHO') THEN
+          sum_charge_der = sp10(icomp,jx,jy,jz)*chg(icomp)*chg(icomp)
+          sum_water_der  = sp10(icomp,jx,jy,jz)
           DO ksp = 1, nspec
             nk = ncomp + ksp
-            sumder = sumder + deriv_conc(nk,icomp,jx,jy,jz)
+            secondary_derivative = deriv_conc(nk,icomp,jx,jy,jz)
+            sum_charge_der = sum_charge_der + chg(nk)*chg(nk)*secondary_derivative
+            sum_water_der  = sum_water_der + secondary_derivative
           END DO
-
         END IF
-
-        der_residuals(pos_gammawater,icomp) = - 0.017D0 * sumder / (1.0D0 - 0.017D0 * TotalMoles) 
-
-      END DO  
-
-!!! Derivative of activity of water (gammawater) with respect to ionic strength
-      
-      pos_der = ncomp+nexchange+nsurf+npot + 1
-      sumder = 0D0
-      DO ksp = 1, nspec
-        nk = ncomp + ksp
-        sumder = sumder + deriv_conc(nk,pos_der,jx,jy,jz)
+        der_residuals(pos_IonS,icomp)       = sum_charge_der / ChargeSum
+        der_residuals(pos_gammawater,icomp) = -0.017D0 * sum_water_der / CheckH2O
       END DO
-      der_residuals(pos_gammawater,pos_der) = - 0.017D0 * sumder / (1.0D0 - 0.017D0 * TotalMoles)
-!!!      der_residuals(pos_gammawater,pos_der) = 0.0d0
-      
-!!! Derivative of activity of water (gammawater) with respect to gamma water (diagonal)
-      
-      pos_der = ncomp+nexchange+nsurf+npot + 1 + 1
-      sumder = 0D0
-      DO ksp = 1, nspec
-        nk = ncomp + ksp
-        sumder = sumder + deriv_conc(nk,pos_der,jx,jy,jz)
-      END DO
-      der_residuals(pos_gammawater,pos_der) = - 0.017D0 * sumder / (1.0D0 - 0.017D0 * TotalMoles) - 1.0d0
 
-      
-!!! -->  der_residuals(pos_IonS,pos_der)
-!!! -->  der_residuals(pos_gammawater,pos_der)
-    
-      
+      ! Ionic strength and water activity occupy adjacent columns.
+      DO pos_der = pos_IonS, pos_gammawater
+        sum_charge_der = 0.0D0
+        sum_water_der  = 0.0D0
+        DO ksp = 1, nspec
+          nk = ncomp + ksp
+          secondary_derivative = deriv_conc(nk,pos_der,jx,jy,jz)
+          sum_charge_der = sum_charge_der + chg(nk)*chg(nk)*secondary_derivative
+          sum_water_der  = sum_water_der + secondary_derivative
+        END DO
+        der_residuals(pos_IonS,pos_der)       = sum_charge_der / ChargeSum
+        der_residuals(pos_gammawater,pos_der) = -0.017D0 * sum_water_der / CheckH2O
+      END DO
+
+      der_residuals(pos_IonS,pos_IonS) = der_residuals(pos_IonS,pos_IonS) - 1.0D0
+      der_residuals(pos_gammawater,pos_gammawater) = &
+        der_residuals(pos_gammawater,pos_gammawater) - 1.0D0
+
 !!! ---> First, residual for ionic strength
       
       do icomp2 = 1,ncomp
