@@ -3703,7 +3703,7 @@ END IF
       WRITE(*,*) ' PETSc final assembly      = ', final_wall_total
 !!!      WRITE(*,*) ' Other overhead            = ', assemble_wall_time - &
 !!!          local_wall_total - insert_wall_total - final_wall_total
-      WRITE(*,*) ' Total AssembleGlobal time = ', assemble_wall_time
+      WRITE(*,*) ' Total AssembleGlobal time = ', assemble_wall_time   !!!
       
 
       WRITE(*,*) ' FxTopeGlobal time         = ', fx_wall_total
