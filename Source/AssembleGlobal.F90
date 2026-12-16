@@ -243,12 +243,23 @@ INTEGER(INT64) :: fx_start, fx_end, chemistry_start, chemistry_end
 INTEGER(INT64) :: reaction_start, reaction_end, neighbor_start, neighbor_end
 INTEGER(INT64) :: primary_start, primary_end, individual_start, individual_end
 
+! Sample the chemistry block on every sixteenth assembly in the common benchmark window.
+INTEGER, PARAMETER :: chemistry_sample_stride = 16, chemistry_report_call = 16000
+INTEGER(INT64), SAVE :: chemistry_sample_cells = 0_INT64
+INTEGER(INT64), SAVE :: chemistry_sample_ticks(5) = 0_INT64
+INTEGER(INT64) :: chemistry_cuts(4)
+REAL(REAL64) :: chemistry_ns_per_tick_per_cell
+LOGICAL :: sample_chemistry
+
 REAL(REAL64), SAVE :: assemble_wall_total = 0.0_REAL64
 REAL(REAL64)       :: elapsed_time
 
 CALL SYSTEM_CLOCK(COUNT_RATE=count_rate)
 CALL SYSTEM_CLOCK(COUNT=count_start)
 call_start = count_start
+
+sample_chemistry = timing_calls < chemistry_report_call .AND. &
+                   MOD(timing_calls,INT(chemistry_sample_stride,KIND(timing_calls))) == 0
 
 jz = 1
 if (delt < 1.0e-20) then
@@ -1710,6 +1721,7 @@ loop_grid_y: DO jy = 1,ny
 !!! Residual for ionic strength
       ind = (j-1)*(neqn) + pos_IonS
       fxx(ind) =  LOG( 0.5D0 * ChargeSum / IonicStrength)
+      IF (sample_chemistry) CALL SYSTEM_CLOCK(COUNT=chemistry_cuts(1))
  
 !!!  NOTE: First subscript points to residual, second to variable differentiated with respect to...
       
@@ -1748,6 +1760,7 @@ loop_grid_y: DO jy = 1,ny
         sumder = sumder + chg(nk)*chg(nk) * deriv_conc(nk,pos_der,jx,jy,jz)
       END DO
       der_residuals(pos_IonS,pos_der) = sumder / ChargeSum
+      IF (sample_chemistry) CALL SYSTEM_CLOCK(COUNT=chemistry_cuts(2))
       
 !!!             +++++++++++++++++++++++++++++++++
          
@@ -1778,6 +1791,7 @@ loop_grid_y: DO jy = 1,ny
       end IF
       
       fxx(ind) = LOG( CheckH2O/ gammaH2O )
+      IF (sample_chemistry) CALL SYSTEM_CLOCK(COUNT=chemistry_cuts(3))
         
 !!!   Derivative of activity of water (gammawater) with respect to primary species 
 
@@ -1818,6 +1832,7 @@ loop_grid_y: DO jy = 1,ny
         sumder = sumder + deriv_conc(nk,pos_der,jx,jy,jz)
       END DO
       der_residuals(pos_gammawater,pos_der) = - 0.017D0 * sumder / (1.0D0 - 0.017D0 * TotalMoles) - 1.0d0
+      IF (sample_chemistry) CALL SYSTEM_CLOCK(COUNT=chemistry_cuts(4))
 
       
 !!! -->  der_residuals(pos_IonS,pos_der)
@@ -1878,6 +1893,14 @@ loop_grid_y: DO jy = 1,ny
     CALL SYSTEM_CLOCK(COUNT=chemistry_end)
     ion_water_wall_total = ion_water_wall_total + &
       REAL(chemistry_end-chemistry_start,REAL64)/REAL(count_rate,REAL64)
+
+    IF (sample_chemistry) THEN
+      chemistry_sample_cells = chemistry_sample_cells + 1_INT64
+      chemistry_sample_ticks = chemistry_sample_ticks + &
+        [chemistry_cuts(1)-chemistry_start, chemistry_cuts(2)-chemistry_cuts(1), &
+         chemistry_cuts(3)-chemistry_cuts(2), chemistry_cuts(4)-chemistry_cuts(3), &
+         chemistry_end-chemistry_cuts(4)]
+    END IF
     END BLOCK blk_solution_chemistry
 
 !  Case where nxyz = 1
@@ -2146,6 +2169,23 @@ END DO loop_grid_y
  assemble_wall_total = assemble_wall_total + REAL(count_end-call_start,REAL64)/REAL(count_rate,REAL64)
  assemble_wall_time = assemble_wall_time + REAL(count_end-call_start,REAL64)/REAL(count_rate,REAL64)
  timing_calls = timing_calls + 1
+
+ IF (timing_calls == chemistry_report_call .AND. chemistry_sample_cells > 0_INT64) THEN
+   chemistry_ns_per_tick_per_cell = 1.0E9_REAL64 / &
+     (REAL(count_rate,REAL64)*REAL(chemistry_sample_cells,REAL64))
+   WRITE(*,'(A,I0,A,I0)') 'CHEM_PROFILE through assembly ', timing_calls, &
+                          ', sampled active cells = ', chemistry_sample_cells
+   WRITE(*,'(A,F14.2)') 'CHEM_PROFILE Ionic-strength residual/setup (ns/cell) = ', &
+     REAL(chemistry_sample_ticks(1),REAL64)*chemistry_ns_per_tick_per_cell
+   WRITE(*,'(A,F14.2)') 'CHEM_PROFILE Ionic-strength derivatives (ns/cell)    = ', &
+     REAL(chemistry_sample_ticks(2),REAL64)*chemistry_ns_per_tick_per_cell
+   WRITE(*,'(A,F14.2)') 'CHEM_PROFILE Water-activity residual (ns/cell)       = ', &
+     REAL(chemistry_sample_ticks(3),REAL64)*chemistry_ns_per_tick_per_cell
+   WRITE(*,'(A,F14.2)') 'CHEM_PROFILE Water-activity derivatives (ns/cell)    = ', &
+     REAL(chemistry_sample_ticks(4),REAL64)*chemistry_ns_per_tick_per_cell
+   WRITE(*,'(A,F14.2)') 'CHEM_PROFILE Jacobian copy/bookkeeping (ns/cell)     = ', &
+     REAL(chemistry_sample_ticks(5),REAL64)*chemistry_ns_per_tick_per_cell
+ END IF
  
  !!! IF (timing_calls == 1 .OR. MOD(timing_calls,100) == 0) THEN
  !!!   WRITE(*,*) "AssembleGlobal cumulative seconds (calls):", timing_calls
