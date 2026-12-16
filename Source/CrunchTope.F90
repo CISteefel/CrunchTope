@@ -373,6 +373,8 @@ REAL(DP)                                                   :: CumulativeCO2
 
 REAL(DP)                                                   :: checkValue
 
+REAL(DP)                                                   :: fused_species_jacobian_seconds
+
 REAL(DP), PARAMETER :: big = 100000.0D0
 
 CHARACTER (LEN=1)                                          :: trans
@@ -2147,8 +2149,11 @@ END DO
               CALL gammaUpdated(ncomp,nspec,nsurf,nexchange,npot,jx,jy,jz,igamma)
             end do
           end do
-          CALL species(ncomp,nspec,nsurf,nexchange,npot,nx,ny,nz,time)
-          CALL jacobian(ncomp,nspec,nsurf,nexchange,npot,nx,ny,nz)
+!!!          CALL species(ncomp,nspec,nsurf,nexchange,npot,nx,ny,nz,time)
+!!!          CALL jacobian(ncomp,nspec,nsurf,nexchange,npot,nx,ny,nz)
+          
+          CALL species_jacobian(ncomp,nspec,nsurf,nexchange,npot,nx,ny,nz, &
+                     fused_species_jacobian_seconds)
 
           jz = 1
           DO jy = 1,ny
@@ -3710,6 +3715,10 @@ END IF
       WRITE(*,*) ' jacrkin                   = ', jacrkin_call_wall_total
       WRITE(*,*) ' Neighbor alf blocks       = ', neighbor_alf_wall_total
       WRITE(*,*) ' Primary species/alf loop  = ', primary_alf_wall_total
+      WRITE(*,*) ' species_wall_time         = ', species_wall_time
+      WRITE(*,*) ' jacobian_wall_time        = ', jacobian_wall_time
+      
+      WRITE(*,*) ' fused_species_jacobian_s  = ', fused_species_jacobian_seconds
       WRITE(*,*) ' Remaining local time      = ', &
            local_wall_total - fx_wall_total - ion_water_wall_total - &
            reaction_calls_wall_total - neighbor_alf_wall_total - primary_alf_wall_total

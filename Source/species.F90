@@ -63,97 +63,134 @@ INTEGER(I4B), INTENT(IN)                                    :: ny
 INTEGER(I4B), INTENT(IN)                                    :: nz
 REAL(DP),     INTENT(IN)                                    :: time 
 
-!  Internal variables and arrays
-
-INTEGER(I4B)                                                :: ksp
-INTEGER(I4B)                                                :: icomp
-INTEGER(I4B)                                                :: nk
-INTEGER(I4B)                                                :: jx
-INTEGER(I4B)                                                :: jy
-INTEGER(I4B)                                                :: jz
-
-
-INTEGER(I4B)                                                :: ik
-
-CHARACTER (LEN=3)                                           :: ulabPrint
-
-INTEGER(I4B)                                                :: kk
-REAL(DP)                                                    :: sum
-REAL(DP)                                                    :: sumderiv_gamma
-INTEGER(I4B)                                                :: pos_der
-
 INTEGER(INT64) :: count_start, count_end, count_rate
-
-REAL(REAL64), SAVE :: species_wall_total = 0.0_REAL64
-REAL(REAL64)       :: elapsed_time
+REAL(REAL64) :: elapsed_time
 
 CALL SYSTEM_CLOCK(COUNT_RATE=count_rate)
 CALL SYSTEM_CLOCK(COUNT=count_start)
 
+CALL crunch_species_jacobian_grid(ncomp,nspec,nsurf,nexchange,npot,nx,ny,nz,.TRUE.,.FALSE.)
+CALL SYSTEM_CLOCK(COUNT=count_end)
+elapsed_time = REAL(count_end-count_start,REAL64) / REAL(count_rate,REAL64)
+species_wall_time = species_wall_time + elapsed_time
+END SUBROUTINE species
+
+SUBROUTINE species_jacobian(ncomp,nspec,nsurf,nexchange,npot,nx,ny,nz,combined_wall_time)
+USE crunchtype
+USE, INTRINSIC :: ISO_FORTRAN_ENV, ONLY: INT64, REAL64
+IMPLICIT NONE
+
+INTEGER(I4B), INTENT(IN) :: ncomp,nspec,nsurf,nexchange,npot,nx,ny,nz
+REAL(DP), INTENT(OUT) :: combined_wall_time
+REAL(REAL64), SAVE :: combined_total = 0.0_REAL64
+INTEGER(INT64) :: count_start, count_end, count_rate
+REAL(REAL64) :: elapsed_time
+
+CALL SYSTEM_CLOCK(COUNT_RATE=count_rate)
+CALL SYSTEM_CLOCK(COUNT=count_start)
+
+CALL crunch_species_jacobian_grid(ncomp,nspec,nsurf,nexchange,npot,nx,ny,nz,.TRUE.,.TRUE.)
+CALL SYSTEM_CLOCK(COUNT=count_end)
+elapsed_time = REAL(count_end-count_start,REAL64) / REAL(count_rate,REAL64)
+combined_total = combined_total + elapsed_time
+combined_wall_time = combined_total
+END SUBROUTINE species_jacobian
+
+SUBROUTINE crunch_species_jacobian_grid(ncomp,nspec,nsurf,nexchange,npot,nx,ny,nz,update_species,update_fjac)
+USE crunchtype
+USE params
+USE concentration
+USE medium
+USE solver
+IMPLICIT NONE
+
+INTEGER(I4B), INTENT(IN) :: ncomp,nspec,nsurf,nexchange,npot,nx,ny,nz
+LOGICAL, INTENT(IN) :: update_species, update_fjac
+INTEGER(I4B) :: jx, jy, jz, ksp, ik, icomp, pos_der, pos_IonS, pos_gammawater, i, i2
+REAL(DP) :: sum, sumderiv_gamma, spec_conc, mutemp
+
+! Clear the complete array, including entries outside the interior grid.
+IF (update_fjac) fjac = 0.0D0
+pos_IonS = ncomp + nexchange + nsurf + npot + 1
+pos_gammawater = pos_IonS + 1
+
 DO jz = 1,nz
   DO jy = 1,ny
     DO jx = 1,nx
+      IF (update_species) THEN
+        deriv_conc(:,:,jx,jy,jz) = 0D0
 
-      deriv_conc(:,:,jx,jy,jz) = 0D0
-
-      ! Primary-species diagonal derivatives.
-      deriv_conc(ikh2o,ikh2o,jx,jy,jz) = 1.0D0
-      DO icomp = 1,ncomp
-        IF (icomp == ikh2o) CYCLE
-        deriv_conc(icomp,icomp,jx,jy,jz) = sp10(icomp,jx,jy,jz)
-      END DO
+        ! Primary-species diagonal derivatives.
+        deriv_conc(ikh2o,ikh2o,jx,jy,jz) = 1.0D0
+        DO icomp = 1,ncomp
+          IF (icomp == ikh2o) CYCLE
+          deriv_conc(icomp,icomp,jx,jy,jz) = sp10(icomp,jx,jy,jz)
+        END DO
+      END IF
 
       DO ksp = 1,nspec
         ik = ksp + ncomp
 
-        sum = 0.0D0
-        sum = sum + muaq(ksp,ikh2o) * lngammawater(jx,jy,jz)
+        IF (update_species) THEN
+          sum = 0.0D0
+          sum = sum + muaq(ksp,ikh2o) * lngammawater(jx,jy,jz)
 
-        DO icomp = 1,ncomp
-          IF (icomp == ikh2o) CYCLE
-          sum = sum + muaq(ksp,icomp) * (sp(icomp,jx,jy,jz) + lngamma(icomp,jx,jy,jz))
-        END DO
+          DO icomp = 1,ncomp
+            IF (icomp == ikh2o) CYCLE
+            sum = sum + muaq(ksp,icomp) * (sp(icomp,jx,jy,jz) + lngamma(icomp,jx,jy,jz))
+          END DO
 
-        sp(ik,jx,jy,jz) = keqaq(ksp,jx,jy,jz) - lngamma(ik,jx,jy,jz) + sum
-        sp10(ik,jx,jy,jz) = DEXP(sp(ik,jx,jy,jz))
+          sp(ik,jx,jy,jz) = keqaq(ksp,jx,jy,jz) - lngamma(ik,jx,jy,jz) + sum
+          sp10(ik,jx,jy,jz) = DEXP(sp(ik,jx,jy,jz))
 
-        ! Water-activity and primary-variable derivatives.
-        pos_der = ncomp + nexchange + nsurf + npot + 1 + 1
-        deriv_conc(ik,pos_der,jx,jy,jz) = muaq(ksp,ikh2o) * sp10(ik,jx,jy,jz)
+          ! Water-activity and primary-variable derivatives.
+          pos_der = ncomp + nexchange + nsurf + npot + 1 + 1
+          deriv_conc(ik,pos_der,jx,jy,jz) = muaq(ksp,ikh2o) * sp10(ik,jx,jy,jz)
 
-        DO icomp = 1, ncomp
-          IF (icomp == ikh2o) CYCLE
-          deriv_conc(ik,icomp,jx,jy,jz) = sp10(ik,jx,jy,jz) * muaq(ksp,icomp)
-        END DO
+          DO icomp = 1, ncomp
+            IF (icomp == ikh2o) CYCLE
+            deriv_conc(ik,icomp,jx,jy,jz) = sp10(ik,jx,jy,jz) * muaq(ksp,icomp)
+          END DO
 
-        ! Ionic-strength derivative.
-        pos_der = ncomp + nexchange + nsurf + npot + 1
-        sumderiv_gamma = 0.0D0
-        DO icomp = 1,ncomp
-          IF (icomp == ikh2o) CYCLE
-          sumderiv_gamma = sumderiv_gamma + &
-            muaq(ksp,icomp) / gamma(icomp,jx,jy,jz) * deriv_gamma(icomp,pos_der,jx,jy,jz)
-        END DO
-        deriv_conc(ik,pos_der,jx,jy,jz) = sp10(ik,jx,jy,jz) * &
-          (sumderiv_gamma - deriv_gamma(ik,pos_der,jx,jy,jz) / gamma(ik,jx,jy,jz))
+          ! Ionic-strength derivative.
+          pos_der = ncomp + nexchange + nsurf + npot + 1
+          sumderiv_gamma = 0.0D0
+          DO icomp = 1,ncomp
+            IF (icomp == ikh2o) CYCLE
+            sumderiv_gamma = sumderiv_gamma + &
+              muaq(ksp,icomp) / gamma(icomp,jx,jy,jz) * deriv_gamma(icomp,pos_der,jx,jy,jz)
+          END DO
+          deriv_conc(ik,pos_der,jx,jy,jz) = sp10(ik,jx,jy,jz) * &
+            (sumderiv_gamma - deriv_gamma(ik,pos_der,jx,jy,jz) / gamma(ik,jx,jy,jz))
+        END IF
+
+        IF (update_fjac) THEN
+          spec_conc = sp10(ik,jx,jy,jz)
+          DO i = 2,ncomp
+            mutemp = muaq(ksp,i)
+            IF (mutemp /= 0.0) THEN
+              DO i2 = 1,ncomp
+                IF (i2 == ikh2o) CYCLE
+                fjac(i2,i,jx,jy,jz) = fjac(i2,i,jx,jy,jz) +           &
+                   mutemp*muaq(ksp,i2)*spec_conc
+              END DO
+              fjac(pos_IonS,i,jx,jy,jz) = fjac(pos_IonS,i,jx,jy,jz)  &
+                 + mutemp*deriv_conc(ik,pos_IonS,jx,jy,jz)
+              fjac(pos_gammawater,i,jx,jy,jz) = fjac(pos_gammawater,i,jx,jy,jz)  &
+                 + mutemp*deriv_conc(ik,pos_gammawater,jx,jy,jz)
+            END IF
+          END DO
+        END IF
       END DO
 
-    !!! End of loop of nx, ny, and nz
-    END DO 
+      IF (update_fjac) THEN
+        fjac(1,1,jx,jy,jz) = sp10(1,jx,jy,jz)
+      
+        DO i = 2,ncomp
+          fjac(i,i,jx,jy,jz) = fjac(i,i,jx,jy,jz) + sp10(i,jx,jy,jz)
+        END DO
+      END IF
+    END DO
   END DO
 END DO
-
-
-! End wall-clock measurement
-CALL SYSTEM_CLOCK(COUNT=count_end)
-
-elapsed_time = REAL(count_end-count_start, REAL64) / &
-               REAL(count_rate, REAL64)
-
-species_wall_total = species_wall_total + elapsed_time
-species_wall_time  = species_wall_time + elapsed_time
-
-RETURN
-END SUBROUTINE species
-
-!  **************************************************************
+END SUBROUTINE crunch_species_jacobian_grid
