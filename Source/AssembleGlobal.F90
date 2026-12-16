@@ -219,6 +219,7 @@ INTEGER(I4B)                                   :: ksp
 REAL(DP)                                       :: IonicStrength
 REAL(DP)                                       :: ChargeSum
 REAL(DP)                                       :: TotalMoles
+REAL(DP)                                       :: sumder
 REAL(DP)                                       :: gammaH2O
 REAL(DP)                                       :: CheckH2O
 INTEGER(I4B)                                   :: icomp2
@@ -1643,13 +1644,56 @@ loop_grid_y: DO jy = 1,ny
 !!! +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
       
     blk_solution_chemistry: BLOCK
-      REAL(DP) :: sum_charge_der, sum_water_der, secondary_derivative
+
+      ! Diagnostic target. timing_calls counts completed AssembleGlobal calls.
+      INTEGER, PARAMETER :: probe_call = 100
+      INTEGER :: probe_unit, probe_status, probe_species
+      INTEGER(I4B) :: probe_shape(4)
+      REAL(DP) :: probe_time, probe_delt
+      CHARACTER(LEN=16) :: probe_mode
+      CHARACTER(LEN=4096) :: probe_path
 
     CALL SYSTEM_CLOCK(COUNT=chemistry_start)
 !!! --> Start of new functionality section (Ionic Strength and Activity of Water)
     
       pos_IonS       = ncomp + nexchange + nsurf + npot + 1
       pos_gammawater = ncomp + nexchange + nsurf + npot + 1 + 1
+
+      probe_mode = ''
+      IF (jx == 2 .AND. jy == 2 .AND. jz == 1 .AND. timing_calls == probe_call - 1) THEN
+        CALL GET_ENVIRONMENT_VARIABLE('CRUNCH_CHEM_PROBE', probe_mode, STATUS=probe_status)
+        IF (probe_status == -1) ERROR STOP 'CRUNCH_CHEM_PROBE value too long'
+      END IF
+
+      IF (probe_mode == 'capture' .OR. probe_mode == 'replay') THEN
+        CALL GET_ENVIRONMENT_VARIABLE('CRUNCH_CHEM_SNAPSHOT', probe_path, STATUS=probe_status)
+        IF (probe_status /= 0 .OR. LEN_TRIM(probe_path) == 0) ERROR STOP 'Set CRUNCH_CHEM_SNAPSHOT'
+        probe_species = ncomp + nspec
+
+        IF (probe_mode == 'capture') THEN
+          OPEN(NEWUNIT=probe_unit, FILE=probe_path, STATUS='new', ACTION='write', &
+               ACCESS='stream', FORM='unformatted')
+          WRITE(probe_unit) ncomp, nspec, pos_IonS, pos_gammawater, time, delt
+          WRITE(probe_unit) sion(jx,jy,jz), lngammawater(jx,jy,jz)
+          WRITE(probe_unit) ulab(1:probe_species), chg(1:probe_species), sp10(1:probe_species,jx,jy,jz)
+          WRITE(probe_unit) deriv_conc(ncomp+1:probe_species,1:ncomp,jx,jy,jz), &
+                            deriv_conc(ncomp+1:probe_species,pos_IonS:pos_gammawater,jx,jy,jz)
+          probe_time = time
+          probe_delt = delt
+        ELSE
+          OPEN(NEWUNIT=probe_unit, FILE=probe_path, STATUS='old', ACTION='read', &
+               ACCESS='stream', FORM='unformatted')
+          READ(probe_unit) probe_shape, probe_time, probe_delt
+          IF (ANY(probe_shape /= [ncomp,nspec,pos_IonS,pos_gammawater])) ERROR STOP 'Snapshot dimensions differ'
+          READ(probe_unit) sion(jx,jy,jz), lngammawater(jx,jy,jz)
+          READ(probe_unit) ulab(1:probe_species), chg(1:probe_species), sp10(1:probe_species,jx,jy,jz)
+          READ(probe_unit) deriv_conc(ncomp+1:probe_species,1:ncomp,jx,jy,jz), &
+                           deriv_conc(ncomp+1:probe_species,pos_IonS:pos_gammawater,jx,jy,jz)
+        END IF
+        CLOSE(probe_unit)
+      ELSE IF (LEN_TRIM(probe_mode) /= 0) THEN
+        ERROR STOP 'CRUNCH_CHEM_PROBE must be capture or replay'
+      END IF
       
 !!! --> Add in residual for Ionic Strength
        
@@ -1667,6 +1711,46 @@ loop_grid_y: DO jy = 1,ny
       ind = (j-1)*(neqn) + pos_IonS
       fxx(ind) =  LOG( 0.5D0 * ChargeSum / IonicStrength)
  
+!!!  NOTE: First subscript points to residual, second to variable differentiated with respect to...
+      
+      !!! Derivative of ionic strength with respect to "icomp" primary species
+      DO icomp = 1, ncomp
+        sumder = 0D0
+        ulabPrint = ulab(icomp)
+        IF (ulabPrint(1:3) /= 'H2O' .and. ulabPrint(1:3) /= 'HHO') THEN
+          sumder = sp10(icomp,jx,jy,jz)*chg(icomp)*chg(icomp)
+          DO ksp = 1, nspec
+            nk = ksp + ncomp
+            sumder = sumder + chg(nk)*chg(nk) * deriv_conc(nk,icomp,jx,jy,jz)
+          END DO
+        END IF
+
+        der_residuals(pos_IonS,icomp) = sumder / ChargeSum
+        continue
+        
+      END DO  
+      
+!!! Derivative of ionic strength with respect to ionic strength (diagonal)
+      pos_der = ncomp + nexchange + nsurf + npot + 1     !! Diagonal element 
+      sumder = 0D0
+      DO ksp = 1, nspec
+        nk = ksp + ncomp
+        sumder = sumder + chg(nk)*chg(nk) * deriv_conc(nk,pos_der,jx,jy,jz)
+      END DO
+      der_residuals(pos_IonS,pos_der) = sumder / ChargeSum - 1.0D0
+
+
+!!! Derivative of ionic strength with respect to gamma water
+      pos_der = ncomp + nexchange + nsurf + npot + 1 + 1
+      sumder = 0D0
+      DO ksp = 1, nspec
+        nk = ksp + ncomp
+        sumder = sumder + chg(nk)*chg(nk) * deriv_conc(nk,pos_der,jx,jy,jz)
+      END DO
+      der_residuals(pos_IonS,pos_der) = sumder / ChargeSum
+      
+!!!             +++++++++++++++++++++++++++++++++
+         
 !!! --> Add in residual for activity of water
       
       der_residuals(pos_gammawater,:) = 0D0
@@ -1694,43 +1778,64 @@ loop_grid_y: DO jy = 1,ny
       end IF
       
       fxx(ind) = LOG( CheckH2O/ gammaH2O )
+        
+!!!   Derivative of activity of water (gammawater) with respect to primary species 
 
-      ! First subscript is the residual; second is the variable differentiated.
       DO icomp = 1, ncomp
-        sum_charge_der = 0.0D0
-        sum_water_der  = 0.0D0
+        sumder = 0D0
         ulabPrint = ulab(icomp)
-        IF (ulabPrint(1:3) /= 'H2O' .AND. ulabPrint(1:3) /= 'HHO') THEN
-          sum_charge_der = sp10(icomp,jx,jy,jz)*chg(icomp)*chg(icomp)
-          sum_water_der  = sp10(icomp,jx,jy,jz)
+        IF (ulabPrint(1:3) /= 'H2O' .and. ulabPrint(1:3) /= 'HHO') THEN
+          
+          sumder = sp10(icomp,jx,jy,jz)
           DO ksp = 1, nspec
             nk = ncomp + ksp
-            secondary_derivative = deriv_conc(nk,icomp,jx,jy,jz)
-            sum_charge_der = sum_charge_der + chg(nk)*chg(nk)*secondary_derivative
-            sum_water_der  = sum_water_der + secondary_derivative
+            sumder = sumder + deriv_conc(nk,icomp,jx,jy,jz)
           END DO
+
         END IF
-        der_residuals(pos_IonS,icomp)       = sum_charge_der / ChargeSum
-        der_residuals(pos_gammawater,icomp) = -0.017D0 * sum_water_der / CheckH2O
-      END DO
 
-      ! Ionic strength and water activity occupy adjacent columns.
-      DO pos_der = pos_IonS, pos_gammawater
-        sum_charge_der = 0.0D0
-        sum_water_der  = 0.0D0
-        DO ksp = 1, nspec
-          nk = ncomp + ksp
-          secondary_derivative = deriv_conc(nk,pos_der,jx,jy,jz)
-          sum_charge_der = sum_charge_der + chg(nk)*chg(nk)*secondary_derivative
-          sum_water_der  = sum_water_der + secondary_derivative
+        der_residuals(pos_gammawater,icomp) = - 0.017D0 * sumder / (1.0D0 - 0.017D0 * TotalMoles) 
+
+      END DO  
+
+!!! Derivative of activity of water (gammawater) with respect to ionic strength
+      
+      pos_der = ncomp+nexchange+nsurf+npot + 1
+      sumder = 0D0
+      DO ksp = 1, nspec
+        nk = ncomp + ksp
+        sumder = sumder + deriv_conc(nk,pos_der,jx,jy,jz)
+      END DO
+      der_residuals(pos_gammawater,pos_der) = - 0.017D0 * sumder / (1.0D0 - 0.017D0 * TotalMoles)
+!!!      der_residuals(pos_gammawater,pos_der) = 0.0d0
+      
+!!! Derivative of activity of water (gammawater) with respect to gamma water (diagonal)
+      
+      pos_der = ncomp+nexchange+nsurf+npot + 1 + 1
+      sumder = 0D0
+      DO ksp = 1, nspec
+        nk = ncomp + ksp
+        sumder = sumder + deriv_conc(nk,pos_der,jx,jy,jz)
+      END DO
+      der_residuals(pos_gammawater,pos_der) = - 0.017D0 * sumder / (1.0D0 - 0.017D0 * TotalMoles) - 1.0d0
+
+      
+!!! -->  der_residuals(pos_IonS,pos_der)
+!!! -->  der_residuals(pos_gammawater,pos_der)
+    
+      
+      ! Do not let the injected snapshot reach the solver.
+      IF (probe_mode == 'capture' .OR. probe_mode == 'replay') THEN
+        WRITE(*,'(A,4(1X,I0))') 'CHEM cell/call', jx, jy, jz, probe_call
+        WRITE(*,'(A,2(1X,ES26.17E3))') 'CHEM captured time/delt', probe_time, probe_delt
+        WRITE(*,'(A,2(1X,ES26.17E3))') 'CHEM residuals', &
+          fxx((j-1)*neqn+pos_IonS), fxx((j-1)*neqn+pos_gammawater)
+        DO probe_species = 1, neqn
+          WRITE(*,'(A,1X,I0,2(1X,ES26.17E3))') 'CHEM column', probe_species, &
+            der_residuals(pos_IonS,probe_species), der_residuals(pos_gammawater,probe_species)
         END DO
-        der_residuals(pos_IonS,pos_der)       = sum_charge_der / ChargeSum
-        der_residuals(pos_gammawater,pos_der) = -0.017D0 * sum_water_der / CheckH2O
-      END DO
-
-      der_residuals(pos_IonS,pos_IonS) = der_residuals(pos_IonS,pos_IonS) - 1.0D0
-      der_residuals(pos_gammawater,pos_gammawater) = &
-        der_residuals(pos_gammawater,pos_gammawater) - 1.0D0
+        STOP
+      END IF
 
 !!! ---> First, residual for ionic strength
       
