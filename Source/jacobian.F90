@@ -148,7 +148,9 @@ CALL SYSTEM_CLOCK(COUNT=count_end)
 elapsed_time = REAL(count_end-count_start, REAL64) / &
                REAL(count_rate, REAL64)
 
-jacobian_wall_time  = species_wall_time + elapsed_time
+! Publish the cumulative time spent in jacobian alone.
+jacobian_wall_total = jacobian_wall_total + elapsed_time
+jacobian_wall_time  = jacobian_wall_total
 
 RETURN
 END SUBROUTINE jacobian

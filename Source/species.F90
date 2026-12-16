@@ -1,17 +1,17 @@
 !!! *** Copyright Notice ***
-!!! “CrunchFlow”, Copyright (c) 2016, The Regents of the University of California, through Lawrence Berkeley National Laboratory 
-!!! (subject to receipt of any required approvals from the U.S. Dept. of Energy).  All rights reserved.
-!!! 
+!!! â€œCrunchFlowâ€, Copyright (c) 2016, The Regents of the University of California, through Lawrence Berkeley National Laboratory 
+!!! (subject to receipt of any required approvals from the U.S. Dept. of Energy).Â  All rights reserved.
+!!!Â 
 !!! If you have questions about your rights to use or distribute this software, please contact 
-!!! Berkeley Lab's Innovation & Partnerships Office at  IPO@lbl.gov.
-!!! 
-!!! NOTICE.  This Software was developed under funding from the U.S. Department of Energy and the U.S. Government 
+!!! Berkeley Lab's Innovation & Partnerships Office atÂ Â IPO@lbl.gov.
+!!!Â 
+!!! NOTICE.Â  This Software was developed under funding from the U.S. Department of Energy and the U.S. Government 
 !!! consequently retains certain rights. As such, the U.S. Government has been granted for itself and others acting 
 !!! on its behalf a paid-up, nonexclusive, irrevocable, worldwide license in the Software to reproduce, distribute copies to the public, 
 !!! prepare derivative works, and perform publicly and display publicly, and to permit other to do so.
 !!!
 !!! *** License Agreement ***
-!!! “CrunchFlow”, Copyright (c) 2016, The Regents of the University of California, through Lawrence Berkeley National Laboratory)
+!!! â€œCrunchFlowâ€, Copyright (c) 2016, The Regents of the University of California, through Lawrence Berkeley National Laboratory)
 !!! subject to receipt of any required approvals from the U.S. Dept. of Energy).  All rights reserved."
 !!! 
 !!! Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
@@ -95,10 +95,17 @@ DO jz = 1,nz
     DO jx = 1,nx
 
       deriv_conc(:,:,jx,jy,jz) = 0D0
-      
+
+      ! Primary-species diagonal derivatives.
+      deriv_conc(ikh2o,ikh2o,jx,jy,jz) = 1.0D0
+      DO icomp = 1,ncomp
+        IF (icomp == ikh2o) CYCLE
+        deriv_conc(icomp,icomp,jx,jy,jz) = sp10(icomp,jx,jy,jz)
+      END DO
+
       DO ksp = 1,nspec
         ik = ksp + ncomp
-     
+
         sum = 0.0D0
         sum = sum + muaq(ksp,ikh2o) * lngammawater(jx,jy,jz)
 
@@ -109,46 +116,28 @@ DO jz = 1,nz
 
         sp(ik,jx,jy,jz) = keqaq(ksp,jx,jy,jz) - lngamma(ik,jx,jy,jz) + sum
         sp10(ik,jx,jy,jz) = DEXP(sp(ik,jx,jy,jz))
-             
-      END DO
 
-!!! +++++++++++++++++++++++++++++++++++++++++++++++++++++++
-!!! -->    Derivatives
-
-!!! -->  -->    Primary species
-      
-deriv_conc(ikh2o,ikh2o,jx,jy,jz) = 1.0D0
-DO icomp = 1,ncomp
-  IF (icomp == ikh2o) CYCLE
-  deriv_conc(icomp,icomp,jx,jy,jz) = sp10(icomp,jx,jy,jz)    
-END DO
-
-!!! -->  -->    Secondary species
-      
-      DO ksp = 1,nspec
-        ik = ksp + ncomp
-
-  !     deriv / conc_icomp
-        
-        !!!   deriv / gammawater
-        pos_der = ncomp + nexchange + nsurf + npot + 1 + 1              !!! With respect to activity of water
+        ! Water-activity and primary-variable derivatives.
+        pos_der = ncomp + nexchange + nsurf + npot + 1 + 1
         deriv_conc(ik,pos_der,jx,jy,jz) = muaq(ksp,ikh2o) * sp10(ik,jx,jy,jz)
-        
+
         DO icomp = 1, ncomp
           IF (icomp == ikh2o) CYCLE
           deriv_conc(ik,icomp,jx,jy,jz) = sp10(ik,jx,jy,jz) * muaq(ksp,icomp)
         END DO
-        
-        !!! deriv / I
-        pos_der = ncomp + nexchange + nsurf + npot + 1                !!! With respect to ionic strength
+
+        ! Ionic-strength derivative.
+        pos_der = ncomp + nexchange + nsurf + npot + 1
         sumderiv_gamma = 0.0D0
         DO icomp = 1,ncomp
           IF (icomp == ikh2o) CYCLE
-            sumderiv_gamma = sumderiv_gamma + muaq(ksp,icomp) / gamma(icomp,jx,jy,jz) * deriv_gamma(icomp,pos_der,jx,jy,jz)   
+          sumderiv_gamma = sumderiv_gamma + &
+            muaq(ksp,icomp) / gamma(icomp,jx,jy,jz) * deriv_gamma(icomp,pos_der,jx,jy,jz)
         END DO
-        deriv_conc(ik,pos_der,jx,jy,jz) = sp10(ik,jx,jy,jz) * ( sumderiv_gamma - deriv_gamma(ik,pos_der,jx,jy,jz) / gamma(ik,jx,jy,jz) )
+        deriv_conc(ik,pos_der,jx,jy,jz) = sp10(ik,jx,jy,jz) * &
+          (sumderiv_gamma - deriv_gamma(ik,pos_der,jx,jy,jz) / gamma(ik,jx,jy,jz))
       END DO
-       
+
     !!! End of loop of nx, ny, and nz
     END DO 
   END DO
