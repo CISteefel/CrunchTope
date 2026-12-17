@@ -23,9 +23,11 @@ hindmarsh           false
 solver              bcgs
 pc                  ilu
 pclevel             9
-GIMRT_PC            bjacobi
-GIMRT_PClevel       0
-GIMRT_solver        gmres
+
+gimrt_solver        lgmres
+gimrt_pc            bjacobi
+gimrt_pclevel       0
+
 screen_output       50
 ResidualTolerance   1.0E-08
 aqueousdatabase     Fe_redox_aqueous_v5_5_kunits.dbs

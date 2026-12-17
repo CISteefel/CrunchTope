@@ -108,6 +108,7 @@ INTEGER(I4B), INTENT(IN) :: ncomp,nspec,nsurf,nexchange,npot,nx,ny,nz
 LOGICAL, INTENT(IN) :: update_species, update_fjac
 INTEGER(I4B) :: jx, jy, jz, ksp, ik, icomp, pos_der, pos_IonS, pos_gammawater, i, i2
 REAL(DP) :: sum, sumderiv_gamma, spec_conc, mutemp
+REAL(DP) :: primary_log_activity(ncomp)
 
 ! Clear the complete array, including entries outside the interior grid.
 IF (update_fjac) fjac = 0.0D0
@@ -119,14 +120,14 @@ DO jz = 1,nz
     DO jx = 1,nx
       IF (update_species) THEN
         deriv_conc(:,:,jx,jy,jz) = 0D0
-
-        ! Primary-species diagonal derivatives.
         deriv_conc(ikh2o,ikh2o,jx,jy,jz) = 1.0D0
+
         DO icomp = 1,ncomp
           IF (icomp == ikh2o) CYCLE
+          primary_log_activity(icomp) = sp(icomp,jx,jy,jz) + lngamma(icomp,jx,jy,jz)
           deriv_conc(icomp,icomp,jx,jy,jz) = sp10(icomp,jx,jy,jz)
         END DO
-      END IF
+      END IF  ! Add this line
 
       DO ksp = 1,nspec
         ik = ksp + ncomp
@@ -137,7 +138,8 @@ DO jz = 1,nz
 
           DO icomp = 1,ncomp
             IF (icomp == ikh2o) CYCLE
-            sum = sum + muaq(ksp,icomp) * (sp(icomp,jx,jy,jz) + lngamma(icomp,jx,jy,jz))
+              sum = sum + muaq(ksp,icomp) * primary_log_activity(icomp)
+!!!            sum = sum + muaq(ksp,icomp) * (sp(icomp,jx,jy,jz) + lngamma(icomp,jx,jy,jz))
           END DO
 
           sp(ik,jx,jy,jz) = keqaq(ksp,jx,jy,jz) - lngamma(ik,jx,jy,jz) + sum
@@ -169,11 +171,13 @@ DO jz = 1,nz
           DO i = 2,ncomp
             mutemp = muaq(ksp,i)
             IF (mutemp /= 0.0) THEN
+!!!              !$OMP SIMD
               DO i2 = 1,ncomp
                 IF (i2 == ikh2o) CYCLE
                 fjac(i2,i,jx,jy,jz) = fjac(i2,i,jx,jy,jz) +           &
                    mutemp*muaq(ksp,i2)*spec_conc
               END DO
+!!!              !$OMP END SIMD
               fjac(pos_IonS,i,jx,jy,jz) = fjac(pos_IonS,i,jx,jy,jz)  &
                  + mutemp*deriv_conc(ik,pos_IonS,jx,jy,jz)
               fjac(pos_gammawater,i,jx,jy,jz) = fjac(pos_gammawater,i,jx,jy,jz)  &

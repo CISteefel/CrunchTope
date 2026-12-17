@@ -458,6 +458,11 @@ REAL(DP)                                                   :: TimeIntegratedSerp
 REAL(DP)                                                   :: Ratio_H2OtoSerp
 REAL(DP)                                                   :: CheckH2O_stoichiometry
 
+INTEGER(INT64) :: rt_ksp_start, rt_ksp_end
+INTEGER(INT64) :: rt_ksp_calls = 0_INT64
+INTEGER(INT64) :: rt_ksp_iterations = 0_INT64
+REAL(REAL64)   :: rt_ksp_seconds = 0.0_REAL64
+
 !*************************************************************************
 ! Edit by Toshiyuki Bandai, 2024 Oct.
 INTEGER(I4B)                                                  :: lowX
@@ -488,6 +493,7 @@ IS :: isZeroDiag
 PetscInt :: nZeroDiag
 PCFailedReason :: pc_reason
 MatNullSpace :: pressureNullSpace
+PetscErrorCode :: rt_ksp_view_ierr
 !!Scalar               zeroPetsc
 ! ************************end PETSc declarations of PETSc variables ******
 
@@ -2293,12 +2299,35 @@ END DO
                 ksp%v = userC(6)
 
                 call KSPSetOperators(ksp,amatpetsc,amatpetsc,ierr)
-                CALL GIMRTCrunchPETScTolerances(userC,rtolksp,atolksp,dtolksp,maxitsksp,ierr)
-
-                call KSPSolve(ksp,bvec,xvec,ierr)
-                CALL KSPGetIterationNumber(ksp,itsiterate,ierr)
                 
-                WritePetscIterations = .FALSE.
+                CALL GIMRTCrunchPETScTolerances(userC,rtolksp,atolksp,dtolksp,maxitsksp,ierr)
+                
+ !!!               call KSPSolve(ksp,bvec,xvec,ierr)
+ !!!               CALL KSPGetIterationNumber(ksp,itsiterate,ierr)  
+                
+ 
+                
+                CALL SYSTEM_CLOCK(COUNT=rt_ksp_start)
+                CALL KSPSolve(ksp,bvec,xvec,ierr)
+                CALL SYSTEM_CLOCK(COUNT=rt_ksp_end)
+
+                rt_ksp_seconds = rt_ksp_seconds + &
+                    REAL(rt_ksp_end - rt_ksp_start, REAL64) / REAL(count_rate, REAL64)
+                rt_ksp_calls = rt_ksp_calls + 1_INT64
+
+                IF (ierr == 0) THEN
+                  CALL KSPGetIterationNumber(ksp,itsiterate,ierr)
+                  IF (ierr == 0) THEN
+                    rt_ksp_iterations = rt_ksp_iterations + INT(itsiterate, INT64)
+                  END IF
+                END IF
+                
+                IF (rt_ksp_calls == 1_INT64 .AND. ierr == 0) THEN
+                  CALL KSPView(ksp,PETSC_VIEWER_STDOUT_WORLD,rt_ksp_view_ierr)
+                END IF
+
+                WritePetscIterations = .FALSE.  ! Existing line
+                
                 IF (WritePetscIterations) THEN
                   
                   write(*,*)
@@ -3695,6 +3724,17 @@ END IF
 !!!      write(*,*) ' Jacobian wallclock time   = ', jacobian_wall_time
       write(*,*) ' CrunchFlow wallclock time (s) = ', CrunchFlow_wall_total
       write(*,*)    
+      
+      WRITE(*,*) '******** Reactive-transport KSP Timing ********'
+      WRITE(*,*) ' KSP calls                  = ', rt_ksp_calls
+      WRITE(*,*) ' Total KSP iterations       = ', rt_ksp_iterations
+      WRITE(*,*) ' KSP solve wall time (s)    = ', rt_ksp_seconds
+      IF (rt_ksp_iterations > 0_INT64) THEN
+        WRITE(*,*) ' KSP wall time/iteration (ms) = ', &
+            1000.0_REAL64 * rt_ksp_seconds / REAL(rt_ksp_iterations, REAL64)
+      END IF
+      WRITE(*,*)
+
 
       WRITE(*,*) '******** AssembleGlobal Timing Summary ********'
       WRITE(*,*) ' Number of calls           = ', timing_calls

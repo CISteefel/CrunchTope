@@ -1306,7 +1306,7 @@ IF (found) THEN
   END IF
   !!    *************************************************
 
-  parchar = 'GIMRT_solver'
+  parchar = 'gimrt_solver'
   parfind = ' '
   GIMRT_SolverMethod = ' '
   CALL read_string(nout,lchar,parchar,parfind,dumstring,section)
@@ -1317,6 +1317,8 @@ IF (found) THEN
   END IF
 
   IF (GIMRT_SolverMethod == 'gmres') THEN
+    CONTINUE
+  elseif  (GIMRT_SolverMethod == 'lgmres') THEN
     CONTINUE
   ELSE IF (GIMRT_SolverMethod == 'bcgs') THEN
     CONTINUE
@@ -1329,7 +1331,7 @@ IF (found) THEN
     STOP
   END IF
 
-  parchar = 'GIMRT_pc'
+  parchar = 'gimrt_pc'
   parfind = ' '
   GIMRT_PCMethod = ' '
   CALL read_string(nout,lchar,parchar,parfind,dumstring,section)
@@ -1356,7 +1358,7 @@ IF (found) THEN
     STOP
   END IF
 
-  parchar = 'GIMRT_pclevel'
+  parchar = 'gimrt_pclevel'
   parfind = ' '
   intjunk = 0
   CALL read_integer(nout,lchar,parchar,parfind,intjunk,section)

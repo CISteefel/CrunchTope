@@ -78,7 +78,11 @@ call KSPSetTolerances(ksp,rtolksp,PETSC_DEFAULT_REAL,PETSC_DEFAULT_REAL,maxitsks
 
 ! Choose linear solver
 
-IF (GIMRT_SolverMethod == 'bcgs') THEN
+IF (GIMRT_SolverMethod == 'gmres') THEN
+  CALL KSPSetType(ksp,KSPGMRES,ierr)
+ELSE IF  (GIMRT_SolverMethod == 'lgmres') THEN
+  CALL KSPSetType(ksp,KSPLGMRES,ierr)
+ELSE IF  (GIMRT_SolverMethod == 'bcgs') THEN
   CALL KSPSetType(ksp,KSPBCGS,ierr)
 ELSE 
   CALL KSPSetType(ksp,KSPLGMRES,ierr)
@@ -88,6 +92,10 @@ ELSE
 END IF
 
 ! Choose preconditioning method
+
+!!! WRITE(*,*) 'GIMRT PC=[', TRIM(GIMRT_PCMethod), &
+!!!            '] level=', GIMRTlevel, &
+!!!            ' solver=[', TRIM(GIMRT_SolverMethod), ']'
 
 IF (GIMRT_PCMethod == 'ilu') THEN
   call KSPGetPC(ksp,pc,ierr)

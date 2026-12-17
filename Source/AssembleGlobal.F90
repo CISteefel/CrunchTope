@@ -1317,9 +1317,11 @@ loop_grid_y: DO jy = 1,ny
           DO np = 1,nreactmin(k)
             sumrct = sumrct + mumin(np,k,i)*rmin(np,k)
             IF (mumin(np,k,i) /= 0.0) THEN
-              DO i2 = 1,ncomp+nexchange+nsurf
+              !$OMP SIMD
+              DO i2 = 1, ncomp+nexchange+nsurf
                 sumrd(i2) = sumrd(i2) + decay_correct(i,k)*mumin(np,k,i)*jac_rmin(i2,np,k)
               END DO
+              !$OMP END SIMD
             END IF
           END DO
         END DO
