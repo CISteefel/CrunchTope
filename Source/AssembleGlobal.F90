@@ -227,6 +227,8 @@ INTEGER(I4B)                                   :: icomp2
 REAL(DP), DIMENSION(ncomp + nsurf + nexchange + npot + 1 + 1,ncomp + nsurf + nexchange + npot + 1 + 1)  :: der_residuals
 
 CHARACTER (LEN=3)                              :: ulabprint
+LOGICAL :: water_solute(ncomp+nspec)
+INTEGER(I4B) :: first_water_solute
 
 !! Time normalized used if time series only defined for 1 representative year:
 REAL(DP)                                       :: time_norm
@@ -441,6 +443,8 @@ END BLOCK blk_boundary_diffusion
 cache_nrate = 0
 IF (UseDiffusionLimit .AND. nrct > 0) cache_nrate = SIZE(rmin,1)
 ALLOCATE(cache_rdiffmax(cache_nrate,nkin),cache_ilim(cache_nrate,nkin))
+
+CALL set_water_solute_mask()
 
 jz = 1
 loop_grid_y: DO jy = 1,ny
@@ -1698,6 +1702,7 @@ loop_grid_y: DO jy = 1,ny
           IF (ANY(probe_shape /= [ncomp,nspec,pos_IonS,pos_gammawater])) ERROR STOP 'Snapshot dimensions differ'
           READ(probe_unit) sion(jx,jy,jz), lngammawater(jx,jy,jz)
           READ(probe_unit) ulab(1:probe_species), chg(1:probe_species), sp10(1:probe_species,jx,jy,jz)
+          CALL set_water_solute_mask()
           READ(probe_unit) deriv_conc(ncomp+1:probe_species,1:ncomp,jx,jy,jz), &
                            deriv_conc(ncomp+1:probe_species,pos_IonS:pos_gammawater,jx,jy,jz)
         END IF
@@ -1772,12 +1777,11 @@ loop_grid_y: DO jy = 1,ny
       gammaH2O = gammawater(jx,jy,jz)
       
       TotalMoles = 0.0d0
-      DO ik = 1,ncomp+nspec
-        ulabPrint = ulab(ik)
-        IF (ulabPrint(1:3) /= 'H2O' .and. ulabPrint(1:3) /= 'HHO') THEN
-          TotalMoles = TotalMoles + sp10(ik,jx,jy,jz)
-        END IF
+      !$OMP SIMD REDUCTION(+:TotalMoles)
+      DO ik = first_water_solute,ncomp+nspec
+        IF (water_solute(ik)) TotalMoles = TotalMoles + sp10(ik,jx,jy,jz)
       END DO
+      !$OMP END SIMD
       
       ind = (j-1)*(neqn) + pos_gammawater
       
@@ -1795,10 +1799,9 @@ loop_grid_y: DO jy = 1,ny
         
 !!!   Derivative of activity of water (gammawater) with respect to primary species 
 
-      DO icomp = 1, ncomp
+      DO icomp = first_water_solute, ncomp
         sumder = 0D0
-        ulabPrint = ulab(icomp)
-        IF (ulabPrint(1:3) /= 'H2O' .and. ulabPrint(1:3) /= 'HHO') THEN
+        IF (water_solute(icomp)) THEN
           
           sumder = sp10(icomp,jx,jy,jz)
           !$OMP SIMD REDUCTION(+:sumder) PRIVATE(nk)
@@ -2205,6 +2208,20 @@ END DO loop_grid_y
 RETURN
 
 CONTAINS
+  SUBROUTINE set_water_solute_mask()
+    INTEGER(I4B) :: species_index
+    CHARACTER(LEN=3) :: label_prefix
+
+    DO species_index = 1,ncomp+nspec
+      label_prefix = ulab(species_index)
+      water_solute(species_index) = label_prefix /= 'H2O' .AND. label_prefix /= 'HHO'
+    END DO
+
+    ! H2O is normally component 1. Preserve the label test for other orderings.
+    first_water_solute = 1
+    IF (.NOT. water_solute(1)) first_water_solute = 2
+  END SUBROUTINE set_water_solute_mask
+
   FUNCTION migration_deriv(conductivity, sigma, gradient, dsigma, dconductivity, dgradient) RESULT(value)
     REAL(DP), INTENT(IN) :: conductivity, sigma, gradient, dsigma, dconductivity, dgradient
     REAL(DP) :: value, fraction
