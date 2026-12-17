@@ -2182,6 +2182,7 @@ END DO loop_grid_y
  IF (timing_calls == chemistry_report_call .AND. chemistry_sample_cells > 0_INT64) THEN
    chemistry_ns_per_tick_per_cell = 1.0E9_REAL64 / &
      (REAL(count_rate,REAL64)*REAL(chemistry_sample_cells,REAL64))
+   
    WRITE(*,'(A,I0,A,I0)') 'CHEM_PROFILE through assembly ', timing_calls, &
                           ', sampled active cells = ', chemistry_sample_cells
    WRITE(*,'(A,F14.2)') 'CHEM_PROFILE Ionic-strength residual/setup (ns/cell) = ', &
@@ -2194,6 +2195,8 @@ END DO loop_grid_y
      REAL(chemistry_sample_ticks(4),REAL64)*chemistry_ns_per_tick_per_cell
    WRITE(*,'(A,F14.2)') 'CHEM_PROFILE Jacobian copy/bookkeeping (ns/cell)     = ', &
      REAL(chemistry_sample_ticks(5),REAL64)*chemistry_ns_per_tick_per_cell
+   WRITE(*,*)
+   
  END IF
  
  !!! IF (timing_calls == 1 .OR. MOD(timing_calls,100) == 0) THEN
