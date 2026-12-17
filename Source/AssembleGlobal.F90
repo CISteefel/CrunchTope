@@ -1731,12 +1731,10 @@ loop_grid_y: DO jy = 1,ny
         ulabPrint = ulab(icomp)
         IF (ulabPrint(1:3) /= 'H2O' .and. ulabPrint(1:3) /= 'HHO') THEN
           sumder = sp10(icomp,jx,jy,jz)*chg(icomp)*chg(icomp)
-          !$OMP SIMD REDUCTION(+:sumder) PRIVATE(nk)
           DO ksp = 1, nspec
             nk = ksp + ncomp
             sumder = sumder + chg(nk)*chg(nk) * deriv_conc(nk,icomp,jx,jy,jz)
           END DO
-          !$OMP END SIMD
         END IF
 
         der_residuals(pos_IonS,icomp) = sumder / ChargeSum
@@ -1747,24 +1745,20 @@ loop_grid_y: DO jy = 1,ny
 !!! Derivative of ionic strength with respect to ionic strength (diagonal)
       pos_der = ncomp + nexchange + nsurf + npot + 1     !! Diagonal element 
       sumder = 0D0
-      !$OMP SIMD REDUCTION(+:sumder) PRIVATE(nk)
       DO ksp = 1, nspec
         nk = ksp + ncomp
         sumder = sumder + chg(nk)*chg(nk) * deriv_conc(nk,pos_der,jx,jy,jz)
       END DO
-      !$OMP END SIMD
       der_residuals(pos_IonS,pos_der) = sumder / ChargeSum - 1.0D0
 
 
 !!! Derivative of ionic strength with respect to gamma water
       pos_der = ncomp + nexchange + nsurf + npot + 1 + 1
       sumder = 0D0
-      !$OMP SIMD REDUCTION(+:sumder) PRIVATE(nk)
       DO ksp = 1, nspec
         nk = ksp + ncomp
         sumder = sumder + chg(nk)*chg(nk) * deriv_conc(nk,pos_der,jx,jy,jz)
       END DO
-      !$OMP END SIMD
       der_residuals(pos_IonS,pos_der) = sumder / ChargeSum
       IF (sample_chemistry) CALL SYSTEM_CLOCK(COUNT=chemistry_cuts(2))
       
@@ -1807,12 +1801,10 @@ loop_grid_y: DO jy = 1,ny
         IF (ulabPrint(1:3) /= 'H2O' .and. ulabPrint(1:3) /= 'HHO') THEN
           
           sumder = sp10(icomp,jx,jy,jz)
-          !$OMP SIMD REDUCTION(+:sumder) PRIVATE(nk)
           DO ksp = 1, nspec
             nk = ncomp + ksp
             sumder = sumder + deriv_conc(nk,icomp,jx,jy,jz)
           END DO
-          !$OMP END SIMD
 
         END IF
 
@@ -1824,12 +1816,10 @@ loop_grid_y: DO jy = 1,ny
       
       pos_der = ncomp+nexchange+nsurf+npot + 1
       sumder = 0D0
-      !$OMP SIMD REDUCTION(+:sumder) PRIVATE(nk)
       DO ksp = 1, nspec
         nk = ncomp + ksp
         sumder = sumder + deriv_conc(nk,pos_der,jx,jy,jz)
       END DO
-      !$OMP END SIMD
       der_residuals(pos_gammawater,pos_der) = - 0.017D0 * sumder / (1.0D0 - 0.017D0 * TotalMoles)
 !!!      der_residuals(pos_gammawater,pos_der) = 0.0d0
       
@@ -1837,12 +1827,10 @@ loop_grid_y: DO jy = 1,ny
       
       pos_der = ncomp+nexchange+nsurf+npot + 1 + 1
       sumder = 0D0
-      !$OMP SIMD REDUCTION(+:sumder) PRIVATE(nk)
       DO ksp = 1, nspec
         nk = ncomp + ksp
         sumder = sumder + deriv_conc(nk,pos_der,jx,jy,jz)
       END DO
-      !$OMP END SIMD
       der_residuals(pos_gammawater,pos_der) = - 0.017D0 * sumder / (1.0D0 - 0.017D0 * TotalMoles) - 1.0d0
       IF (sample_chemistry) CALL SYSTEM_CLOCK(COUNT=chemistry_cuts(4))
 
