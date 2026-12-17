@@ -1777,11 +1777,11 @@ loop_grid_y: DO jy = 1,ny
       gammaH2O = gammawater(jx,jy,jz)
       
       TotalMoles = 0.0d0
-      !$OMP SIMD REDUCTION(+:TotalMoles)
+!!!      !$OMP SIMD REDUCTION(+:TotalMoles)
       DO ik = first_water_solute,ncomp+nspec
         IF (water_solute(ik)) TotalMoles = TotalMoles + sp10(ik,jx,jy,jz)
       END DO
-      !$OMP END SIMD
+!!!      !$OMP END SIMD
       
       ind = (j-1)*(neqn) + pos_gammawater
       
