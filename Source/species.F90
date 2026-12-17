@@ -86,7 +86,7 @@ REAL(REAL64), SAVE :: combined_total = 0.0_REAL64
 INTEGER(INT64) :: count_start, count_end, count_rate
 REAL(REAL64) :: elapsed_time
 
-CALL SYSTEM_CLOCK(COUNT_RATE=count_rate)
+CALL SYSTEM_CLOCK(COUNT_RATE=count_rate)  !!!
 CALL SYSTEM_CLOCK(COUNT=count_start)
 
 CALL crunch_species_jacobian_grid(ncomp,nspec,nsurf,nexchange,npot,nx,ny,nz,.TRUE.,.TRUE.)
