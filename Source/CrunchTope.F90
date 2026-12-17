@@ -2324,6 +2324,7 @@ END DO
                 
                 IF (rt_ksp_calls == 1_INT64 .AND. ierr == 0) THEN
                   CALL KSPView(ksp,PETSC_VIEWER_STDOUT_WORLD,rt_ksp_view_ierr)
+                  write(*,*)
                 END IF
 
                 WritePetscIterations = .FALSE.  ! Existing line
