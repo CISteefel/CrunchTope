@@ -1801,10 +1801,12 @@ loop_grid_y: DO jy = 1,ny
         IF (ulabPrint(1:3) /= 'H2O' .and. ulabPrint(1:3) /= 'HHO') THEN
           
           sumder = sp10(icomp,jx,jy,jz)
+          !$OMP SIMD REDUCTION(+:sumder) PRIVATE(nk)
           DO ksp = 1, nspec
             nk = ncomp + ksp
             sumder = sumder + deriv_conc(nk,icomp,jx,jy,jz)
           END DO
+          !$OMP END SIMD
 
         END IF
 
@@ -1816,10 +1818,12 @@ loop_grid_y: DO jy = 1,ny
       
       pos_der = ncomp+nexchange+nsurf+npot + 1
       sumder = 0D0
+      !$OMP SIMD REDUCTION(+:sumder) PRIVATE(nk)
       DO ksp = 1, nspec
         nk = ncomp + ksp
         sumder = sumder + deriv_conc(nk,pos_der,jx,jy,jz)
       END DO
+      !$OMP END SIMD
       der_residuals(pos_gammawater,pos_der) = - 0.017D0 * sumder / (1.0D0 - 0.017D0 * TotalMoles)
 !!!      der_residuals(pos_gammawater,pos_der) = 0.0d0
       
@@ -1827,10 +1831,12 @@ loop_grid_y: DO jy = 1,ny
       
       pos_der = ncomp+nexchange+nsurf+npot + 1 + 1
       sumder = 0D0
+      !$OMP SIMD REDUCTION(+:sumder) PRIVATE(nk)
       DO ksp = 1, nspec
         nk = ncomp + ksp
         sumder = sumder + deriv_conc(nk,pos_der,jx,jy,jz)
       END DO
+      !$OMP END SIMD
       der_residuals(pos_gammawater,pos_der) = - 0.017D0 * sumder / (1.0D0 - 0.017D0 * TotalMoles) - 1.0d0
       IF (sample_chemistry) CALL SYSTEM_CLOCK(COUNT=chemistry_cuts(4))
 
