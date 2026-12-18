@@ -72,12 +72,14 @@
 			<File RelativePath="..\Source\coeffSphericalNew.F90"/>
 			<File RelativePath="..\Source\coeffSphericalNew_d.F90"/>
 			<File RelativePath="..\Source\concentration.F90"/>
-			<File RelativePath="..\Source\convan.F90"/>
+			<File RelativePath="..\Source\convan.F90">
+			</File>
 			<File RelativePath="..\Source\CourantStep.F90"/>
 			<File RelativePath="..\Source\CourantStepAlt.F90"/>
 			<File RelativePath="..\Source\crunch_interface.F90"/>
 			<File RelativePath="..\Source\CrunchFunctions.F90"/>
-			<File RelativePath="..\Source\CrunchModules.F90"/>
+			<File RelativePath="..\Source\CrunchModules.F90">
+			</File>
 			<File RelativePath="..\Source\CrunchPETScFinalizeSolver.F90"/>
 			<File RelativePath="..\Source\CrunchPETScInitializeChemistry.F90"/>
 			<File RelativePath="..\Source\CrunchPETScInitializeDiffusion.F90"/>
@@ -179,7 +181,8 @@
 			<File RelativePath="..\Source\MineralBreakthroughInitialize.F90"/>
 			<File RelativePath="..\Source\MineralBreakthroughWrite.F90"/>
 			<File RelativePath="..\Source\mineralfind.F90"/>
-			<File RelativePath="..\Source\modflowModule.F90"/>
+			<File RelativePath="..\Source\modflowModule.F90">
+			</File>
 			<File RelativePath="..\Source\modread.F90"/>
 			<File RelativePath="..\Source\ModScan.F90"/>
 			<File RelativePath="..\Source\movie.F90"/>
@@ -193,6 +196,7 @@
 			<File RelativePath="..\Source\oldkd.F90"/>
 			<File RelativePath="..\Source\oldsurf.F90"/>
 			<File RelativePath="..\Source\oldsurface.F90"/>
+			<File RelativePath="..\Source\os3d_newton.F90"/>
 			<File RelativePath="..\Source\parameters.F90">
 			</File>
 			<File RelativePath="..\Source\params.F90"/>
@@ -248,7 +252,8 @@
 			<File RelativePath="..\Source\read_master.F90"/>
 			<File RelativePath="..\Source\read_mineral.F90"/>
 			<File RelativePath="..\Source\read_mineralfile.F90"/>
-			<File RelativePath="..\Source\read_minkin.F90"/>
+			<File RelativePath="..\Source\read_minkin.F90">
+			</File>
 			<File RelativePath="..\Source\read_minseries.F90"/>
 			<File RelativePath="..\Source\read_MODFLOWfile.F90"/>
 			<File RelativePath="..\Source\read_multpar.F90"/>
@@ -271,7 +276,8 @@
 			<File RelativePath="..\Source\read_pumptimeseries.F90"/>
 			<File RelativePath="..\Source\read_pumptimeseriesfile.F90"/>
 			<File RelativePath="..\Source\read_restart.F90"/>
-			<File RelativePath="..\Source\read_richards.F90"/>
+			<File RelativePath="..\Source\read_richards.F90">
+			</File>
 			<File RelativePath="..\Source\read_series.F90"/>
 			<File RelativePath="..\Source\read_snapshot.F90"/>
 			<File RelativePath="..\Source\read_SolidDensity.F90"/>
