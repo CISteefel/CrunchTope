@@ -2181,25 +2181,25 @@ END DO loop_grid_y
  assemble_wall_time = assemble_wall_time + REAL(count_end-call_start,REAL64)/REAL(count_rate,REAL64)
  timing_calls = timing_calls + 1
 
- IF (timing_calls == chemistry_report_call .AND. chemistry_sample_cells > 0_INT64) THEN
-   chemistry_ns_per_tick_per_cell = 1.0E9_REAL64 / &
-     (REAL(count_rate,REAL64)*REAL(chemistry_sample_cells,REAL64))
+ !!!IF (timing_calls == chemistry_report_call .AND. chemistry_sample_cells > 0_INT64) THEN
+ !!!  chemistry_ns_per_tick_per_cell = 1.0E9_REAL64 / &
+ !!!    (REAL(count_rate,REAL64)*REAL(chemistry_sample_cells,REAL64))
    
-   WRITE(*,'(A,I0,A,I0)') 'CHEM_PROFILE through assembly ', timing_calls, &
-                          ', sampled active cells = ', chemistry_sample_cells
-   WRITE(*,'(A,F14.2)') 'CHEM_PROFILE Ionic-strength residual/setup (ns/cell) = ', &
-     REAL(chemistry_sample_ticks(1),REAL64)*chemistry_ns_per_tick_per_cell
-   WRITE(*,'(A,F14.2)') 'CHEM_PROFILE Ionic-strength derivatives (ns/cell)    = ', &
-     REAL(chemistry_sample_ticks(2),REAL64)*chemistry_ns_per_tick_per_cell
-   WRITE(*,'(A,F14.2)') 'CHEM_PROFILE Water-activity residual (ns/cell)       = ', &
-     REAL(chemistry_sample_ticks(3),REAL64)*chemistry_ns_per_tick_per_cell
-   WRITE(*,'(A,F14.2)') 'CHEM_PROFILE Water-activity derivatives (ns/cell)    = ', &
-     REAL(chemistry_sample_ticks(4),REAL64)*chemistry_ns_per_tick_per_cell
-   WRITE(*,'(A,F14.2)') 'CHEM_PROFILE Jacobian copy/bookkeeping (ns/cell)     = ', &
-     REAL(chemistry_sample_ticks(5),REAL64)*chemistry_ns_per_tick_per_cell
-   WRITE(*,*)
+!!!   WRITE(*,'(A,I0,A,I0)') 'CHEM_PROFILE through assembly ', timing_calls, &
+!!!                          ', sampled active cells = ', chemistry_sample_cells
+!!!   WRITE(*,'(A,F14.2)') 'CHEM_PROFILE Ionic-strength residual/setup (ns/cell) = ', &
+!!!     REAL(chemistry_sample_ticks(1),REAL64)*chemistry_ns_per_tick_per_cell
+!!!   WRITE(*,'(A,F14.2)') 'CHEM_PROFILE Ionic-strength derivatives (ns/cell)    = ', &
+!!!     REAL(chemistry_sample_ticks(2),REAL64)*chemistry_ns_per_tick_per_cell
+!!!   WRITE(*,'(A,F14.2)') 'CHEM_PROFILE Water-activity residual (ns/cell)       = ', &
+!!!     REAL(chemistry_sample_ticks(3),REAL64)*chemistry_ns_per_tick_per_cell
+!!!   WRITE(*,'(A,F14.2)') 'CHEM_PROFILE Water-activity derivatives (ns/cell)    = ', &
+!!!     REAL(chemistry_sample_ticks(4),REAL64)*chemistry_ns_per_tick_per_cell
+!!!   WRITE(*,'(A,F14.2)') 'CHEM_PROFILE Jacobian copy/bookkeeping (ns/cell)     = ', &
+!!!     REAL(chemistry_sample_ticks(5),REAL64)*chemistry_ns_per_tick_per_cell
+!!!   WRITE(*,*)
    
- END IF
+!!! END IF
  
  !!! IF (timing_calls == 1 .OR. MOD(timing_calls,100) == 0) THEN
  !!!   WRITE(*,*) "AssembleGlobal cumulative seconds (calls):", timing_calls
