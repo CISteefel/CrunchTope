@@ -2,7 +2,9 @@ MODULE read_richards_module
 
 USE crunchtype
 USE CrunchFunctions
-USE Richards_module, ONLY: Richards_Base, RichardsBC, RichardsVariableBC, Richards_Variable_BC, Richards_Options
+USE Richards_module, ONLY: Richards_Base, RichardsBC, &
+                           RichardsVariableBC, Richards_Variable_BC, &
+                           Richards_Options
 USE StringUtilities, ONLY: convan
 
 IMPLICIT NONE
@@ -12,9 +14,8 @@ PRIVATE
 PUBLIC RichardsReadBoundaryCondition, &
        RichardsSetEvaporationBoundary
 
-! Interface block for the external subroutine
+! Interface block for the external subroutines
 INTERFACE
-
 
   SUBROUTINE majuscules(zone,nbc)
     USE crunchtype

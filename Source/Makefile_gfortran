@@ -698,3 +698,10 @@ include ${PETSC_DIR}/lib/petsc/conf/rules
 
 CrunchMain : ${OBJSF} #chkopts
 	-${FLINKER} -o CrunchTope_gfortran ${OBJSF} ${PETSC_FORTRAN_LIB} ${PETSC_LIB} ${FFLAGS}
+
+# Remove CrunchFlow build products and Intel-generated interfaces.
+clean:: clean-crunchflow
+
+clean-crunchflow:
+	rm -f *.o *.mod *.smod *__genmod.f90 CrunchTope_gfortran
+

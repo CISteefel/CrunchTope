@@ -158,7 +158,7 @@ DO ne = 1,newton
 !!!      CALL gamma(ncomp,nspec,jx,jy,jz)
 !!!    END IF
     
-    CALL gammaUpdated(ncomp,nspec,jx,jy,jz)
+    CALL gammaUpdated(ncomp,nspec,nsurf,nexchange,npot,jx,jy,jz,igamma)
   END IF
 
   CALL SpeciesLocal(ncomp,nspec,jx,jy,jz)

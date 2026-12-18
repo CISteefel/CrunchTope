@@ -1,13 +1,11 @@
 ALL: CrunchMain
 
-FFLAGS = -O0 -g \
-         -traceback \
+FFLAGS = -O3 -xHost \
          -warn all \
          -warn nounused \
-         -check bounds \
-         -check pointers \
-         -init=snan,arrays \
-         -fpe0
+         -warn nointerfaces \
+         -nogen-interfaces \
+         -diag-disable=8889
 
 AssembleGlobal.o: private override FFLAGS += -qopt-report=3 -qopt-report-phase=loop,vec -qopt-report-file=AssembleGlobal.ifx.optrpt
 
@@ -20,12 +18,12 @@ SOURCEF = \
           mineral.F90 \
           transport.F90 \
           medium.F90 \
+          StringUtilities.F90 \
           modflowModule.F90 \
           hydraulic_function.F90 \
           CrunchModules.F90 \
           ReadFlow.F90 \
           RunTime.F90 \
-          StringUtilities.F90 \
           solver.F90 \
           temperature.F90 \
           flow.F90 \
@@ -361,12 +359,12 @@ OBJSF = \
           mineral.o \
           transport.o \
           medium.o \
+          StringUtilities.o \
           modflowModule.o \
           hydraulic_function.o \
           CrunchModules.o \
           ReadFlow.o \
           RunTime.o \
-          StringUtilities.o \
           solver.o \
           temperature.o \
           flow.o \
@@ -697,5 +695,14 @@ LOCDIR   = ${CrunchTope_Dir}
 include ${PETSC_DIR}/lib/petsc/conf/variables
 include ${PETSC_DIR}/lib/petsc/conf/rules
 
+%.o: %.F90
+	${FC} ${FFLAGS} ${PETSC_FC_INCLUDES} -c $< -o $@
+
 CrunchMain : ${OBJSF} #chkopts
-	-${FLINKER} -o CrunchTope ${OBJSF} ${PETSC_FORTRAN_LIB} ${PETSC_LIB} ${FFLAGS}
+	${FLINKER} -o CrunchTope ${OBJSF} ${PETSC_FORTRAN_LIB} ${PETSC_LIB} ${FFLAGS}
+
+# Remove CrunchFlow build products and Intel-generated interfaces.
+clean:: clean-crunchflow
+
+clean-crunchflow:
+	rm -f *.o *.mod *.smod *__genmod.f90 CrunchTope
