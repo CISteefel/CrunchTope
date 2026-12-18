@@ -1964,9 +1964,14 @@ END DO
              sp10(1,jx,jy,jz) = sn(1,jx,jy,jz)
           END IF
 
-          CALL OS3D_newton(ncomp,nspec,nkin,nrct,ngas,ikin,                  &
-              nexchange,nexch_sec,nsurf,nsurf_sec,npot,ndecay,neqn,igamma,   &
-              delt,corrmax,jx,jy,jz,iterat,icvg,nx,ny,nz,time,AqueousToBulk)
+          WRITE(*,*) 
+          WRITE(*,*) ' OS3D not supported at the moment'
+          WRITE(*,*) 
+          RETURN
+          
+!!!          CALL OS3D_newton(ncomp,nspec,nkin,nrct,ngas,ikin,                  &
+!!!              nexchange,nexch_sec,nsurf,nsurf_sec,npot,ndecay,neqn,igamma,   &
+!!!              delt,corrmax,jx,jy,jz,iterat,icvg,nx,ny,nz,time,AqueousToBulk)
 
           CALL SpeciesLocal(ncomp,nspec,jx,jy,jz)
           CALL totconc(ncomp,nspec,jx,jy,jz)
