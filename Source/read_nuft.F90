@@ -49,6 +49,7 @@ USE params
 USE runtime
 USE strings
 USE ReadFlow
+USE StringUtilities, ONLY: convan
 
 IMPLICIT NONE
 

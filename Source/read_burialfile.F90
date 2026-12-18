@@ -49,6 +49,7 @@ USE params
 USE concentration
 USE strings
 USE transport
+USE StringUtilities, ONLY: convan
 
 IMPLICIT NONE
 

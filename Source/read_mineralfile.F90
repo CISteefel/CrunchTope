@@ -49,6 +49,7 @@ USE params
 USE flow
 USE strings
 USE mineral
+USE StringUtilities, ONLY: convan
 
 IMPLICIT NONE
 

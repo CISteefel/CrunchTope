@@ -47,6 +47,7 @@ SUBROUTINE readblock(nin,nout,section,found,ncount)
 USE crunchtype
 USE params
 USE strings
+USE StringUtilities, ONLY: convan
 
 IMPLICIT NONE
 

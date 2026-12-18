@@ -1,6 +1,15 @@
 ALL: CrunchMain
 
-FFLAGS  = -w -O3 -march=native  
+FC = gfortran
+FFLAGS = -O3 -march=native -ffree-line-length-none -finit-local-zero \
+         -Wall \
+         -Wno-unused-variable \
+         -Wno-unused-dummy-argument \
+         -Wno-unused-parameter \
+         -Wno-unused-but-set-variable \
+         -Wno-unused-label
+
+AssembleGlobal.o: private override FFLAGS += -fopt-info-vec-all=AssembleGlobal.gnu.vec
 
 SOURCEF = \
           crunchtype.F90\
@@ -12,10 +21,11 @@ SOURCEF = \
           transport.F90\
           medium.F90\
           modflowModule.F90\
-	  hydraulic_function.F90\
-	  CrunchModules.F90\
+          hydraulic_function.F90\
+          CrunchModules.F90\
           ReadFlow.F90\
           RunTime.F90\
+          StringUtilities.F90\
           solver.F90\
           temperature.F90\
           flow.F90\
@@ -23,8 +33,8 @@ SOURCEF = \
           CrunchFunctions.F90\
           isotope.F90\
           NanoCrystal.F90\
-	  richards.F90\
-	  read_richards.F90\
+          richards.F90\
+          read_richards.F90\
           CrunchTopeDriver.F90\
           CrunchTope.F90\
           AllocateALL.F90\
@@ -332,7 +342,7 @@ SOURCEF = \
           read_pumplocations.F90\
           FRACTUREAPERTURE.F90\
           read_infiltration_2.F90\
-	  read_vanGenuchten_parameters.F90\
+          read_vanGenuchten_parameters.F90\
           read_tempreg.F90\
           read_tempregion.F90\
           read_tempts.F90\
@@ -351,10 +361,11 @@ OBJSF  =  crunchtype.o\
           transport.o\
           medium.o\
           modflowModule.o\
-	  hydraulic_function.o\
-	  CrunchModules.o\
+          hydraulic_function.o\
+          CrunchModules.o\
           ReadFlow.o\
           RunTime.o\
+          StringUtilities.o\
           solver.o\
           temperature.o\
           flow.o\
@@ -362,8 +373,8 @@ OBJSF  =  crunchtype.o\
           CrunchFunctions.o\
           isotope.o\
           NanoCrystal.o\
-	  richards.o\
-	  read_richards.o\
+          richards.o\
+          read_richards.o\
           CrunchTopeDriver.o\
           CrunchTope.o\
           AllocateOS3D.o\
@@ -670,7 +681,7 @@ OBJSF  =  crunchtype.o\
           read_pumptimeseries.o\
           read_pumplocations.o\
           FRACTUREAPERTURE.o\
-	  read_vanGenuchten_parameters.o\
+          read_vanGenuchten_parameters.o\
           read_tempreg.o\
           read_tempregion.o\
           read_tempts.o\
@@ -680,7 +691,7 @@ OBJSF  =  crunchtype.o\
           read_mineralfile.o\
           read_eastriver.o\
 
-LOCDIR   = ${CrunchTope_Dir}
+LOCDIR   = ${CrunchTope_gfortran_Dir}
 
 include ${PETSC_DIR}/lib/petsc/conf/variables
 include ${PETSC_DIR}/lib/petsc/conf/rules

@@ -48,6 +48,7 @@ USE crunchtype
 USE CrunchFunctions
 USE strings
 USE modflowModule
+USE StringUtilities, ONLY: convan
 
 IMPLICIT NONE
 

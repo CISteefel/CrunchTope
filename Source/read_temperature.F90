@@ -48,6 +48,7 @@ USE crunchtype
 USE params
 USE temperature
 USE strings
+USE StringUtilities, ONLY: convan
 
 IMPLICIT NONE
 

@@ -50,6 +50,7 @@ USE concentration
 USE mineral
 USE strings
 USE isotope
+USE StringUtilities, ONLY: convan
 
 IMPLICIT NONE
 

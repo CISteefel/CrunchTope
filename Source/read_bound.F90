@@ -52,6 +52,7 @@ USE mineral
 USE strings
 USE medium
 USE temperature
+USE StringUtilities, ONLY: convan
 
 IMPLICIT NONE
 

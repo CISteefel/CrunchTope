@@ -47,6 +47,7 @@ SUBROUTINE read_equil(nout,nco,equilfound)
 USE crunchtype
 USE params
 USE strings
+USE StringUtilities, ONLY: convan
 
 IMPLICIT NONE
 

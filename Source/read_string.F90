@@ -47,6 +47,7 @@ SUBROUTINE read_string(nout,l_string,parchar,parfind,dumstring,section)
 USE crunchtype
 USE params
 USE strings
+USE StringUtilities, ONLY: convan
 
 IMPLICIT NONE
 

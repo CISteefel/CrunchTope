@@ -51,6 +51,7 @@ USE params
 USE concentration
 USE mineral
 USE strings
+USE StringUtilities, ONLY: convan
 
 IMPLICIT NONE
 

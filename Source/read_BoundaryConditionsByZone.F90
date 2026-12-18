@@ -51,6 +51,7 @@ USE params
 USE transport
 USE strings
 USE concentration,only: JcByBoundaryZone
+USE StringUtilities, ONLY: convan
 
 IMPLICIT NONE
 

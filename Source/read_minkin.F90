@@ -52,18 +52,9 @@ USE concentration
 USE mineral
 USE strings
 USE NanoCrystal
+USE StringUtilities, ONLY: convan
 
 IMPLICIT NONE
-
-INTERFACE
-  SUBROUTINE convan(ssch,ls,res)
-    USE crunchtype
-    USE params
-    CHARACTER (LEN=mls), INTENT(IN OUT) :: ssch
-    CHARACTER (LEN=1), INTENT(OUT) :: res
-    INTEGER(I4B), INTENT(IN OUT) :: ls
-  END SUBROUTINE convan
-END INTERFACE
 
 !  External variables and arrays
 

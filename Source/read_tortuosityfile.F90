@@ -49,6 +49,7 @@ USE params
 USE concentration
 USE transport, ONLY: tortuosity
 USE strings
+USE StringUtilities, ONLY: convan
 
 IMPLICIT NONE
 

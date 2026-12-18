@@ -50,6 +50,7 @@ USE concentration
 USE strings
 USE runtime
 USE isotope
+USE StringUtilities, ONLY: convan
 
 IMPLICIT NONE
 

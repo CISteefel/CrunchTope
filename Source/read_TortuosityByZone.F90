@@ -49,6 +49,7 @@ USE CrunchFunctions
 USE params
 USE transport
 USE strings
+USE StringUtilities, ONLY: convan
 
 IMPLICIT NONE
 

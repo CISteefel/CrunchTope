@@ -3,6 +3,7 @@ MODULE read_richards_module
 USE crunchtype
 USE CrunchFunctions
 USE Richards_module, ONLY: Richards_Base, RichardsBC, RichardsVariableBC, Richards_Variable_BC, Richards_Options
+USE StringUtilities, ONLY: convan
 
 IMPLICIT NONE
 
@@ -13,13 +14,7 @@ PUBLIC RichardsReadBoundaryCondition, &
 
 ! Interface block for the external subroutine
 INTERFACE
-  SUBROUTINE convan(ssch,ls,res)
-    USE crunchtype
-    USE params
-    CHARACTER (LEN=mls), INTENT(IN OUT) :: ssch
-    CHARACTER (LEN=1), INTENT(OUT) :: res
-    INTEGER(I4B), INTENT(IN OUT) :: ls
-  END SUBROUTINE convan
+
 
   SUBROUTINE majuscules(zone,nbc)
     USE crunchtype

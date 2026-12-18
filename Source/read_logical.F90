@@ -47,6 +47,7 @@ SUBROUTINE read_logical(nout,lchar,parchar,parfind, parlogic)
 USE crunchtype
 USE params
 USE strings
+USE StringUtilities, ONLY: convan
 
 IMPLICIT NONE
 

@@ -50,6 +50,7 @@ USE params
 USE RunTime, ONLY: PestSurfaceOutputFile
 USE strings
 USE concentration
+USE StringUtilities, ONLY: convan
 
 IMPLICIT NONE
 

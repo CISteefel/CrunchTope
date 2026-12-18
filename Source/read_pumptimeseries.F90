@@ -52,6 +52,7 @@ USE params
 USE flow
 USE strings
 USE io
+USE StringUtilities, ONLY: convan
 
 IMPLICIT NONE
 

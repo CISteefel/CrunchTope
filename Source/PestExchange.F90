@@ -50,6 +50,7 @@ USE params
 USE RunTime, ONLY: CreatePestInstructionFile,PestExchangeOutputFile
 USE strings
 USE concentration
+USE StringUtilities, ONLY: convan
 
 IMPLICIT NONE
 

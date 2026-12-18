@@ -50,6 +50,7 @@ USE params
 USE flow
 USE strings
 USE medium
+USE StringUtilities, ONLY: convan
 
 IMPLICIT NONE
 

@@ -47,6 +47,7 @@ SUBROUTINE readFileName(nout,l_string,parchar,parfind,dumstring,section,FileForm
 USE crunchtype
 USE params
 USE strings
+USE StringUtilities, ONLY: convan
 
 IMPLICIT NONE
 

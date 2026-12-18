@@ -50,6 +50,7 @@ USE mineral
 USE concentration
 USE strings
 USE CrunchFunctions
+USE StringUtilities, ONLY: convan
 
 IMPLICIT NONE
 

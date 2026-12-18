@@ -4,6 +4,7 @@ USE CrunchFunctions
 USE params
 USE flow
 USE strings
+USE StringUtilities, ONLY: convan
 
 IMPLICIT NONE
 

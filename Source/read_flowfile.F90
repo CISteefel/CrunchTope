@@ -49,6 +49,7 @@ USE crunchtype
 USE params
 USE concentration
 USE strings
+USE StringUtilities, ONLY: convan
 
 IMPLICIT NONE
 

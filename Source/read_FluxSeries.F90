@@ -6,6 +6,7 @@ USE params
 USE concentration
 USE strings
 USE runtime
+USE StringUtilities, ONLY: convan
 
 IMPLICIT NONE
 

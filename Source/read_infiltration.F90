@@ -52,6 +52,7 @@ USE transport
 USE flow
 USE strings
 USE runtime
+USE StringUtilities, ONLY: convan
 
 IMPLICIT NONE
 
