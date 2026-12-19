@@ -1,6 +1,6 @@
 name: CrunchTope CI
 
-on: [workflow_dispatch, push, pull_request]
+on: workflow_dispatch
 
 env:
   # Customizing build type
