@@ -4,9 +4,10 @@ CrunchTopeInputs
 
 # but selectively track the project file
 !CrunchTope.vfproj
+!CrunchTope.sln
 
 # ignore output files
-*.output
+*.out
 *.tec
 *.rst
 

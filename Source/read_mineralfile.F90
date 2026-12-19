@@ -42,339 +42,293 @@
 
 !!!      ****************************************
 
-
-SUBROUTINE read_mineralfile(nout,nx,ny,nz,readmineral,mineral_index,mineral_id,mineral_name,mineral_name_length,volfracfile,bsafile,lfile_volfrac,lfile_bsa,FileFormatType_volfrac,FileFormatType_bsa,readmin_ssa)
+SUBROUTINE read_mineralfile(nout,nx,ny,nz,nrct,mineralFromFile)
 USE crunchtype
 USE params
 USE flow
 USE strings
 USE mineral
 USE StringUtilities, ONLY: convan
-
+USE, INTRINSIC :: ieee_arithmetic, ONLY: ieee_is_finite
 IMPLICIT NONE
 
-!  External variables and arrays
+INTEGER(I4B), INTENT(IN) :: nout, nx, ny, nz, nrct
+LOGICAL(LGT), INTENT(OUT) :: mineralFromFile(nrct)
 
-INTEGER(I4B), INTENT(IN)                                                               :: nout
-INTEGER(I4B), INTENT(IN)                                                               :: nx
-INTEGER(I4B), INTENT(IN)                                                               :: ny
-INTEGER(I4B), INTENT(IN)                                                               :: nz
-LOGICAL(LGT), INTENT(IN OUT)                                                           :: readmineral
-INTEGER(I4B), INTENT(IN OUT)                                                           :: mineral_index
-INTEGER(I4B),  INTENT(IN OUT)                                   :: mineral_id(50)
-INTEGER(I4B),  INTENT(IN OUT)                                   :: lfile_volfrac(50)
-INTEGER(I4B),  INTENT(IN OUT)                                  :: lfile_bsa(50)
-CHARACTER (LEN=mls),  INTENT(IN OUT)                            :: mineral_name(50)
-INTEGER(I4B),  INTENT(IN OUT)                             :: mineral_name_length(50)
-CHARACTER (LEN=mls),  INTENT(IN OUT)                            :: volfracfile(50)
-CHARACTER (LEN=mls),  INTENT(IN OUT)                            :: bsafile(50)
-CHARACTER (LEN=mls),  INTENT(IN OUT)                           :: FileFormatType_volfrac(50)
-CHARACTER (LEN=mls),  INTENT(IN OUT)                          :: FileFormatType_bsa(50)
-INTEGER(I4B),  INTENT(IN OUT)                                   :: readmin_ssa(50)
+! Original mineral dataset option: Lucien Stolze, June 2023.
+! Each input record describes ONE mineral. There is no need to keep
+! separate arrays of mineral names, file names, file formats, or lengths.
+INTEGER(I4B) :: min_id, i, id, iff, ids, ls, lzs, ios
+INTEGER(I4B) :: jx, jy, jz
+LOGICAL(LGT) :: input_is_ssa
+CHARACTER(LEN=mls) :: min_name, vv_file, area_file
+CHARACTER(LEN=mls) :: vv_format, area_format
+CHARACTER(LEN=mls) :: record, token
+CHARACTER(LEN=1) :: token_type
+REAL(DP) :: mineral_density
 
-!  Internal variables and arrays
+! Temporary input field for one mineral. Its units depend on the file
+! being read. The permanent array "area" is ALWAYS bulk surface area.
+REAL(DP), ALLOCATABLE :: input_field(:,:,:)
 
-INTEGER(I4B)                                                :: i
-INTEGER(I4B)                                                :: id
-INTEGER(I4B)                                                :: iff
-INTEGER(I4B)                                                :: ids
-INTEGER(I4B)                                                :: ls
-INTEGER(I4B)                                                :: lzs
-INTEGER(I4B)                                                :: mineralname_lzs
-INTEGER(I4B)                                                :: nxyz
-INTEGER(I4B)                                                :: nlen1
-INTEGER(I4B)                                                :: lenformat
-CHARACTER (LEN=mls)                                         :: mineralname
-INTEGER(I4B)                                                :: dummyboolean
-INTEGER(I4B)                                                :: tracer
-INTEGER(I4B), DIMENSION(:), ALLOCATABLE                     :: mineral_id_dum
-INTEGER(I4B), DIMENSION(:), ALLOCATABLE                     :: lfile_volfrac_dum
-INTEGER(I4B), DIMENSION(:), ALLOCATABLE                     :: lfile_bsa_dum
-CHARACTER (LEN=mls), DIMENSION(:), ALLOCATABLE                     :: mineralname_dum
-INTEGER(I4B), DIMENSION(:), ALLOCATABLE                     :: mineralname_lzs_dum
-CHARACTER (LEN=mls), DIMENSION(:), ALLOCATABLE                     :: volfracfile_dum
-CHARACTER (LEN=mls), DIMENSION(:), ALLOCATABLE                     :: bsafile_dum
-CHARACTER (LEN=mls), DIMENSION(:), ALLOCATABLE                     :: FileFormatType_volfrac_dum
-CHARACTER (LEN=mls), DIMENSION(:), ALLOCATABLE                     :: FileFormatType_bsa_dum
-INTEGER(I4B), DIMENSION(:), ALLOCATABLE                     :: readmin_ssa_dum
-INTEGER(I4B)                                                :: dummy
-
-nxyz = nx*ny*nz
-!volfracfile = ' '
-!bsafile = ' '
-!mineral_index = 0
-tracer = 0
-dummy = size(umin)
-
-IF (ALLOCATED(mineral_id_dum)) THEN
-  DEALLOCATE(mineral_id_dum)
-ENDIF
-ALLOCATE(mineral_id_dum(50))
-
-IF (ALLOCATED(mineralname_dum)) THEN
-  DEALLOCATE(mineralname_dum)
-ENDIF
-ALLOCATE(mineralname_dum(50))
-
-IF (ALLOCATED(mineralname_lzs_dum)) THEN
-  DEALLOCATE(mineralname_lzs_dum)
-ENDIF
-ALLOCATE(mineralname_lzs_dum(50))
-
-IF (ALLOCATED(volfracfile_dum)) THEN
-  DEALLOCATE(volfracfile_dum)
-ENDIF
-ALLOCATE(volfracfile_dum(50))
-
-IF (ALLOCATED(bsafile_dum)) THEN
-  DEALLOCATE(bsafile_dum)
-ENDIF
-ALLOCATE(bsafile_dum(50))
-
-IF (ALLOCATED(lfile_volfrac_dum)) THEN
-  DEALLOCATE(lfile_volfrac_dum)
-ENDIF
-ALLOCATE(lfile_volfrac_dum(50))
-
-IF (ALLOCATED(lfile_bsa_dum)) THEN
-  DEALLOCATE(lfile_bsa_dum)
-ENDIF
-ALLOCATE(lfile_bsa_dum(50))
-
-IF (ALLOCATED(FileFormatType_volfrac_dum)) THEN
-  DEALLOCATE(FileFormatType_volfrac_dum)
-ENDIF
-ALLOCATE(FileFormatType_volfrac_dum(50))
-
-IF (ALLOCATED(FileFormatType_bsa_dum)) THEN
-  DEALLOCATE(FileFormatType_bsa_dum)
-ENDIF
-ALLOCATE(FileFormatType_bsa_dum(50))
-
-IF (ALLOCATED(readmin_ssa_dum)) THEN
-  DEALLOCATE(readmin_ssa_dum)
-ENDIF
-ALLOCATE(readmin_ssa_dum(50))
+mineralFromFile = .FALSE.
 
 REWIND nout
 
-10  READ(nout,'(a)',END=1000) zone
-tracer = tracer + 1
-nlen1 = LEN(zone)
-!!CALL majuscules(zone,nlen1)
-id = 1
-iff = mls
-CALL sschaine(zone,id,iff,ssch,ids,ls)
+read_records: DO
+  READ(nout,'(a)',IOSTAT=ios) record
+  IF (IS_IOSTAT_END(ios)) EXIT read_records
+  IF (ios /= 0) ERROR STOP 'Error reading mineral distribution input'
 
-IF(ls /= 0) THEN
-  lzs=ls
-  CALL convan(ssch,lzs,res)
-  
-  IF (ssch == 'read_mineral_file' .OR. ssch =='read_mineral_dataset') THEN
-  
-  readmineral = .true.
+  id = 1
+  iff = mls
+  CALL sschaine(record,id,iff,token,ids,ls)
+  IF (ls == 0) CYCLE read_records
 
-!  Looking for a mineral name
+  lzs = ls
+  CALL convan(token,lzs,token_type)
+  IF (token /= 'read_mineral_file' .AND. token /= 'read_mineral_dataset') CYCLE read_records
 
-    
-!  Looking for mineral volume fraction file name
-    
-  id = ids + ls
-  CALL sschaine(zone,id,iff,ssch,ids,ls)
-  IF(ls /= 0) THEN
-    lzs=ls
-    CALL stringtype(ssch,lzs,res)
-    mineralname = ssch
-    mineralname_lzs = lzs
-    
-    i = 0
-    DO WHILE (i /= size(umin))
-    i = i+1
-    IF (mineralname == umin(i)) THEN
-    dummyboolean = 1
-    exit
-    ENDIF
+  ! Mineral name and index among the minerals included in this run.
+  CALL next_token()
+  IF (ls == 0) ERROR STOP 'Missing mineral name in read_mineral_file'
+
+  lzs = ls
+  CALL stringtype(token,lzs,token_type)
+  min_name = token
+
+  min_id = 0
+  DO i = 1,nrct
+    IF (min_name == umin(i)) THEN
+      min_id = i
+      EXIT
+    END IF
+  END DO
+
+  IF (min_id == 0) THEN
+    WRITE(*,*) ' Mineral not found in this run: ', TRIM(min_name)
+    ERROR STOP 'Invalid mineral in read_mineral_file'
+  END IF
+
+  IF (mineralFromFile(min_id)) THEN
+    WRITE(*,*) ' Repeated mineral distribution record for ', TRIM(min_name)
+    ERROR STOP 'Duplicate read_mineral_file record'
+  END IF
+
+  ! Volume fraction file and format.
+  CALL next_token()
+  IF (ls == 0) CALL missing_field('Volume fraction file name')
+  lzs = ls
+  CALL stringtype(token,lzs,token_type)
+  vv_file = token
+
+  ! The volume fraction format is optional. If the next token is SSA
+  ! or BSA, it is the surface area type, and Values is the default format.
+  CALL next_token()
+  IF (ls == 0) CALL missing_field('Surface area type (SSA or BSA)')
+  lzs = ls
+  CALL majuscules(token,lzs)
+
+  IF (token == 'ssa' .OR. token == 'bsa') THEN
+    vv_format = 'Values'
+  ELSE
+    CALL parse_format(vv_format)
+    CALL next_token()
+    IF (ls == 0) CALL missing_field('Surface area type (SSA or BSA)')
+  END IF
+
+  ! Surface area input type:
+  ! SSA = m2 mineral / g mineral
+  ! BSA = m2 mineral / m3 bulk porous medium
+  lzs = ls
+  CALL convan(token,lzs,token_type)
+
+  SELECT CASE (token)
+  CASE ('ssa')
+    input_is_ssa = .TRUE.
+  CASE ('bsa')
+    input_is_ssa = .FALSE.
+  CASE DEFAULT
+    WRITE(*,*) ' Unrecognized surface area type: ', TRIM(token)
+    ERROR STOP 'Expected SSA or BSA in read_mineral_file'
+  END SELECT
+
+  ! Surface area file and its own (independent) format.
+  CALL next_token()
+  IF (ls == 0) CALL missing_field('Surface area file name')
+  lzs = ls
+  CALL stringtype(token,lzs,token_type)
+  area_file = token
+
+  CALL next_token()
+  CALL parse_format(area_format)
+
+  IF (.NOT. ALLOCATED(input_field)) ALLOCATE(input_field(nx,ny,nz))
+
+  ! Volume fraction: m3 mineral / m3 bulk porous medium.
+  CALL read_grid(vv_file,vv_format,input_field)
+  IF (ANY(input_field > 1.0_DP)) THEN
+    WRITE(*,*) ' Volume fraction exceeds one for ', TRIM(min_name)
+    ERROR STOP 'Invalid mineral volume fraction'
+  END IF
+
+  volfx(min_id,1:nx,1:ny,1:nz) = input_field
+
+  ! Read surface area without assigning SSA to the BSA array "area".
+  CALL read_grid(area_file,area_format,input_field)
+
+  ! wtmin is g/mol; volmol is m3 mineral/mol.
+  ! Their ratio is mineral density in g/m3 mineral.
+  IF (.NOT. ieee_is_finite(wtmin(min_id)) .OR. .NOT. ieee_is_finite(volmol(min_id))) THEN
+    WRITE(*,*) ' Non-finite molecular weight or molar volume for ', TRIM(min_name)
+    ERROR STOP 'Invalid mineral density'
+  END IF
+  IF (wtmin(min_id) <= 0.0_DP .OR. volmol(min_id) <= 0.0_DP) THEN
+    WRITE(*,*) ' Invalid molecular weight or molar volume for ', TRIM(min_name)
+    ERROR STOP 'Invalid mineral density'
+  END IF
+  mineral_density = wtmin(min_id)/volmol(min_id)
+
+  IF (input_is_ssa) THEN
+
+    ! Preserve the input SSA, including where a mineral is absent.
+    ! BSA = volume fraction * SSA * mineral density.
+    specificByGrid(min_id,1:nx,1:ny,1:nz) = input_field
+    area(min_id,1:nx,1:ny,1:nz) = volfx(min_id,1:nx,1:ny,1:nz) * input_field * mineral_density
+
+  ELSE
+
+    ! Input is already BSA. Do NOT convert it to BSA a second time.
+    area(min_id,1:nx,1:ny,1:nz) = input_field
+
+    ! Recover SSA only where mineral volume is positive. At zero volume
+    ! SSA is undefined from BSA; retain the condition-level SSA default.
+    ! Directly specified nonzero BSA at zero mineral volume is preserved.
+    DO jz = 1,nz
+      DO jy = 1,ny
+        DO jx = 1,nx
+          IF (volfx(min_id,jx,jy,jz) > 0.0_DP) THEN
+            specificByGrid(min_id,jx,jy,jz) = input_field(jx,jy,jz) / &
+                                            (volfx(min_id,jx,jy,jz)*mineral_density)
+          END IF
+        END DO
+      END DO
     END DO
-    IF (dummyboolean == 1) THEN
-    mineral_index = mineral_index + 1
-    mineral_id_dum(mineral_index) = i
-    mineralname_dum(mineral_index) = mineralname
-    mineralname_lzs_dum(mineral_index) = lzs
-    dummyboolean = 0
-    WRITE(*,*)
-    WRITE(*,*) ' Mineral distribution of ', mineralname(1: mineralname_lzs), ' initialized from file.'
-    WRITE(*,*)
-    ELSE
-    WRITE(*,*)
-    WRITE(*,*) ' Could not find mineral ', mineralname(1: mineralname_lzs), ' specified in read_mineral_file...'
-    WRITE(*,*)
-    STOP
-    ENDIF
-  
-    
-    id = ids + ls
-    CALL sschaine(zone,id,iff,ssch,ids,ls)
-    IF(ls /= 0) THEN
-      lzs=ls
-      CALL stringtype(ssch,lzs,res)
-      volfracfile_dum(mineral_index) = ssch
-      lfile_volfrac_dum(mineral_index) = ls
-  
-!!  *****************************************************************
-!!    Now, check for a file format for mineral volume fraction
-      id = ids + ls
-      CALL sschaine(zone,id,iff,ssch,ids,ls)
-      lenformat = ls
-      CALL majuscules(ssch,lenformat)
-      IF (ls /= 0) THEN
-        IF (ssch == 'singlecolumn') THEN
-          FileFormatType_volfrac_dum(mineral_index) = 'SingleColumn'
-        ELSE IF (ssch == 'continuousread') THEN
-          FileFormatType_volfrac_dum(mineral_index) = 'ContinuousRead'
-        ELSE IF (ssch == 'unformatted') THEN
-          FileFormatType_volfrac_dum(mineral_index) = 'Unformatted' 
-        ELSE IF (ssch == 'distanceplusvariable' .OR. ssch == 'fullform' .OR. ssch == 'full') THEN
-          FileFormatType_volfrac_dum(mineral_index) = 'FullForm'    
-        ELSE IF (ssch == 'singlefile3d') THEN
-          FileFormatType_volfrac_dum(mineral_index) = 'SingleFile3D'
-        ELSE
-          WRITE(*,*)
-          WRITE(*,*) ' File format not recognized: ', ssch(1:lenformat)
-          WRITE(*,*)
-          READ(*,*)
-          STOP
-        ENDIf
-      ELSE    !! No file format provided, so assume default
-        FileFormatType_volfrac_dum(mineral_index) = 'SingleColumn'
-      ENDIF
 
-      !!  *****************************************************************
-      !!    Now, check for a type of surface area
-
-      id = ids + ls
-      CALL sschaine(zone,id,iff,ssch,ids,ls)
-      IF(ls /= 0) THEN
-        lzs=ls
-        CALL convan(ssch,lzs,res)
-    
-        IF (ssch == 'bsa' ) THEN
-          readmin_ssa_dum(mineral_index) = 0
-        ELSEIF (ssch == 'ssa' ) THEN
-          readmin_ssa_dum(mineral_index) = 1
-        ELSE
-          WRITE(*,*)
-          WRITE(*,*) ' Surface area type not recognized: ', ssch(1:lenformat)
-          WRITE(*,*)
-          READ(*,*)
-          STOP
-        ENDIF   
-
-
-
-!!  *****************************************************************
-
-    !  Looking for mineral bsa file name
-    
-    id = ids + ls
-    CALL sschaine(zone,id,iff,ssch,ids,ls)
-    IF(ls /= 0) THEN
-      lzs=ls
-      CALL stringtype(ssch,lzs,res)
-      bsafile_dum(mineral_index) = ssch
-      lfile_bsa_dum(mineral_index) = ls
-
-    !!  *****************************************************************
-!!    Now, check for a file format for mineral bsa
-      id = ids + ls
-      CALL sschaine(zone,id,iff,ssch,ids,ls)
-      lenformat = ls
-      CALL majuscules(ssch,lenformat)
-      IF (ls /= 0) THEN
-        IF (ssch == 'singlecolumn') THEN
-          FileFormatType_bsa_dum(mineral_index) = 'SingleColumn'
-        ELSE IF (ssch == 'continuousread') THEN
-          FileFormatType_bsa_dum(mineral_index) = 'ContinuousRead'
-        ELSE IF (ssch == 'unformatted') THEN
-          FileFormatType_bsa_dum(mineral_index) = 'Unformatted' 
-        ELSE IF (ssch == 'distanceplusvariable' .OR. ssch == 'fullform' .OR. ssch == 'full') THEN
-          FileFormatType_bsa_dum(mineral_index) = 'FullForm'    
-        ELSE IF (ssch == 'singlefile3d') THEN
-          FileFormatType_bsa_dum(mineral_index) = 'SingleFile3D'
-        ELSE
-          WRITE(*,*)
-          WRITE(*,*) ' File format not recognized: ', ssch(1:lenformat)
-          WRITE(*,*)
-          READ(*,*)
-          STOP
-        ENDIf
-      ELSE    !! No file format provided, so assume default
-        FileFormatType_bsa_dum(mineral_index) = 'SingleColumn'
-      ENDIF
-
-  mineral_id = mineral_id_dum
-  volfracfile = volfracfile_dum
-  lfile_volfrac = lfile_volfrac_dum
-  FileFormatType_volfrac = FileFormatType_volfrac_dum
-  bsafile = bsafile_dum
-  lfile_bsa = lfile_bsa_dum
-  FileFormatType_bsa = FileFormatType_bsa_dum
-  mineral_name = mineralname_dum
-  mineral_name_length = mineralname_lzs_dum
-  readmin_ssa = readmin_ssa_dum
-
-    
-
-    ELSE
-      WRITE(*,*)
-      WRITE(*,*) ' No file name for mineral surface area for ', mineralname(1: mineralname_lzs),' in "read_mineral_file" in initial_condition section '
-      WRITE(*,*)
-      READ(*,*)
-      STOP
-    END IF
-
-  ELSE
-    WRITE(*,*)
-    WRITE(*,*) ' Information on mineral surface area for ', mineralname(1: mineralname_lzs),' in "read_mineral_file" not specified. '
-    WRITE(*,*)
-    READ(*,*)
-    STOP
   END IF
 
+  ! Initial volume history must match the volume fraction just read.
+  VolumeLastTimeStep(min_id,1:nx,1:ny,1:nz) = volfx(min_id,1:nx,1:ny,1:nz)
+  mineralFromFile(min_id) = .TRUE.
 
-
-
-    ELSE
-      WRITE(*,*)
-      WRITE(*,*) ' No file name for volfrac for ', mineralname(1: mineralname_lzs),' in "read_mineral_file" in initial_condition section '
-      WRITE(*,*)
-      READ(*,*)
-      STOP
-    END IF
-    
-  ELSE
   WRITE(*,*)
-  WRITE(*,*) ' No information provided in "read_mineralfile" in initial_condition section '
+  WRITE(*,*) ' Mineral distribution of ', TRIM(min_name), ' initialized from file.'
   WRITE(*,*)
-  READ(*,*)
-  ENDIF  
 
-  ELSE
-    GO TO 10
+END DO read_records
+
+IF (ALLOCATED(input_field)) DEALLOCATE(input_field)
+
+CONTAINS
+
+! Advance to the next token in the current input record.
+SUBROUTINE next_token()
+  id = ids + ls
+  CALL sschaine(record,id,iff,token,ids,ls)
+END SUBROUTINE next_token
+
+! Both files accept the same two ASCII formats, independently of each
+! other. Legacy format names are accepted as aliases.
+SUBROUTINE parse_format(format_name)
+  CHARACTER(LEN=mls), INTENT(OUT) :: format_name
+  INTEGER(I4B) :: lenformat
+
+  IF (ls == 0) THEN
+    format_name = 'Values'
+    RETURN
   END IF
-  GO TO 10
 
-  
-  
-ELSE         ! No string found
-  ! WRITE(*,*)
-  ! WRITE(*,*) ' Information on VG alpha must be provided. '
-  ! WRITE(*,*)
-  ! READ(*,*)
-  ! STOP
-  GO TO 10
-END IF
+  lenformat = ls
+  CALL majuscules(token,lenformat)
 
+  SELECT CASE (token)
+  CASE ('values','singlecolumn','continuousread','singlefile3d')
+    format_name = 'Values'
+  CASE ('coordinates','distanceplusvariable','fullform','full')
+    format_name = 'Coordinates'
+  CASE ('unformatted')
+    WRITE(*,*) ' Binary mineral distribution files are no longer supported.'
+    WRITE(*,*) ' Convert the data to ASCII and use Values or Coordinates.'
+    ERROR STOP 'Unformatted mineral distribution file format removed'
+  CASE DEFAULT
+    WRITE(*,*) ' File format not recognized: ', TRIM(token)
+    WRITE(*,*) ' Supported ASCII formats: Values (default), Coordinates.'
+    ERROR STOP 'Invalid mineral distribution file format'
+  END SELECT
+END SUBROUTINE parse_format
 
+! Read one mineral field in ASCII. X varies fastest, then Y, then Z.
+SUBROUTINE read_grid(file_name,file_format,field)
+  CHARACTER(LEN=*), INTENT(IN) :: file_name, file_format
+  REAL(DP), INTENT(OUT) :: field(nx,ny,nz)
+  INTEGER(I4B) :: unit, status_io, ix, iy, iz
+  REAL(DP) :: xdum, ydum, zdum
+  CHARACTER(LEN=512) :: io_message
 
-1000 RETURN
+  OPEN(NEWUNIT=unit,FILE=TRIM(file_name),STATUS='OLD',ACTION='READ', &
+       FORM='FORMATTED',IOSTAT=status_io,IOMSG=io_message)
+  IF (status_io /= 0) CALL file_error('opening',file_name,io_message)
+
+  ! Invalid sentinel also detects list-directed null or missing values.
+  field = -1.0_DP
+
+  SELECT CASE (file_format)
+
+  CASE ('Values')
+    ! One value per line or multiple whitespace-separated values per line.
+    ! Fortran array order is X fastest, then Y, then Z.
+    READ(unit,*,IOSTAT=status_io,IOMSG=io_message) field
+    IF (status_io /= 0) CALL file_error('reading',file_name,io_message)
+
+  CASE ('Coordinates')
+    ! Retain the original FullForm convention: X, Y, Z, value.
+    ! Coordinates are informational; the records must be in grid order.
+    DO iz = 1,nz
+      DO iy = 1,ny
+        DO ix = 1,nx
+          READ(unit,*,IOSTAT=status_io,IOMSG=io_message) xdum,ydum,zdum,field(ix,iy,iz)
+          IF (status_io /= 0) CALL file_error('reading',file_name,io_message)
+        END DO
+      END DO
+    END DO
+
+  CASE DEFAULT
+    ERROR STOP 'Invalid format passed to read_grid'
+  END SELECT
+
+  CLOSE(unit,IOSTAT=status_io,IOMSG=io_message)
+  IF (status_io /= 0) CALL file_error('closing',file_name,io_message)
+
+  IF (ANY(.NOT. ieee_is_finite(field)) .OR. ANY(field < 0.0_DP)) THEN
+    WRITE(*,*) ' Missing, negative, or non-finite mineral data in ', TRIM(file_name)
+    ERROR STOP 'Invalid mineral distribution data'
+  END IF
+END SUBROUTINE read_grid
+
+SUBROUTINE missing_field(message)
+  CHARACTER(LEN=*), INTENT(IN) :: message
+
+  WRITE(*,*) ' Missing ', TRIM(message), ' for ', TRIM(min_name)
+  ERROR STOP 'Incomplete read_mineral_file record'
+END SUBROUTINE missing_field
+
+SUBROUTINE file_error(operation,file_name,message)
+  CHARACTER(LEN=*), INTENT(IN) :: operation, file_name, message
+
+  WRITE(*,*) ' Error ', TRIM(operation), ' mineral file: ', TRIM(file_name)
+  WRITE(*,*) ' Mineral: ', TRIM(min_name)
+  WRITE(*,*) ' ', TRIM(message)
+  ERROR STOP 'Mineral file I/O error'
+END SUBROUTINE file_error
+
 END SUBROUTINE read_mineralfile

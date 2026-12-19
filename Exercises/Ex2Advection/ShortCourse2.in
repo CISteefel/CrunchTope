@@ -8,13 +8,13 @@ timestep_max     0.010
 timestep_init    0.010
 time_tolerance   0.1
 hindmarsh        true
-correction_max   10.0
+correction_max   2.0
 debye-huckel     false
 master           Tracer
 database_sweep   no
 speciate_only    false
 gimrt            true
-!graphics         kaleidagraph
+!!! graphics         kaleidagraph
 database         datacom.dbs
 screen_output    1000
 END

@@ -733,8 +733,7 @@ ELSE
   
   WRITE(*,*)
   WRITE(*,*) ' ---> RUNNING IN:  TIME SPLITTING REACTION AND TRANSPORT (OS3D) MODE'
-  WRITE(*,*) ' Except this needs fixing, so check back after ionic strength and'      
-  WRITE(*,*) '   activity of water are updated there'
+  WRITE(*,*) ' Check back after ionic strength and activity of water are updated there'
   WRITE(*,*)
   STOP
   
@@ -1983,14 +1982,14 @@ END DO
              sp10(1,jx,jy,jz) = sn(1,jx,jy,jz)
           END IF
 
-          WRITE(*,*) 
-          WRITE(*,*) ' OS3D not supported at the moment'
-          WRITE(*,*) 
-          RETURN
+!!!          WRITE(*,*) 
+!!!           WRITE(*,*) ' OS3D not supported at the moment'
+!!!           WRITE(*,*) 
+!!!           RETURN
           
-!!!          CALL OS3D_newton(ncomp,nspec,nkin,nrct,ngas,ikin,                  &
-!!!              nexchange,nexch_sec,nsurf,nsurf_sec,npot,ndecay,neqn,igamma,   &
-!!!              delt,corrmax,jx,jy,jz,iterat,icvg,nx,ny,nz,time,AqueousToBulk)
+          CALL OS3D_newton(ncomp,nspec,nkin,nrct,ngas,ikin,                  &
+              nexchange,nexch_sec,nsurf,nsurf_sec,npot,ndecay,neqn,igamma,   &
+              delt,corrmax,jx,jy,jz,iterat,icvg,nx,ny,nz,time,AqueousToBulk)
 
           CALL SpeciesLocal(ncomp,nspec,jx,jy,jz)
           CALL totconc(ncomp,nspec,jx,jy,jz)

@@ -76,6 +76,15 @@ IMPLICIT NONE
 !  ****************  Beginning of interface blocks  ***************************
 
 INTERFACE
+SUBROUTINE read_mineralfile(nout,nx,ny,nz,nrct,mineralFromFile)
+USE crunchtype, ONLY: I4B, LGT
+IMPLICIT NONE
+INTEGER(I4B), INTENT(IN) :: nout, nx, ny, nz, nrct
+LOGICAL(LGT), INTENT(OUT) :: mineralFromFile(nrct)
+END SUBROUTINE read_mineralfile
+END INTERFACE
+
+INTERFACE
 SUBROUTINE readModFlowStress(nout,perlen,nstp,tsmult,ndimdummy)
 USE crunchtype
 IMPLICIT NONE
@@ -652,29 +661,8 @@ REAL(DP), DIMENSION(:), ALLOCATABLE                           :: realmult_dum
 CHARACTER (LEN=mls)                                           :: SnapshotFileFormat
 LOGICAL(LGT)                                                  :: boolreg
 integer :: IERR = 0
-LOGICAL(LGT)                                                  :: readmineral
-INTEGER(I4B)                                                  :: mineral_index
-INTEGER(I4B), DIMENSION(:), ALLOCATABLE                       :: mineral_id
-INTEGER(I4B), DIMENSION(:), ALLOCATABLE                       :: readmin_ssa
-CHARACTER (LEN=mls), DIMENSION(:), ALLOCATABLE                :: mineral_name
-INTEGER(I4B), DIMENSION(:), ALLOCATABLE                       :: mineral_name_length
-CHARACTER (LEN=mls), DIMENSION(:), ALLOCATABLE                :: volfracfile
-CHARACTER (LEN=mls), DIMENSION(:), ALLOCATABLE                :: bsafile
-INTEGER(I4B), DIMENSION(:), ALLOCATABLE                       :: lfile_volfrac
-INTEGER(I4B), DIMENSION(:), ALLOCATABLE                       :: lfile_bsa
-CHARACTER (LEN=mls), DIMENSION(:), ALLOCATABLE                :: FileFormatType_volfrac
-CHARACTER (LEN=mls), DIMENSION(:), ALLOCATABLE                :: FileFormatType_bsa
-CHARACTER (LEN=mls)                                           :: vv_file 
-INTEGER(I4B)                                                  :: vv_file_l 
-CHARACTER (LEN=mls)                                           :: vv_fileformat
-CHARACTER (LEN=mls)                                           :: bsa_file 
-INTEGER(I4B)                                                  :: bsa_file_l 
-CHARACTER (LEN=mls)                                           :: bsa_fileformat
-INTEGER(I4B)                                                  :: min_id
-CHARACTER (LEN=mls)                                           :: min_name
-INTEGER(I4B)                                                  :: min_name_l
+LOGICAL(LGT), DIMENSION(:), ALLOCATABLE                        :: mineralFromFile
 REAL(DP)                                                      :: t_default !default temp for zonation case
-INTEGER(I4B)                                                  :: ssa_or_bsa
 
 REAL(DP)                                                      :: ChargeSum
 
@@ -881,11 +869,13 @@ IF (found) THEN
     WRITE(*,*)
     OS3D = .TRUE.
     petscon = .FALSE.
-    write(*,*) ' !!!!!!!!!!!! '
-    write(*,*) ' OS3D option disabled until repaired'
-    write(*,*) ' !!!!!!!!!!!! '
-    write(*,*)
-    stop
+    
+!!!    write(*,*) ' !!!!!!!!!!!! '
+!!!    write(*,*) ' OS3D option disabled until repaired'
+!!!    write(*,*) ' !!!!!!!!!!!! '
+!!!    write(*,*)
+!!!    stop
+    
   END IF
 
   ContactPressureLogical = .FALSE.
@@ -1922,7 +1912,7 @@ IF (found) THEN
     END IF
   ELSE
     TFile = dumstring
-    jtemp = 2
+    jtemp = 2              !!! Read temperature from file
   END IF
   !**************
 
@@ -4592,8 +4582,8 @@ END IF
       DEALLOCATE(stress)
     END IF
     ALLOCATE(stress(nx,ny,nz))
-
     stress = 0.00
+    
   END IF
   
   IF (ContactPressureLogical .and. SerpentineFracture) THEN
@@ -4601,6 +4591,7 @@ END IF
      write(*,*) ' This was supposed to be Utah Forge'
      read(*,*)
      stop
+     
   END IF
 
   IF (ReadInitialConditions .and. InitialConditionsFile /= ' ') THEN
@@ -4618,43 +4609,37 @@ END IF
 
     OPEN(UNIT=52,FILE=InitialConditionsFile,STATUS='OLD',ERR=6001)
     FileTemp = InitialConditionsFile
-    CALL stringlen(FileTemp,FileNameLength)
-    
+    CALL stringlen(FileTemp,FileNameLength)   
     
     IF (MeterScaleFracture_Veins) THEN
     
       jz = 1  
       nhet = 0
       DO jy = 1,ny
-        DO jx= 1,nx
-        
+        DO jx= 1,nx  
+          
           nhet = nhet + 1    
-        
           READ(52,*,END=1020) xdum,ydum, work3(jx,jy,jz)
   !!!                           x    y       mt
           jinit(jx,jy,jz) = DNINT(work3(jx,jy,jz)) + 1
-                
           activecell(jx,jy,jz) = 1
     
         END DO
       END DO
-
       CLOSE(UNIT=52)
     
     END IF
-  
-  
+    
     IF (nmmLogical .AND. ContactPressureLogical) THEN
      
       jz = 1
       DO jy = 1,ny
         DO jx= 1,nx
+          
           nhet = nhet + 1  
           READ(52,*,END=1020) xdum,ydum,zdum,work3(jx,jy,jz),xdum,xdum,xdum,xdum,xdum,sig1,sig3
 !!!                           x      y   bn         mt        sx   sy   txy  dx   dy  sig1 sig3    sigmean
           read(52,*) xdum
-
-          
           SigMean = (Sig1 + Sig3)/2.00
           IF (DABS(SigMean) > 350.0*1000000.d0) THEN
             SigMean = SIGN(350.0*1000000.d0,SigMean)
@@ -4674,45 +4659,19 @@ END IF
       END DO
       CLOSE(UNIT=52)  
     
-    end IF                               !!! Ordinary InitialConditionsFile (no stress, no NMM), 
+    END IF                               !!! Ordinary InitialConditionsFile (no stress, no NMM), 
     
-!!!   jz = 1
-!!!         nhet = 0
-    
-!!!         DO jy = 1,ny
-!!!           DO jx= 1,nx
-!!!             nhet = nhet + 1   
-!!!          READ(52,*,END=1020) xdum,ydum,zdum, work3(jx,jy,jz)
-!!!             READ(52,*,END=1020) xdum,ydum,zdum,work3(jx,jy,jz),xdum,xdum,xdum,xdum,xdum,xdum,xdum
-!!!                           x      y   bn         mt        sx   sy   txy  dx   dy  sig1 sig3   sigmean
-!!!            read(52,*) xdum
-  !!!                           x    y   z       condition 
-!!!             if (work3(jx,jy,jz) == 0.0) THEN
-!!!               jinit(jx,jy,jz) = 1
-!!!             else if (work3(jx,jy,jz) == 1.0) then
-!!!               jinit(jx,jy,jz) = 1
-!!!             else
-!!!               jinit(jx,jy,jz) = 2
-!!!             end if
-!!!               
-!!!          jinit(jx,jy,jz) = DNINT(work3(jx,jy,jz)) + 1
-!!!   
-!!!             activecell(jx,jy,jz) = 1
-!!!           END DO
-!!!         END DO
-!!!         CLOSE(UNIT=52)
-  
-!!!       END IF
-
 END IF
 
 IF (nhet == 0) THEN
+  
     WRITE(*,*)
     WRITE(*,*) ' No heterogeneities found'
     WRITE(*,*) ' --->  No defaults available: Aborting run'
     WRITE(*,*)
     READ(*,*)
   STOP
+  
 END IF
 
 !!!  IF heterogeneity is specified in input file, but .NOT. ReadInitialConditions (from file), then
@@ -4778,9 +4737,9 @@ ELSE
   
 END IF
 
-
 5005 FORMAT(' No initial condition specified at grid cell: ',i4,1x,i4,1x,i4)
 
+!!! Check for missing initial conditions
 DO jz = 1,nz
   DO jy = 1,ny
     DO jx = 1,nx
@@ -4795,7 +4754,7 @@ DO jz = 1,nz
   END DO
 END DO
 
-IF (jtemp == 2) THEN
+IF (jtemp == 2) THEN            !!! Supposed to be reading temperature from a file, but checking that file exists
 
   INQUIRE(FILE=TFile,EXIST=ext)
 
@@ -4858,6 +4817,7 @@ IF (jtemp == 2) THEN
   CLOSE(UNIT=52)
 
 ELSE IF (jtemp == 1) THEN                         !! Temperature gradient in X direction specified
+  
   WRITE(*,*)
   WRITE(*,*) '  A temperature gradient has been specified'
   WRITE(*,*) '  Gradient operating ONLY in X direction'
@@ -4874,7 +4834,7 @@ ELSE IF (jtemp == 1) THEN                         !! Temperature gradient in X d
 
   DO jz = 1,nz
     DO jy = 1,ny
-      DO jx = 1,nx
+      DO jx = 1,nx      !!! Right now, temperature gradient only in X direction
           t(jx,jy,jz) = tinit + tgrad*x(jx)
       END DO
     END DO
@@ -4890,9 +4850,11 @@ ELSE IF (jtemp == 3) THEN !! Temperature time series allocated to specific regio
 ! Finish edit by Lucien Stolze, June 2023
 
 ELSE IF (jtemp == 0) THEN
+  
   t = tinit
   
-ELSE
+ELSE                  !!! Write temperature based on the CONDITION blocks
+  
   DO jz = 1,nz
     DO jy = 1,ny
       DO jx = 1,nx
@@ -4921,6 +4883,7 @@ WRITE(*,*)
 WRITE(iunit2,*)
 WRITE(iunit2,*) 'Number of heterogeneities = ', nhet
 WRITE(iunit2,*)
+
 !  ******************* INITIALIZATION OF SPATIAL DOMAIN ***************************
 sexch = 0.0
 fexch = 0.0
@@ -5052,6 +5015,13 @@ IF (jpor /= 0 .AND. PorosityFile /= ' ') THEN
   CLOSE(UNIT=52)
 END IF
 
+! Initialize the grid SSA before reading any mineral distribution files.
+! The condition-based values provide defaults, including at zero mineral volume.
+IF (ALLOCATED(specificByGrid)) DEALLOCATE(specificByGrid)
+ALLOCATE(specificByGrid(nrct,0:nx+1,0:ny+1,0:nz+1))
+ALLOCATE(mineralFromFile(nrct))
+mineralFromFile = .FALSE.
+
 !!! The following distributes variables within internal domain (1-nx,1-ny,1-nz)
 DO jz = 1,nz
   DO jy = 1,ny
@@ -5077,6 +5047,7 @@ DO jz = 1,nz
         volfx(k,jx,jy,jz) = volin(k,jinit(jx,jy,jz))
         VolumeLastTimeStep(k,jx,jy,jz) = volfx(k,jx,jy,jz)
         area(k,jx,jy,jz) = areain(k,jinit(jx,jy,jz))
+        specificByGrid(k,jx,jy,jz) = specific(k,jinit(jx,jy,jz))
         sum = sum + volfx(k,jx,jy,jz)
       END DO
 
@@ -5186,186 +5157,10 @@ DO jz = 1,nz
 END DO
 
 
-!*****************************
-!Stolze Lucien, June 2023
-!START: read mineral volume fraction and bulk surface area from file
-
-!!! Wrongo Dongo --> should only read with a keyword, otherwise all hell breaks loose
-
+! Read mineral volume fractions and surface areas from external files.
+! All parsing, file handling, and SSA-to-BSA conversion are in read_mineralfile.
 IF (ReadMineralFile) THEN
-
-IF (ALLOCATED(mineral_id)) THEN
-  DEALLOCATE(mineral_id)
-ENDIF
-ALLOCATE(mineral_id(50))
-
-IF (ALLOCATED(mineral_name)) THEN
-  DEALLOCATE(mineral_name)
-ENDIF
-ALLOCATE(mineral_name(50))
-
-IF (ALLOCATED(mineral_name_length)) THEN
-  DEALLOCATE(mineral_name_length)
-ENDIF
-ALLOCATE(mineral_name_length(50))
-
-IF (ALLOCATED(volfracfile)) THEN
-  DEALLOCATE(volfracfile)
-ENDIF
-ALLOCATE(volfracfile(50))
-
-IF (ALLOCATED(bsafile)) THEN
-  DEALLOCATE(bsafile)
-ENDIF
-ALLOCATE(bsafile(50))
-
-IF (ALLOCATED(lfile_volfrac)) THEN
-  DEALLOCATE(lfile_volfrac)
-ENDIF
-ALLOCATE(lfile_volfrac(50))
-
-IF (ALLOCATED(lfile_bsa)) THEN
-  DEALLOCATE(lfile_bsa)
-ENDIF
-ALLOCATE(lfile_bsa(50))
-
-IF (ALLOCATED(FileFormatType_volfrac)) THEN
-  DEALLOCATE(FileFormatType_volfrac)
-ENDIF
-ALLOCATE(FileFormatType_volfrac(50))
-
-IF (ALLOCATED(FileFormatType_bsa)) THEN
-  DEALLOCATE(FileFormatType_bsa)
-ENDIF
-ALLOCATE(FileFormatType_bsa(50))
-
-IF (ALLOCATED(readmin_ssa)) THEN
-  DEALLOCATE(readmin_ssa)
-ENDIF
-ALLOCATE(readmin_ssa(50))
-
-mineral_index = 0
-CALL read_mineralfile(nout,nx,ny,nz,readmineral,mineral_index,mineral_id,mineral_name,mineral_name_length,    &
-            volfracfile,bsafile,lfile_volfrac,lfile_bsa,FileFormatType_volfrac,FileFormatType_bsa,readmin_ssa)
-
-IF (readmineral) THEN
-  
-  DO i = 1,mineral_index
-    
-    min_id = mineral_id(i)
-    min_name = mineral_name(i)
-    min_name_l = mineral_name_length(i)
-    vv_file = volfracfile(i)
-    vv_file_l = lfile_volfrac(i)
-    vv_fileformat = FileFormatType_volfrac(i)
-    bsa_file = bsafile(i)
-    bsa_file_l = lfile_bsa(i)
-    bsa_fileformat = FileFormatType_bsa(i)
-    ssa_or_bsa = readmin_ssa(i)
-
-    INQUIRE(FILE=vv_file,EXIST=ext)
-    IF (.NOT. ext) THEN
-      WRITE(*,*)
-      WRITE(*,*) ' Volume fraction file ', vv_file(1:vv_file_l) ,' for ', min_name(1:min_name_l) ,' not found.'
-      WRITE(*,*)
-      READ(*,*)
-      STOP
-    END IF
-        
-    OPEN(UNIT=23,FILE=vv_file,STATUS='old')
-    FileTemp = vv_file
-    CALL stringlen(FileTemp,FileNameLength)
-    
-    SELECT CASE(vv_fileformat) 
-      CASE ('ContinuousRead')
-        READ(23,*,END=1020) (((volfx(min_id,jx,jy,jz),jx=1,nx),jy=1,ny),jz=1,nz)
-      
-      CASE ('SingleColumn') 
-        DO jz = 1,nz
-          DO jy = 1,ny
-            DO jx= 1,nx
-              READ(23,*,END=1020) volfx(min_id,jx,jy,jz)
-            END DO
-          END DO
-        END DO
-      
-      CASE ('FullForm') 
-        DO jz = 1,nz
-          DO jy = 1,ny
-            DO jx= 1,nx
-              READ(23,*,END=1020) xdum,ydum,zdum,volfx(min_id,jx,jy,jz)
-            END DO
-          END DO
-        END DO
-      
-      CASE ('Unformatted') 
-        READ(23,END=1020) volfx  
-        
-      CASE DEFAULT
-        READ(23,*,END=1020) (((volfx(min_id,jx,jy,jz),jx=1,nx),jy=1,ny),jz=1,nz)
-        
-    END SELECT
-
-    INQUIRE(FILE=bsa_file,EXIST=ext)
-    
-    IF (.NOT. ext) THEN
-      WRITE(*,*)
-      WRITE(*,*) ' Bulk surface area file ', bsa_file(1:bsa_file_l) ,' for ', min_name(1:min_name_l) ,' not found.'
-      WRITE(*,*)
-      READ(*,*)
-      STOP
-    END IF
-
-    OPEN(UNIT=23,FILE=bsa_file,STATUS='old')
-    FileTemp = bsa_file
-    CALL stringlen(FileTemp,FileNameLength)
-    
-    SELECT CASE(vv_fileformat) 
-      CASE ('ContinuousRead')
-        READ(23,*,END=1020) (((area(min_id,jx,jy,jz),jx=1,nx),jy=1,ny),jz=1,nz)
-      
-      CASE ('SingleColumn') 
-        DO jz = 1,nz
-          DO jy = 1,ny
-            DO jx= 1,nx
-              READ(23,*,END=1020) area(min_id,jx,jy,jz)
-              IF (ssa_or_bsa == 1) THEN
-                area(min_id,jx,jy,jz) = volfx(min_id,jx,jy,jz)*area(min_id,jx,jy,jz)*wtmin(min_id)/volmol(min_id)
-              ENDIF
-            END DO
-          END DO
-        END DO
-      
-      CASE ('FullForm') 
-        DO jz = 1,nz
-          DO jy = 1,ny
-            DO jx= 1,nx
-              READ(23,*,END=1020) xdum,ydum,zdum,area(min_id,jx,jy,jz)
-              IF (ssa_or_bsa == 1) THEN
-                area(min_id,jx,jy,jz) = volfx(min_id,jx,jy,jz)*area(min_id,jx,jy,jz)*wtmin(min_id)/volmol(min_id)
-              ENDIF
-            END DO
-          END DO
-        END DO
-      
-      CASE ('Unformatted') 
-        READ(23,END=1020) area
-        IF (ssa_or_bsa == 1) THEN
-         area = volfx*area*wtmin(min_id)/volmol(min_id)
-        ENDIF
-        
-      CASE DEFAULT
-        READ(23,*,END=1020) (((area(min_id,jx,jy,jz),jx=1,nx),jy=1,ny),jz=1,nz)
-        
-    END SELECT
-          
-  ENDDO
-
-ENDIF
-!*****************************
-!Stolze Lucien, June 2023
-!END: read mineral volume fraction and bulk surface area from file
-
+  CALL read_mineralfile(nout,nx,ny,nz,nrct,mineralFromFile)
 END IF
 
 IF (ALLOCATED(work3)) then
@@ -7080,100 +6875,100 @@ IF (FOUND) THEN
       ALLOCATE(jzzpermz_lo(mperm))
       ALLOCATE(jzzpermz_hi(mperm))
       
-        permzonex = 0.d0
-        permzoney = 0.d0
-        permzonez = 0.d0
-        CALL read_permx(nout,nx,ny,nz,npermx)
-        IF (ny > 1) CALL read_permy(nout,nx,ny,nz,npermy)
-        IF (nz > 1) CALL read_permz(nout,nx,ny,nz,npermz)
+      permzonex = 0.d0
+      permzoney = 0.d0
+      permzonez = 0.d0
+      CALL read_permx(nout,nx,ny,nz,npermx)
+      IF (ny > 1) CALL read_permy(nout,nx,ny,nz,npermy)
+      IF (nz > 1) CALL read_permz(nout,nx,ny,nz,npermz)
 
-        ! Defaults are fallback values, not overrides of external fields.
-        permx = permzonex(0)
-        permy = 0.d0
-        permz = 0.d0
-        IF (ny > 1) permy = permzoney(0)
-        IF (nz > 1) permz = permzonez(0)
-        IF (.NOT. readperm) THEN
-          IF (permzonex(0) <= 0.d0) ERROR STOP 'Missing positive X default'
-          IF (ny > 1 .AND. permzoney(0) <= 0.d0) ERROR STOP 'Missing positive Y default'
-          IF (nz > 1 .AND. permzonez(0) <= 0.d0) ERROR STOP 'Missing positive Z default'
-        END IF
+      ! Defaults are fallback values, not overrides of external fields.
+      permx = permzonex(0)
+      permy = 0.d0
+      permz = 0.d0
+      IF (ny > 1) permy = permzoney(0)
+      IF (nz > 1) permz = permzonez(0)
+      IF (.NOT. readperm) THEN
+        IF (permzonex(0) <= 0.d0) ERROR STOP 'Missing positive X default'
+        IF (ny > 1 .AND. permzoney(0) <= 0.d0) ERROR STOP 'Missing positive Y default'
+        IF (nz > 1 .AND. permzonez(0) <= 0.d0) ERROR STOP 'Missing positive Z default'
+      END IF
 
-        ! One reader for all active directions.
-        IF (readperm) THEN
-          DO ip_dir = 1,3
-            IF (.NOT. ip_active(ip_dir)) CYCLE
-            ip_lo = 1
-            ip_hi = [nx,ny,nz]
-            ip_lo = 1
-            ip_hi = [nx, ny, nz]
-            ip_lo(ip_dir) = 0
-            SELECT CASE (ip_dir)
-            CASE (1)
-              ip_name = TRIM(permfile)//'.x'
-            CASE (2)
-              ip_name = TRIM(permfile)//'.y'
-            CASE (3)
-              ip_name = TRIM(permfile)//'.z'
-            END SELECT
-            ALLOCATE(ip_field(ip_lo(1):ip_hi(1),ip_lo(2):ip_hi(2),ip_lo(3):ip_hi(3)))
-            IF (PermFileFormat == 'Unformatted') THEN
-              OPEN(NEWUNIT=ip_unit,FILE=TRIM(ip_name),STATUS='old', &
-                   ACTION='read',FORM='unformatted',IOSTAT=ip_ios)
-            ELSE
-              OPEN(NEWUNIT=ip_unit,FILE=TRIM(ip_name),STATUS='old', &
-                   ACTION='read',FORM='formatted',IOSTAT=ip_ios)
-            END IF
-            IF (ip_ios /= 0) THEN
-              WRITE(*,*) 'Cannot open permeability file: ',TRIM(ip_name)
-              ERROR STOP 'Permeability open failure'
-            END IF
-            SELECT CASE (PermFileFormat)
-            CASE ('ContinuousRead')
-              READ(ip_unit,*,IOSTAT=ip_ios) ip_field
-            CASE ('Unformatted')
-              READ(ip_unit,IOSTAT=ip_ios) ip_field
-            CASE ('SingleColumn','FullForm','fullform')
-              DO ip_k = ip_lo(3),ip_hi(3)
-                DO ip_j = ip_lo(2),ip_hi(2)
-                  DO ip_i = ip_lo(1),ip_hi(1)
-                    IF (PermFileFormat == 'SingleColumn') THEN
-                      READ(ip_unit,*,IOSTAT=ip_ios) ip_field(ip_i,ip_j,ip_k)
-                    ELSE
-                      READ(ip_unit,*,IOSTAT=ip_ios) xdum,ydum,zdum,ip_field(ip_i,ip_j,ip_k)
+      ! One reader for all active directions.
+      IF (readperm) THEN
+        DO ip_dir = 1,3
+          IF (.NOT. ip_active(ip_dir)) CYCLE
+          ip_lo = 1
+          ip_hi = [nx,ny,nz]
+          ip_lo = 1
+          ip_hi = [nx, ny, nz]
+          ip_lo(ip_dir) = 0
+          SELECT CASE (ip_dir)
+          CASE (1)
+            ip_name = TRIM(permfile)//'.x'
+          CASE (2)
+            ip_name = TRIM(permfile)//'.y'
+          CASE (3)
+            ip_name = TRIM(permfile)//'.z'
+          END SELECT
+          ALLOCATE(ip_field(ip_lo(1):ip_hi(1),ip_lo(2):ip_hi(2),ip_lo(3):ip_hi(3)))
+          IF (PermFileFormat == 'Unformatted') THEN
+            OPEN(NEWUNIT=ip_unit,FILE=TRIM(ip_name),STATUS='old', &
+                  ACTION='read',FORM='unformatted',IOSTAT=ip_ios)
+          ELSE
+            OPEN(NEWUNIT=ip_unit,FILE=TRIM(ip_name),STATUS='old', &
+                  ACTION='read',FORM='formatted',IOSTAT=ip_ios)
+          END IF
+          IF (ip_ios /= 0) THEN
+            WRITE(*,*) 'Cannot open permeability file: ',TRIM(ip_name)
+            ERROR STOP 'Permeability open failure'
+          END IF
+          SELECT CASE (PermFileFormat)
+          CASE ('ContinuousRead')
+            READ(ip_unit,*,IOSTAT=ip_ios) ip_field
+          CASE ('Unformatted')
+            READ(ip_unit,IOSTAT=ip_ios) ip_field
+          CASE ('SingleColumn','FullForm','fullform')
+            DO ip_k = ip_lo(3),ip_hi(3)
+              DO ip_j = ip_lo(2),ip_hi(2)
+                DO ip_i = ip_lo(1),ip_hi(1)
+                  IF (PermFileFormat == 'SingleColumn') THEN
+                    READ(ip_unit,*,IOSTAT=ip_ios) ip_field(ip_i,ip_j,ip_k)
+                  ELSE
+                    READ(ip_unit,*,IOSTAT=ip_ios) xdum,ydum,zdum,ip_field(ip_i,ip_j,ip_k)
 
-                    END IF
-                    IF (ip_ios /= 0) THEN
-                      WRITE(*,*) TRIM(ip_name),ip_i,ip_j,ip_k
-                      ERROR STOP 'Invalid or missing permeability record'
-                    END IF
-                  END DO
+                  END IF
+                  IF (ip_ios /= 0) THEN
+                    WRITE(*,*) TRIM(ip_name),ip_i,ip_j,ip_k
+                    ERROR STOP 'Invalid or missing permeability record'
+                  END IF
                 END DO
               END DO
-            CASE DEFAULT
-              ERROR STOP 'Unsupported permeability format'
-            END SELECT
-            IF (ip_ios /= 0) ERROR STOP 'Permeability read failure'
-            IF (ANY(.NOT. (ip_field >= 0.d0))) ERROR STOP 'Expected nonnegative linear permeability'
-            IF (PermFileFormat /= 'Unformatted') THEN
-              READ(ip_unit,*,IOSTAT=ip_ios) ip_extra
-              IF (ip_ios >= 0) ERROR STOP 'Extra permeability records'
-            END IF
-            CLOSE(ip_unit)
-            SELECT CASE (ip_dir)
-            CASE (1)
-              permx(0:nx,1:ny,1:nz) = ip_field
-            CASE (2)
-              permy(1:nx,0:ny,1:nz) = ip_field
-            CASE (3)
-              permz(1:nx,1:ny,0:nz) = ip_field
-            END SELECT
-            DEALLOCATE(ip_field)
-          END DO
-        END IF
-        perminx = permx
-        perminy = permy
-        perminz = permz
+            END DO
+          CASE DEFAULT
+            ERROR STOP 'Unsupported permeability format'
+          END SELECT
+          IF (ip_ios /= 0) ERROR STOP 'Permeability read failure'
+          IF (ANY(.NOT. (ip_field >= 0.d0))) ERROR STOP 'Expected nonnegative linear permeability'
+          IF (PermFileFormat /= 'Unformatted') THEN
+            READ(ip_unit,*,IOSTAT=ip_ios) ip_extra
+            IF (ip_ios >= 0) ERROR STOP 'Extra permeability records'
+          END IF
+          CLOSE(ip_unit)
+          SELECT CASE (ip_dir)
+          CASE (1)
+            permx(0:nx,1:ny,1:nz) = ip_field
+          CASE (2)
+            permy(1:nx,0:ny,1:nz) = ip_field
+          CASE (3)
+            permz(1:nx,1:ny,0:nz) = ip_field
+          END SELECT
+          DEALLOCATE(ip_field)
+        END DO
+      END IF
+      perminx = permx
+      perminy = permy
+      perminz = permz
 
         ! Existing specialized geology retained before explicit zones.
       IF (MeterScaleFracture_Veins) THEN
@@ -7244,30 +7039,6 @@ IF (FOUND) THEN
           end do
               
         end do
-        
-    !!!      jz = 1
-    !!!       jy = 255
-    !!!      do jx = 1,nx
-          
-    !!!       perminx(jx,jy,1) = 1.0D-15
-    !!!        permx(jx,jy,1)   = 1.0D-15
-    !!!       perminy(jx,jy,1) = 1.0D-15
-    !!!       permy(jx,jy,1)   = 1.0D-15
-    !!!       porin(jx,jy,1)   = 7.00
-    !!!       por(jx,jy,1)     = 7.00
-    !!!      jinit(jx,jy,1)   = 6         !!! Separator
-    !!!      satliq(jx,jy,jz) = 0.50
-              
-    !!!    end do
-        
-    !!!    saturationcond( 6 )= 0.50
-        
-    !!! Reset to constant permeability to test flow
-        
- !!!       perminx = 1.0D-13
- !!!       permx   = 1.0D-13
- !!!       perminy = 1.0D-13
- !!!       permy   = 1.0D-13
         
         perminx(0,:,:)     = 0.d0
         IF (nx+1 >= 126) perminx(126,:,:) = 0.d0
@@ -8937,11 +8708,6 @@ END IF
 
 !!!IF (GIMRT .AND. ierode == 1) THEN
 
-IF (ALLOCATED(specificByGrid)) THEN
-  DEALLOCATE(specificByGrid)
-END IF
-ALLOCATE(specificByGrid(nrct,0:nx+1,0:ny+1,0:nz+1))
-
 IF (ALLOCATED(areainByGrid)) THEN
   DEALLOCATE(areainByGrid)
 END IF
@@ -8959,31 +8725,23 @@ DO jz = 1,nz
       !!    Map mineral parameters by Condition to grid
       DO k = 1,nrct
         jpoint = jinit(jx,jy,jz)
-        specificByGrid(k,jx,jy,jz) = specific(k,jpoint)
-        areainByGrid(k,jx,jy,jz) = areain(k,jpoint)
-        volinByGrid(k,jx,jy,jz) = volin(k,jpoint)
+        IF (mineralFromFile(k)) THEN
+          ! Retain the SSA already read or derived by read_mineralfile.
+          areainByGrid(k,jx,jy,jz) = area(k,jx,jy,jz)
+          volinByGrid(k,jx,jy,jz) = volfx(k,jx,jy,jz)
+        ELSE
+          ! Mineral not imported: use the condition-based values as before.
+          specificByGrid(k,jx,jy,jz) = specific(k,jpoint)
+          areainByGrid(k,jx,jy,jz) = areain(k,jpoint)
+          volinByGrid(k,jx,jy,jz) = volin(k,jpoint)
+        END IF
       END DO
 
     END DO
   END DO
 END DO
 
-!*****************
-!Stolze Lucien: overwrite volin and areain if minerals are imported from dat file
-if (readmineral) then
-DO jz = 1,nz
-  DO jy = 1,ny
-    DO jx = 1,nx
-      DO k = 1,nrct
-        areainByGrid(k,jx,jy,jz) = area(k,jx,jy,jz)
-        volinByGrid(k,jx,jy,jz) = volfx(k,jx,jy,jz)
-      END DO
-    END DO
-  END DO
-END DO
-!*****************
-
-ENDIF
+DEALLOCATE(mineralFromFile)
 
 !!  Now the boundaries, if NX > 1
 IF (nx > 1 .AND. jinit(0,1,1) /= 0 .AND. jinit(nx+1,1,1) /=0) THEN
@@ -8993,13 +8751,13 @@ IF (nx > 1 .AND. jinit(0,1,1) /= 0 .AND. jinit(nx+1,1,1) /=0) THEN
     jPoint = jinit(0,1,1)
     specificByGrid(k,0,1,1) = specific(k,jPoint)
     areainByGrid(k,0,1,1) = areain(k,jpoint)
-    volinByGrid(k,0,jy,jz) = volin(k,jpoint)
+    volinByGrid(k,0,1,1) = volin(k,jpoint)
     area(k,0,1,1) = areain(k,jpoint)
 
     jPoint = jinit(nx+1,1,1)
     specificByGrid(k,nx+1,1,1) = specific(k,jPoint)
     areainByGrid(k,nx+1,1,1) = areain(k,jpoint)
-    volinByGrid(k,nx+1,jy,jz) = volin(k,jpoint)
+    volinByGrid(k,nx+1,1,1) = volin(k,jpoint)
     area(k,nx+1,1,1) = areain(k,jpoint)
 
   END DO

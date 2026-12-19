@@ -1,18 +1,23 @@
-# ignore visual studio files
+# Ignore Visual Studio files
 CrunchTope.*
 
-# ignore input files
-
-
-# but selectively track input files (shortcourse input files)
-
-
-# ignore output files
+# Ignore CrunchFlow simulation output files
 *.tec
 *.out
-
-# ignore .rst file
 *.rst
 
-# ignore fort.123 files
-fort.123
+# Ignore Fortran-generated output files
+fort.*
+
+# Ignore generated graphics
+*.png
+*.jpg
+*.jpeg
+*.bmp
+*.svg
+*.pdf
+
+# Ignore temporary and backup files
+*.tmp
+*.bak
+*~

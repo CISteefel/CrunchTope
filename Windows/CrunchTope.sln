@@ -1,0 +1,25 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 18
+VisualStudioVersion = 18.11.12315.225
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{6989167D-11E4-40FE-8C1A-2192A86A7E90}") = "CrunchTope", "CrunchTope.vfproj", "{5956F222-1C70-4753-95CD-518E9D55F8F6}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|x64 = Debug|x64
+		Release|x64 = Release|x64
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{5956F222-1C70-4753-95CD-518E9D55F8F6}.Debug|x64.ActiveCfg = Debug|x64
+		{5956F222-1C70-4753-95CD-518E9D55F8F6}.Debug|x64.Build.0 = Debug|x64
+		{5956F222-1C70-4753-95CD-518E9D55F8F6}.Release|x64.ActiveCfg = Release|x64
+		{5956F222-1C70-4753-95CD-518E9D55F8F6}.Release|x64.Build.0 = Release|x64
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ExtensibilityGlobals) = postSolution
+		SolutionGuid = {5AB72C7D-D4D8-447C-9122-B3FD6BA6704F}
+	EndGlobalSection
+EndGlobal

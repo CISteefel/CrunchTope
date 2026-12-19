@@ -1,11 +1,11 @@
-# ignore visual studio files
+# Ignore Visual Studio files
 CrunchTope.*
 CrunchTopeInputs
 
-
-# but selectively track the project file
+# Track Visual Studio project and solution files
 !CrunchTope.vfproj
+!CrunchTope.sln
 
-# ignore visual studio output files
-x64
-.vs
+# Ignore Visual Studio build output and local cache
+x64/
+.vs/

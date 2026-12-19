@@ -165,6 +165,7 @@ INTEGER(I4B), INTENT(IN)                                  :: ngas
 INTEGER(I4B), INTENT(IN)                                  :: neqn
 INTEGER(I4B), INTENT(IN)                                  :: jx
 INTEGER(I4B), INTENT(IN)                                  :: jy
+INTEGER(I4B), INTENT(IN)                                  :: jz
 INTEGER(I4B), INTENT(IN)                                  :: nBoundaryConditionZone
 
 REAL(DP), INTENT(IN)                                      :: dt
@@ -213,7 +214,6 @@ INTEGER(I4B)                                              :: npz
 INTEGER(I4B)                                              :: nbnd
 INTEGER(I4B)                                              :: jdum
 INTEGER(I4B)                                              :: jdum2
-INTEGER(I4B)                                              :: jz
 INTEGER(I4B)                                              :: j
 INTEGER(I4B)                                              :: i
 INTEGER(I4B)                                              :: is
@@ -232,7 +232,6 @@ REAL(DP)                                                  :: check
 surf_accum = 0.0d0
 aq_accum = 0.0d0
 
-jz = 1
 j = (jz-1)*nx*ny + (jy-1)*nx + jx
 
 Retardation = 0.001d0*SolidDensity(jinit(jx,jy,jz))*(1.0-por(jx,jy,jz))/por(jx,jy,jz)
