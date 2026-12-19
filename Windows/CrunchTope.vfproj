@@ -71,7 +71,8 @@
 			<File RelativePath="..\Source\coeffNuft.F90"/>
 			<File RelativePath="..\Source\coeffSphericalNew.F90"/>
 			<File RelativePath="..\Source\coeffSphericalNew_d.F90"/>
-			<File RelativePath="..\Source\concentration.F90"/>
+			<File RelativePath="..\Source\concentration.F90">
+			</File>
 			<File RelativePath="..\Source\CourantStep.F90"/>
 			<File RelativePath="..\Source\CourantStepAlt.F90"/>
 			<File RelativePath="..\Source\crunch_interface.F90"/>
@@ -337,8 +338,7 @@
 			<File RelativePath="..\Source\strings.F90"/>
 			<File RelativePath="..\Source\stringtype.F90"/>
 			<File RelativePath="..\Source\StringUtilities.F90"/>
-			<File RelativePath="..\Source\surf_init.F90">
-			</File>
+			<File RelativePath="..\Source\surf_init.F90"/>
 			<File RelativePath="..\Source\SurfaceCharge.F90"/>
 			<File RelativePath="..\Source\SurfaceCharge_init.F90"/>
 			<File RelativePath="..\Source\SurfaceComplex.F90"/>

@@ -9,13 +9,20 @@ END
 RUNTIME
 time_units      years
 timestep_max    1.d-05
-timestep_init   1.d-14
+timestep_init   1.d-12
 time_tolerance  0.0002
-correction_max  2.0
+
 hindmarsh       false
-solver          bcgs
-pc              ilu
-pclevel         9
+
+solver              bcgs
+pc                  ilu
+pclevel             9
+
+gimrt_solver        lgmres
+gimrt_pc            bjacobi
+gimrt_pclevel       0
+
+
 debye-huckel    true
 database_sweep  false
 speciate_only   false
@@ -26,6 +33,12 @@ graphics        tecplot
 Duan            false
 MillingtonQuirk true
 UseDiffusionLimit   false
+correction_max           2.0
+correction_max_ph        1.0
+correction_max_o2        2.0
+RUNTIME
+
+END
 END
 
 !!AQUEOUS_KINETICS

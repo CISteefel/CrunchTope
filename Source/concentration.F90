@@ -438,6 +438,10 @@ MODULE  concentration
   REAL(DP)                                         :: GasFlux_FaceEast_H2 
   REAL(DP)                                         :: AqueousFlux_FaceEast_H2 
   REAL(DP)                                         :: blength=10.D-06
+  
+  REAL(DP) :: MaximumCorrection_Default = 2.0D0
+  REAL(DP) :: MaximumCorrection_pH      = 1.0D0
+  REAL(DP) :: MaximumCorrection_O2      = 2.0D0
 
 
 END MODULE concentration

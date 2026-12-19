@@ -19,7 +19,7 @@ database           datacom.dbs
 screen_output      10
 solver              bcgs
 pc                  ilu
-pclevel             50
+pclevel             9
 gimrt_solver        gmres
 gimrt_pc            ilu
 gimrt_pclevel       1

@@ -100,7 +100,6 @@ export PETSC_DIR=/cygdrive/c/software/petsc
 ```
 within the terminal where you will build PETSC and CrunchFlow.
 
-
 ### Configure PETSc
 
 You can configure PETSc with or without MPI depending on the configuration options you give. Inside the PETSc directory, run the script below to configure PETSc. The value set for PETSC_ARCH will override what is set elsewhere (e.g., in .bashrc). One can create as many PETSC_ARCH as needed, since each configure build will create a separate directory with that name. The user can then switch between these various PETSC_ARCH options, by running the command within the terminal window where the build will occur:
@@ -115,38 +114,108 @@ Since CrunchFlow is not currently setup for parallel computation, we recommend b
 
 Before configuring PETSc without MPI, run the following commands:
 
-Or set all of the Environment Variables for Intel oneAPI on Linux and Unix:
+Or set all of the Environment Variables for Intel oneAPI on Linux and Unix. This should link to the MKL libraries, which are about 25% faster (see MKLROOT line below). This is defined when you run setvars.sh for intel/oneapi.
 
 ```
-export CrunchTope_DIR=/home/<username>/CrunchTope/Source
-export PETSC_DIR=/home/<username>/petsc
-export PETSC_ARCH=nompi-oneAPI-fast
-```
-
-And then, run the command below to get a Debug version of PETSC:
+export CrunchTope_DIR=/home/cisteefel/CrunchTope/Source
+export PETSC_DIR=/home/cisteefel/petsc
+export PETSC_ARCH= nompi-mkl-oneapi-host
 
 ```
-./configure PETSC_ARCH=oneAPI-noMPI-opt \
---with-cc=/cygdrive/c/software/petsc/lib/petsc/bin/win32fe/win32fe_icx \
---with-fc=/cygdrive/c/software/petsc/lib/petsc/bin/win32fe/win32fe_ifx \
---with-cxx=0 \
---with-mpi=0 \
---download-fblaslapack \
---with-debugging=1 \
---with-shared-libraries=0 
+
+And then, run the command below to get a Debug version of PETSC using **Intel oneAPI ifx**:
+
+```
+./configure PETSC_ARCH=nompi-mkl-oneapi-host \
+--with-cc=icx \
+  --with-fc=ifx \
+  --with-cxx=icx \
+  --with-mpi=0 \
+  --with-blaslapack-dir=${MKLROOT} \
+  COPTFLAGS="-O3 -xHost" \
+  FOPTFLAGS="-O3 -xHost" \
+  --with-debugging=1 \
+  --with-shared-libraries=0
+
 ```
 
 If you are not into debugging PETSC (not recommended for Earth and Environmental scientists), then go for the optimized build of PETSc (the difference here is the "--with-debugging=0").
 
 ```
-./configure PETSC_ARCH=oneAPI-noMPI-opt \
---with-cc=/cygdrive/c/software/petsc/lib/petsc/bin/win32fe/win32fe_icx \
---with-fc=/cygdrive/c/software/petsc/lib/petsc/bin/win32fe/win32fe_ifx \
---with-cxx=0 \
+./configure PETSC_ARCH=nompi-mkl-oneapi-host \
+  --with-cc=icx \
+  --with-fc=ifx \
+  --with-cxx=icx \
+  --with-mpi=0 \
+  --with-blaslapack-dir=${MKLROOT} \
+  COPTFLAGS="-O3 -xHost" \
+  FOPTFLAGS="-O3 -xHost" \
+  --with-debugging=0 \
+  --with-shared-libraries=0
+```
+
+If you do not want the faster MKL libraries, you can stick with downloading BLAS and LAPACK...
+
+```
+./configure PETSC_ARCH=nompi-mkl-oneapi-host \
+  --with-cc=icx \
+  --with-fc=ifx \
+  --with-cxx=icx \
+  --with-mpi=0 \
+  --download-fblaslapack=1 \
+  COPTFLAGS="-O3 -xHost" \
+  FOPTFLAGS="-O3 -xHost" \
+  --with-debugging=0 \
+  --with-shared-libraries=0
+```
+
+To get the maximum performance (so far), it seems best to set MKL = 1:
+
+```
+MKL_NUM_THREADS=1  CrunchTope
+```
+
+or just set the Environment Variable in Linux:
+
+```
+export MKL_NUM_THREADS=1
+```
+
+followed by running CrunchTope from the command line (same terminal).
+
+For **gfortran** on Linux after installation of the Intel oneAPI libraries, use:
+
+```
+python ./configure \
+  PETSC_ARCH=nompi-mkl-gnu-host \
+  --with-cc=gcc \
+  --with-cxx=g++ \
+  --with-fc=gfortran \
+  --with-mpi=0 \
+  --with-debugging=0 \
+  --with-shared-libraries=0 \
+  --with-blaslapack-lib="[$MKLROOT/lib/libmkl_gf_lp64.so,$MKLROOT/lib/libmkl_sequential.so,$MKLROOT/lib/libmkl_core.so,-lpthread,-lm,-ldl]" \
+  COPTFLAGS="-O3 -march=native" \
+  CXXOPTFLAGS="-O3 -march=native" \
+  FOPTFLAGS="-O3 -march=native"
+```
+
+or if you cannot access the MKL libraries, or you are on a Mac, then download BLAS and LAPACK:
+
+```
+./configure \
+--with-cc=gcc \
+--with-cxx=g++ \
+--with-fc=gfortran \
 --with-mpi=0 \
---download-fblaslapack \
 --with-debugging=0 \
---with-shared-libraries=0 
+--with-shared-libraries=0 \
+--download-fblaslapack=1 \
+COPTFLAGS='-O3 -march=native -mtune=native' \
+CXXOPTFLAGS='-O3 -march=native -mtune=native' \
+FOPTFLAGS='-O3 -march=native -mtune=native'
+PETSC_ARCH=gnu-FullOpt
+
 ```
 
 ### Build PETSc libraries

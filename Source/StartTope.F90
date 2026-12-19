@@ -1434,6 +1434,36 @@ IF (found) THEN
   ELSE
     corrmax = realjunk
   END IF
+  
+  ! Maximum Newton correction for H+
+  parchar = 'correction_max_ph'
+  parfind = ' '
+  realjunk = 0.0
+  CALL read_par(nout,lchar,parchar,parfind,realjunk,section)
+  IF (parfind == ' ') THEN
+    MaximumCorrection_pH = 1.0D0
+  ELSE
+    MaximumCorrection_pH = realjunk
+  END IF
+
+  ! Maximum Newton correction for O2(aq)
+  parchar = 'correction_max_o2'
+  parfind = ' '
+  realjunk = 0.0
+  CALL read_par(nout,lchar,parchar,parfind,realjunk,section)
+  IF (parfind == ' ') THEN
+    MaximumCorrection_O2 = 2.0D0
+  ELSE
+    MaximumCorrection_O2 = realjunk
+  END IF
+
+  ! Check validity of Newton correction limits
+  IF (corrmax <= 0.0D0 .OR. &
+      MaximumCorrection_pH <= 0.0D0 .OR. &
+      MaximumCorrection_O2 <= 0.0D0) THEN
+    WRITE(*,*) ' Newton correction limits must be positive'
+    STOP
+  END IF
 
   parchar = 'dissolution_max'
   parfind = ' '
