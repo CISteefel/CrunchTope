@@ -933,7 +933,11 @@ IF (CalculateFlow) THEN
       IF (ierr /= 0) STOP 'Pressure KSPSolve failed'
       CALL KSPGetConvergedReason(ksp,reason,ierr)
       IF (ierr /= 0) STOP 'Pressure KSP reason query failed'
+#if PETSC_VERSION_LT(3,23,0)
       IF (reason <= 0) THEN
+#else
+      IF (reason%v <= 0) THEN
+#endif
         WRITE(*,*) ' Pressure KSP reason = ',reason
         STOP 'Pressure equilibration linear solve failed'
       END IF
@@ -1041,7 +1045,11 @@ IF (CalculateFlow) THEN
     WRITE(*,*) ' Pressure KSP iterations = ',itsiterate
     WRITE(*,*) ' Pressure KSP reason     = ',reason
 
+#if PETSC_VERSION_LT(3,23,0)
     IF (reason < 0) THEN
+#else
+    IF (reason%v < 0) THEN
+#endif
       WRITE(*,*) ' Pressure solver failed to converge'
       STOP
     END IF
@@ -1054,7 +1062,11 @@ IF (CalculateFlow) THEN
     IF (reason == KSP_CONVERGED_ITS) THEN
       WRITE(*,*) ' Converged based on iterations in linear solver'
     END IF
+#if PETSC_VERSION_LT(3,23,0)
     IF (reason < 0) THEN
+#else
+    IF (reason%v < 0) THEN
+#endif
       WRITE(*,*)
       WRITE(*,*) ' Steady state flow failed to converge, but continue on '
       ierr = 0
@@ -1617,7 +1629,11 @@ DO WHILE (nn <= nend)
 !!!        WRITE(*,*) ' Pressure KSP iterations = ',itsiterate
 !!!         WRITE(*,*) ' Pressure KSP reason     = ',reason
 
+#if PETSC_VERSION_LT(3,23,0)
         IF (reason < 0) THEN
+#else
+        IF (reason%v < 0) THEN
+#endif
           WRITE(*,*) ' Pressure solver failed to converge'
           STOP
         END IF
@@ -2378,7 +2394,11 @@ END DO
                   IF (reason == KSP_CONVERGED_ITS) THEN
                     WRITE(*,*) ' Converged based on iterations in linear solver'
                   END IF
+#if PETSC_VERSION_LT(3,23,0)
                   IF (reason < 0) THEN
+#else
+                  IF (reason%v < 0) THEN
+#endif
                     WRITE(*,*)
                     WRITE(*,*) ' Steady state flow failed to converge, but continue on '
                     ierr = 0
