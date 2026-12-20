@@ -30,8 +30,10 @@ Install the required development tools:
 
 ```bash
 sudo apt update
-sudo apt install build-essential gfortran git python3 python3-venv
+sudo apt install build-essential gfortran git python3
 ```
+
+Python virtual-environment support, if needed, is installed separately in Section 3 because the required package name and repository can depend on the Ubuntu release.
 
 Verify that the tools are available:
 
@@ -78,7 +80,15 @@ Complete this step **only if you intend to use MKL or the Intel compilers**.
 
 Install Intel oneAPI using the [Intel oneAPI installation guide for Linux](https://www.intel.com/content/www/us/en/docs/oneapi-toolkit/installation-guide-linux/latest/overview.html). For MKL with GNU Fortran, you need the MKL development libraries but do not need the Intel Fortran compiler. For an Intel compiler build, install the C/C++ and Fortran compilers as well.
 
-For a standard installation under `/opt/intel/oneapi`, initialize the environment in your terminal:
+For a standard system-wide installation under `/opt/intel/oneapi`, run the downloaded offline installer with administrative permissions. For example, on a terminal without a graphical desktop, the oneAPI 2026.2 installer can be run interactively:
+
+```bash
+sudo sh ./intel-oneapi-toolkit-2026.2.0.667_offline.sh -a --cli
+```
+
+Substitute the actual downloaded installer filename. Confirm the installation location during setup. Running the installer without `sudo` normally installs oneAPI under `$HOME/intel/oneapi` instead.
+
+After installation, initialize the environment in your terminal:
 
 ```bash
 source /opt/intel/oneapi/setvars.sh
@@ -94,6 +104,20 @@ ls "$MKLROOT"/lib/libmkl*.so
 ```
 
 The examples below assume that the MKL shared libraries are in `$MKLROOT/lib`. Some older installations instead place them in `$MKLROOT/lib/intel64`. If necessary, adjust the library paths in the configuration commands.
+
+For MKL builds, verify the header directory as well:
+
+```bash
+ls "$MKLROOT/include/mkl.h"
+```
+
+The oneAPI setup script normally establishes the include and library search paths. If an MKL header is not found during compilation but exists under `$MKLROOT/include`, add that directory to the current shell's compiler include search path:
+
+```bash
+export CPATH="$MKLROOT/include${CPATH:+:$CPATH}"
+```
+
+This is a header-search-path adjustment, not a fix for missing or removed MKL routines. The MKL examples below use only the standard BLAS/LAPACK interface; see Section 3 for the separate Sparse BLAS compatibility issue.
 
 For Intel compiler users, also verify:
 
@@ -123,7 +147,7 @@ export PETSC_DIR="$HOME/petsc"
 cd "$PETSC_DIR"
 ```
 
-### Python compatibility on recent Linux distributions and macOS
+### Python compatibility on Ubuntu 26.04 and other recent systems
 
 Check the Python version before configuring PETSc:
 
@@ -131,9 +155,128 @@ Check the Python version before configuring PETSc:
 python3 --version
 ```
 
-PETSc v3.21.6 predates some changes to Python's standard library. In particular, Python 3.13 removed `xdrlib`, and Python 3.14 can expose additional problems in older PETSc build scripts. These issues have been encountered on Ubuntu 26.04.
+PETSc v3.21.6 uses features of Python's standard library that have since been removed. Python 3.13 removed `xdrlib`; Python 3.14 also exposes a compatibility issue with `sysconfig._parse_makefile` during the PETSc build.
 
-For the older PETSc release, Python 3.12 is a safer starting point. Ubuntu 24.04 provides Python 3.12 by default. On a newer system, if Python 3.12 is available through your package manager or a separate Python installation, create a dedicated environment:
+**For Ubuntu 26.04 with Python 3.14, complete the following compatibility steps before configuring PETSc.** This procedure can also be adapted to other systems with Python 3.13 or later. Users of Python 3.12 (the default on Ubuntu 24.04) normally do not need these two workarounds.
+
+#### Step 1. Install virtual-environment support (Ubuntu 26.04)
+
+Update the package lists and install the package corresponding to the system's Python version:
+
+```bash
+sudo apt update
+sudo apt install python3.14-venv
+```
+
+On a newly installed Ubuntu system, the generic package `python3-venv` may report that it has no installation candidate. The version-specific `python3.14-venv` package is available in Ubuntu 26.04's Universe repository.
+
+If the version-specific package also has no installation candidate, enable Universe and try again:
+
+```bash
+sudo apt install software-properties-common
+sudo add-apt-repository universe
+sudo apt update
+sudo apt install python3.14-venv
+```
+
+If using another Ubuntu release or Python version, install the corresponding virtual-environment package. On macOS or other non-Ubuntu systems, use the appropriate Python installation and skip the Ubuntu APT commands.
+
+#### Step 2. Create and activate a Python virtual environment
+
+Create a dedicated environment for PETSc in your home directory:
+
+```bash
+python3 -m venv "$HOME/petsc-python"
+source "$HOME/petsc-python/bin/activate"
+```
+
+If a previous attempt failed because `ensurepip` was unavailable, rerun these commands after installing the virtual-environment package. A successful activation usually adds `(petsc-python)` to the command prompt.
+
+Install the compatibility modules inside this environment, without `sudo`:
+
+```bash
+python3 -m pip install standard-xdrlib setuptools
+```
+
+Verify that the missing Python module is now available:
+
+```bash
+python3 -c "import xdrlib; print(xdrlib.__file__)"
+```
+
+A deprecation warning is normal. The printed module location should be inside the virtual environment. This fixes the PETSc configure error:
+
+```text
+ImportError while running ./configure
+No module named 'xdrlib'
+```
+
+#### Step 3. Apply the Python 3.14 compatibility fix to PETSc's build script
+
+On Python 3.14, PETSc v3.21.6 may configure successfully but subsequently fail when running `make` with an error like:
+
+```text
+ImportError: cannot import name '_parse_makefile' from 'sysconfig'
+```
+
+In the PETSc source file `config/gmakegen.py`, locate:
+
+```python
+from sysconfig import _parse_makefile as parse_makefile
+```
+
+Replace that single line with:
+
+```python
+try:
+    from sysconfig import _parse_makefile as parse_makefile
+except ImportError:
+    from setuptools._distutils.sysconfig import parse_makefile
+```
+
+You can edit the file in an editor, or apply exactly the same change automatically by running this block from the PETSc source directory. The block makes no change if the compatibility fix is already present:
+
+```bash
+cd "$PETSC_DIR"
+
+python3 - <<'PYTHON'
+from pathlib import Path
+
+p = Path("config/gmakegen.py")
+text = p.read_text()
+old = "from sysconfig import _parse_makefile as parse_makefile"
+new = """try:
+    from sysconfig import _parse_makefile as parse_makefile
+except ImportError:
+    from setuptools._distutils.sysconfig import parse_makefile"""
+
+if new in text:
+    print("Compatibility fix already present.")
+elif text.count(old) == 1:
+    p.write_text(text.replace(old, new, 1))
+    print("Compatibility fix applied to", p)
+else:
+    raise SystemExit("Expected import not found exactly once; inspect gmakegen.py.")
+PYTHON
+```
+
+The installed `setuptools` package supplies the fallback implementation used in this change. This workaround affects PETSc's Python build machinery, not the GNU or Intel Fortran numerical calculations.
+
+#### Step 4. Configure and build PETSc
+
+Keep the virtual environment active while following the configuration and build commands in the next sections. The guide uses `python3 ./configure` so that it invokes the Python interpreter from the active environment.
+
+If you open a new terminal to configure or rebuild PETSc, activate the same environment again:
+
+```bash
+source "$HOME/petsc-python/bin/activate"
+```
+
+Do not delete the virtual environment after building PETSc if you intend to use the same build's configure or make scripts later. There is no need to activate it automatically at every login or replace the operating system's Python.
+
+#### Alternative: use Python 3.12
+
+If a separate Python 3.12 interpreter is already available, it is also a suitable choice for PETSc v3.21.6 and normally avoids these Python compatibility changes:
 
 ```bash
 python3.12 -m venv "$HOME/petsc-python312"
@@ -141,11 +284,37 @@ source "$HOME/petsc-python312/bin/activate"
 python3 --version
 ```
 
-On macOS, Homebrew provides versioned Python formulae, including `python@3.12` where supported.
+On macOS, Homebrew offers versioned Python packages, including `python@3.12` where supported. A newer PETSc release compatible with the system's Python may also avoid the workarounds, but should first be verified against CrunchFlow using representative regression exercises.
 
-Keep this environment active while configuring and building PETSc. Do not replace the operating system's Python installation. The commands in this guide use `python3 ./configure` so that the active Python interpreter is used explicitly.
+### MKL compatibility with PETSc v3.21.6 and oneAPI 2026
 
-If you instead choose a newer PETSc release compatible with the installed Python version, test both PETSc and CrunchFlow, including representative regression exercises.
+Users choosing **either MKL configuration** (GNU or Intel compilers) should read this note. Users choosing the downloaded Fortran BLAS/LAPACK libraries can skip it.
+
+Beginning with oneMKL 2026.0, Intel removed most of the legacy Level 2 and Level 3 Sparse BLAS routines. PETSc v3.21.6 can detect the newer inspector-executor interface but not the older interface. With oneMKL 2026.2, this partial detection has led to the following error when building PETSc with GNU compilers:
+
+```text
+error: implicit declaration of function 'MatCreateBAIJMKL'
+```
+
+If you encounter this error, inspect the PETSc configuration header for the architecture being built:
+
+```bash
+grep -i MKL "$PETSC_DIR/$PETSC_ARCH/include/petscconf.h"
+```
+
+In the affected configuration, `PETSC_HAVE_MKL_LIBS` and `PETSC_HAVE_MKL_SPARSE_OPTIMIZE` were defined, while `PETSC_HAVE_MKL_SPARSE` was absent. This is distinct from a missing MKL header or library search path.
+
+For a conventional serial CrunchFlow build using PETSc’s standard sparse matrix types, only the standard MKL BLAS/LAPACK libraries are needed. As a compatibility workaround, the two MKL configuration commands in Sections 4 and 5 explicitly include:
+
+```text
+--with-mkl_sparse=0 --with-mkl_sparse_optimize=0
+```
+
+These settings disable the optional MKL-specific sparse matrix types; PETSc's standard sparse matrix implementations and the optimized MKL BLAS/LAPACK routines remain available. The settings are also reasonable for older MKL installations when only the standard BLAS/LAPACK interface is needed.
+
+If retrying a previously failed PETSc build, rerun the relevant configuration command with `--with-clean=1` added. This rebuilds the selected architecture; do not apply it to a working architecture unless you intend to replace that build. After configuration, check the header again: the MKL library flag should remain defined, and the optional `PETSC_HAVE_MKL_SPARSE` and `PETSC_HAVE_MKL_SPARSE_OPTIMIZE` flags should not be defined. Build the library and run the checks in Section 6 before building CrunchFlow.
+
+For newer PETSc versions, consult the applicable PETSc and oneMKL documentation and run representative CrunchFlow regression tests before adopting a new baseline. The workaround above is specifically for the older PETSc v3.21.6 build with current oneMKL releases.
 
 ## 4. Configure PETSc with GNU compilers
 
@@ -197,6 +366,8 @@ python3 ./configure \
   --with-mpi=0 \
   --with-debugging=0 \
   --with-shared-libraries=0 \
+  --with-mkl_sparse=0 \
+  --with-mkl_sparse_optimize=0 \
   --with-blaslapack-lib="[$MKLROOT/lib/libmkl_gf_lp64.so,$MKLROOT/lib/libmkl_sequential.so,$MKLROOT/lib/libmkl_core.so,-lpthread,-lm,-ldl]" \
   COPTFLAGS="-O3 -march=native" \
   CXXOPTFLAGS="-O3 -march=native" \
@@ -261,6 +432,8 @@ python3 ./configure \
   --with-mpi=0 \
   --with-debugging=0 \
   --with-shared-libraries=0 \
+  --with-mkl_sparse=0 \
+  --with-mkl_sparse_optimize=0 \
   --with-blaslapack-lib="[$MKLROOT/lib/libmkl_intel_lp64.so,$MKLROOT/lib/libmkl_sequential.so,$MKLROOT/lib/libmkl_core.so,-lpthread,-lm,-ldl]" \
   COPTFLAGS="-O3 -xHost" \
   CXXOPTFLAGS="-O3 -xHost" \
@@ -311,6 +484,8 @@ export PETSC_ARCH=nompi-oneapi-opt
 | `--with-shared-libraries=0` | Build the static PETSc library (`libpetsc.a`). |
 | `--download-fblaslapack=1` | Download and build the Fortran BLAS/LAPACK implementation. |
 | `--with-blaslapack-lib=...` | Use explicitly selected external BLAS/LAPACK libraries, such as MKL. |
+| `--with-mkl_sparse=0`, `--with-mkl_sparse_optimize=0` | Disable the optional MKL Sparse BLAS interfaces for PETSc v3.21.6; MKL BLAS/LAPACK remains enabled. |
+| `--with-clean=1` | Reconfigure and rebuild the selected PETSc architecture when replacing an existing build (optional). |
 | `COPTFLAGS`, `CXXOPTFLAGS`, `FOPTFLAGS` | Specify optimization options for C, C++ and Fortran respectively. |
 | `-O3` | Enable high-level compiler optimization. |
 | `-march=native` | Optimize GNU-generated code for the current processor. |
@@ -337,6 +512,8 @@ Use the resulting debug architecture for the CrunchFlow debugging build. Never o
 
 After a successful configuration, PETSc prints the commands to build the libraries. Use the `PETSC_ARCH` corresponding to the configuration you selected.
 
+If using the Python compatibility environment from Section 3, ensure it is still active before building.
+
 From the PETSc directory:
 
 ```bash
@@ -346,6 +523,13 @@ echo "$PETSC_DIR"
 echo "$PETSC_ARCH"
 
 make PETSC_DIR="$PETSC_DIR" PETSC_ARCH="$PETSC_ARCH" all
+```
+
+Wait for this command to finish successfully. If it fails, resolve the compilation error and repeat `make all` before proceeding. Running `make check` does not build a missing PETSc library.
+
+Once the compilation succeeds, run:
+
+```bash
 make PETSC_DIR="$PETSC_DIR" PETSC_ARCH="$PETSC_ARCH" check
 ```
 
@@ -364,7 +548,12 @@ Verify that the expected PETSc library exists:
 ls -lh "$PETSC_DIR/$PETSC_ARCH/lib/libpetsc.a"
 ```
 
-If configuration or compilation fails, inspect the error messages and the logs under the selected architecture, especially `$PETSC_DIR/$PETSC_ARCH/lib/petsc/conf/configure.log` and `make.log` in that directory, if present.
+If configuration or compilation fails, inspect the error messages and the logs under the selected architecture, especially `$PETSC_DIR/$PETSC_ARCH/lib/petsc/conf/configure.log` and `make.log` in that directory, if present. A useful way to locate the underlying compiler or linker error (rather than the final make summary) is:
+
+```bash
+grep -inE 'error:|undefined reference|cannot find|no such file|killed' \
+  "$PETSC_DIR/$PETSC_ARCH/lib/petsc/conf/make.log" | head -40
+```
 
 ### Save the environment variables
 
@@ -500,5 +689,7 @@ This level includes calcite, gibbsite, gypsum, ferrihydrite, and jarosite.
 - [PETSc configuration and installation documentation](https://petsc.org/release/install/install/)
 - [Intel oneAPI installation guide for Linux](https://www.intel.com/content/www/us/en/docs/oneapi-toolkit/installation-guide-linux/latest/overview.html)
 - [Intel oneMKL Linux developer guide](https://www.intel.com/content/www/us/en/docs/onemkl/developer-guide-linux/)
+- [Intel oneMKL 2026.2: legacy Sparse BLAS routines and removals](https://www.intel.com/content/www/us/en/docs/onemkl/developer-reference-c/2026-2/legacy-sparse-blas-routines.html)
 - [Homebrew GCC package](https://formulae.brew.sh/formula/gcc)
 - [Python standard-library compatibility: removal of xdrlib](https://docs.python.org/3/library/xdrlib.html)
+- [Ubuntu 26.04 Python 3.14 virtual-environment package](https://packages.ubuntu.com/resolute/python3.14-venv)
