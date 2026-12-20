@@ -1101,7 +1101,7 @@ IF (CalculateFlow) THEN
   
 
     IF (NavierStokes) THEN
-      CALL velocalcNS(nx,ny,nz,delt)
+      ERROR STOP "Navier-Stokes option is not supported in this version of CrunchFlow."
     ELSE
       CALL velocalc(nx,ny,nz)
     END IF
@@ -1663,9 +1663,9 @@ DO WHILE (nn <= nend)
         END FORALL
 
         IF (NavierStokes) THEN
-            CALL velocalcNS(nx,ny,nz,delt)
+          ERROR STOP "Navier-Stokes option is not supported in this version of CrunchFlow."
         ELSE
-            CALL velocalc(nx,ny,nz)
+          CALL velocalc(nx,ny,nz)
         END IF
         
         END If flow_solver_if_time

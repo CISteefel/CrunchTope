@@ -1,6 +1,10 @@
 # Installing PETSc and CrunchFlow on Linux and UNIX (macOS)
 
-These instructions describe how to build CrunchFlow from source on native Linux (for example, Ubuntu), Ubuntu under Windows Subsystem for Linux (WSL), and macOS. Native Windows installation is covered separately.
+These instructions describe how to build CrunchFlow from the `petsc-upgrade` branch with **PETSc v3.26.2** on native Linux (for example, Ubuntu), Ubuntu under Windows Subsystem for Linux (WSL), and macOS.
+
+> **Version and platform compatibility:** Use the `petsc-upgrade` branch of CrunchFlow with PETSc v3.26.2. The branch includes changes to the Fortran interfaces required by newer PETSc releases. All four Linux configurations in this guide have been built and have completed the Lichtner–Copper reactive-transport benchmark successfully on Ubuntu 26.04 under WSL. Native Linux and macOS users should verify the installation on their own systems; the full regression suite has not yet been validated against this PETSc version.
+>
+> **Native Windows (Visual Studio/Intel Fortran):** Continue to use the `master` branch and its Windows installation instructions until the native Windows PETSc build and CrunchFlow interface changes have been tested. Ubuntu under WSL is a Linux build and can use the `petsc-upgrade` branch.
 
 CrunchFlow uses PETSc to solve the linear systems arising from reactive-transport calculations. The configurations below build PETSc and CrunchFlow for serial execution, without requiring an external MPI installation.
 
@@ -18,7 +22,7 @@ Choose **one** of the following configurations. It is not necessary to build all
 | Intel oneAPI, without MKL | Linux / WSL, x86-64 | ifx | Downloaded Fortran BLAS/LAPACK | `nompi-oneapi-opt` |
 | macOS | Intel Mac or Apple Silicon | gfortran | Downloaded Fortran BLAS/LAPACK | `nompi-mac-gnu-opt` |
 
-The GNU and Intel compiler families can both provide good performance. In some CrunchFlow benchmarks, GNU Fortran has been as fast as or faster than Intel Fortran. The benefit of MKL depends on the particular calculation and hardware; it is not required to run CrunchFlow.
+The GNU and Intel compiler families can both provide good performance. In the Lichtner–Copper benchmark used to test the PETSc v3.26.2 migration, GNU Fortran with downloaded BLAS/LAPACK was the fastest of the four Linux builds tested. The benefit of MKL depends on the problem and hardware; it is not required to run CrunchFlow.
 
 ## 2. Install the development tools
 
@@ -33,7 +37,7 @@ sudo apt update
 sudo apt install build-essential gfortran git python3
 ```
 
-Python virtual-environment support, if needed, is installed separately in Section 3 because the required package name and repository can depend on the Ubuntu release.
+Install these tools even on a new Ubuntu system; GCC, gfortran and the development libraries are not necessarily included in the default installation.
 
 Verify that the tools are available:
 
@@ -117,7 +121,7 @@ The oneAPI setup script normally establishes the include and library search path
 export CPATH="$MKLROOT/include${CPATH:+:$CPATH}"
 ```
 
-This is a header-search-path adjustment, not a fix for missing or removed MKL routines. The MKL examples below use only the standard BLAS/LAPACK interface; see Section 3 for the separate Sparse BLAS compatibility issue.
+This is a header-search-path adjustment and is only needed if the installed MKL headers cannot otherwise be found.
 
 For Intel compiler users, also verify:
 
@@ -127,194 +131,24 @@ icpx --version
 ifx --version
 ```
 
-## 3. Download PETSc
+## 3. Download PETSc v3.26.2
 
-PETSc can be installed in the user's home directory or in another directory where the user has write access. No administrator privileges are required for the PETSc build itself.
+PETSc can be installed in the user's home directory or another directory where the user has write access. No administrator privileges are required to configure or build PETSc.
 
-The established CrunchFlow installation instructions and regression workflow use PETSc **v3.21.6**. This is a reproducible baseline, not a requirement that all newer PETSc releases be avoided. A newer release may be appropriate for a newer compiler or operating system, but should be verified with CrunchFlow before it replaces the documented version.
+Use the tested PETSc release **v3.26.2**. Install it in a version-specific directory so it can coexist with any older PETSc installation.
 
 ```bash
 cd "$HOME"
-git clone --branch v3.21.6 https://gitlab.com/petsc/petsc.git petsc
-cd petsc
-export PETSC_DIR="$PWD"
-```
-
-Skip the clone if the desired PETSc source tree is already installed. Set `PETSC_DIR` to its actual location, for example:
-
-```bash
-export PETSC_DIR="$HOME/petsc"
+git clone --branch v3.26.2 --depth 1 https://gitlab.com/petsc/petsc.git petsc-3.26.2
+export PETSC_DIR="$HOME/petsc-3.26.2"
 cd "$PETSC_DIR"
 ```
 
-### Python compatibility on Ubuntu 26.04 and other recent systems
+If you already have a source tree for this version, skip the clone and set `PETSC_DIR` to its actual location. Do not configure a new PETSc release on top of an older source tree.
 
-Check the Python version before configuring PETSc:
+Use the standard Python 3 interpreter to configure PETSc. The configurations below do not require the older PETSc-specific Python compatibility patches or MKL Sparse BLAS workarounds. Start with an unmodified PETSc v3.26.2 source tree.
 
-```bash
-python3 --version
-```
-
-PETSc v3.21.6 uses features of Python's standard library that have since been removed. Python 3.13 removed `xdrlib`; Python 3.14 also exposes a compatibility issue with `sysconfig._parse_makefile` during the PETSc build.
-
-**For Ubuntu 26.04 with Python 3.14, complete the following compatibility steps before configuring PETSc.** This procedure can also be adapted to other systems with Python 3.13 or later. Users of Python 3.12 (the default on Ubuntu 24.04) normally do not need these two workarounds.
-
-#### Step 1. Install virtual-environment support (Ubuntu 26.04)
-
-Update the package lists and install the package corresponding to the system's Python version:
-
-```bash
-sudo apt update
-sudo apt install python3.14-venv
-```
-
-On a newly installed Ubuntu system, the generic package `python3-venv` may report that it has no installation candidate. The version-specific `python3.14-venv` package is available in Ubuntu 26.04's Universe repository.
-
-If the version-specific package also has no installation candidate, enable Universe and try again:
-
-```bash
-sudo apt install software-properties-common
-sudo add-apt-repository universe
-sudo apt update
-sudo apt install python3.14-venv
-```
-
-If using another Ubuntu release or Python version, install the corresponding virtual-environment package. On macOS or other non-Ubuntu systems, use the appropriate Python installation and skip the Ubuntu APT commands.
-
-#### Step 2. Create and activate a Python virtual environment
-
-Create a dedicated environment for PETSc in your home directory:
-
-```bash
-python3 -m venv "$HOME/petsc-python"
-source "$HOME/petsc-python/bin/activate"
-```
-
-If a previous attempt failed because `ensurepip` was unavailable, rerun these commands after installing the virtual-environment package. A successful activation usually adds `(petsc-python)` to the command prompt.
-
-Install the compatibility modules inside this environment, without `sudo`:
-
-```bash
-python3 -m pip install standard-xdrlib setuptools
-```
-
-Verify that the missing Python module is now available:
-
-```bash
-python3 -c "import xdrlib; print(xdrlib.__file__)"
-```
-
-A deprecation warning is normal. The printed module location should be inside the virtual environment. This fixes the PETSc configure error:
-
-```text
-ImportError while running ./configure
-No module named 'xdrlib'
-```
-
-#### Step 3. Apply the Python 3.14 compatibility fix to PETSc's build script
-
-On Python 3.14, PETSc v3.21.6 may configure successfully but subsequently fail when running `make` with an error like:
-
-```text
-ImportError: cannot import name '_parse_makefile' from 'sysconfig'
-```
-
-In the PETSc source file `config/gmakegen.py`, locate:
-
-```python
-from sysconfig import _parse_makefile as parse_makefile
-```
-
-Replace that single line with:
-
-```python
-try:
-    from sysconfig import _parse_makefile as parse_makefile
-except ImportError:
-    from setuptools._distutils.sysconfig import parse_makefile
-```
-
-You can edit the file in an editor, or apply exactly the same change automatically by running this block from the PETSc source directory. The block makes no change if the compatibility fix is already present:
-
-```bash
-cd "$PETSC_DIR"
-
-python3 - <<'PYTHON'
-from pathlib import Path
-
-p = Path("config/gmakegen.py")
-text = p.read_text()
-old = "from sysconfig import _parse_makefile as parse_makefile"
-new = """try:
-    from sysconfig import _parse_makefile as parse_makefile
-except ImportError:
-    from setuptools._distutils.sysconfig import parse_makefile"""
-
-if new in text:
-    print("Compatibility fix already present.")
-elif text.count(old) == 1:
-    p.write_text(text.replace(old, new, 1))
-    print("Compatibility fix applied to", p)
-else:
-    raise SystemExit("Expected import not found exactly once; inspect gmakegen.py.")
-PYTHON
-```
-
-The installed `setuptools` package supplies the fallback implementation used in this change. This workaround affects PETSc's Python build machinery, not the GNU or Intel Fortran numerical calculations.
-
-#### Step 4. Configure and build PETSc
-
-Keep the virtual environment active while following the configuration and build commands in the next sections. The guide uses `python3 ./configure` so that it invokes the Python interpreter from the active environment.
-
-If you open a new terminal to configure or rebuild PETSc, activate the same environment again:
-
-```bash
-source "$HOME/petsc-python/bin/activate"
-```
-
-Do not delete the virtual environment after building PETSc if you intend to use the same build's configure or make scripts later. There is no need to activate it automatically at every login or replace the operating system's Python.
-
-#### Alternative: use Python 3.12
-
-If a separate Python 3.12 interpreter is already available, it is also a suitable choice for PETSc v3.21.6 and normally avoids these Python compatibility changes:
-
-```bash
-python3.12 -m venv "$HOME/petsc-python312"
-source "$HOME/petsc-python312/bin/activate"
-python3 --version
-```
-
-On macOS, Homebrew offers versioned Python packages, including `python@3.12` where supported. A newer PETSc release compatible with the system's Python may also avoid the workarounds, but should first be verified against CrunchFlow using representative regression exercises.
-
-### MKL compatibility with PETSc v3.21.6 and oneAPI 2026
-
-Users choosing **either MKL configuration** (GNU or Intel compilers) should read this note. Users choosing the downloaded Fortran BLAS/LAPACK libraries can skip it.
-
-Beginning with oneMKL 2026.0, Intel removed most of the legacy Level 2 and Level 3 Sparse BLAS routines. PETSc v3.21.6 can detect the newer inspector-executor interface but not the older interface. With oneMKL 2026.2, this partial detection has led to the following error when building PETSc with GNU compilers:
-
-```text
-error: implicit declaration of function 'MatCreateBAIJMKL'
-```
-
-If you encounter this error, inspect the PETSc configuration header for the architecture being built:
-
-```bash
-grep -i MKL "$PETSC_DIR/$PETSC_ARCH/include/petscconf.h"
-```
-
-In the affected configuration, `PETSC_HAVE_MKL_LIBS` and `PETSC_HAVE_MKL_SPARSE_OPTIMIZE` were defined, while `PETSC_HAVE_MKL_SPARSE` was absent. This is distinct from a missing MKL header or library search path.
-
-For a conventional serial CrunchFlow build using PETSc’s standard sparse matrix types, only the standard MKL BLAS/LAPACK libraries are needed. As a compatibility workaround, the two MKL configuration commands in Sections 4 and 5 explicitly include:
-
-```text
---with-mkl_sparse=0 --with-mkl_sparse_optimize=0
-```
-
-These settings disable the optional MKL-specific sparse matrix types; PETSc's standard sparse matrix implementations and the optimized MKL BLAS/LAPACK routines remain available. The settings are also reasonable for older MKL installations when only the standard BLAS/LAPACK interface is needed.
-
-If retrying a previously failed PETSc build, rerun the relevant configuration command with `--with-clean=1` added. This rebuilds the selected architecture; do not apply it to a working architecture unless you intend to replace that build. After configuration, check the header again: the MKL library flag should remain defined, and the optional `PETSC_HAVE_MKL_SPARSE` and `PETSC_HAVE_MKL_SPARSE_OPTIMIZE` flags should not be defined. Build the library and run the checks in Section 6 before building CrunchFlow.
-
-For newer PETSc versions, consult the applicable PETSc and oneMKL documentation and run representative CrunchFlow regression tests before adopting a new baseline. The workaround above is specifically for the older PETSc v3.21.6 build with current oneMKL releases.
+Choose one of the configurations in Sections 4 and 5. Each configuration has its own `PETSC_ARCH`, so several builds can coexist in the same PETSc source tree.
 
 ## 4. Configure PETSc with GNU compilers
 
@@ -335,6 +169,9 @@ python3 ./configure \
   --with-mpi=0 \
   --with-debugging=0 \
   --with-shared-libraries=0 \
+  --with-scalar-type=real \
+  --with-precision=double \
+  --with-64-bit-indices=0 \
   --download-fblaslapack=1 \
   COPTFLAGS="-O3 -march=native" \
   CXXOPTFLAGS="-O3 -march=native" \
@@ -366,8 +203,9 @@ python3 ./configure \
   --with-mpi=0 \
   --with-debugging=0 \
   --with-shared-libraries=0 \
-  --with-mkl_sparse=0 \
-  --with-mkl_sparse_optimize=0 \
+  --with-scalar-type=real \
+  --with-precision=double \
+  --with-64-bit-indices=0 \
   --with-blaslapack-lib="[$MKLROOT/lib/libmkl_gf_lp64.so,$MKLROOT/lib/libmkl_sequential.so,$MKLROOT/lib/libmkl_core.so,-lpthread,-lm,-ldl]" \
   COPTFLAGS="-O3 -march=native" \
   CXXOPTFLAGS="-O3 -march=native" \
@@ -399,6 +237,9 @@ python3 ./configure \
   --with-mpi=0 \
   --with-debugging=0 \
   --with-shared-libraries=0 \
+  --with-scalar-type=real \
+  --with-precision=double \
+  --with-64-bit-indices=0 \
   --download-fblaslapack=1 \
   COPTFLAGS="-O3" \
   CXXOPTFLAGS="-O3" \
@@ -419,6 +260,8 @@ Proceed to [Build and verify PETSc](#6-build-and-verify-petsc).
 
 These configurations are optional alternatives to GNU Fortran. Ensure the Intel oneAPI environment has been initialized before running either command.
 
+PETSc 3.24 and later require Intel Fortran to use a C-compatible representation of logical values. Include `-fpscomp logicals` in the Fortran flags for both PETSc and CrunchFlow. This is important because PETSc's Fortran `PetscBool` now uses a one-byte interoperable logical type. See the [PETSc 3.24 Fortran interface changes](https://petsc.org/release/changes/324/).
+
 ### A. Intel oneAPI compilers with MKL
 
 ```bash
@@ -432,12 +275,13 @@ python3 ./configure \
   --with-mpi=0 \
   --with-debugging=0 \
   --with-shared-libraries=0 \
-  --with-mkl_sparse=0 \
-  --with-mkl_sparse_optimize=0 \
+  --with-scalar-type=real \
+  --with-precision=double \
+  --with-64-bit-indices=0 \
   --with-blaslapack-lib="[$MKLROOT/lib/libmkl_intel_lp64.so,$MKLROOT/lib/libmkl_sequential.so,$MKLROOT/lib/libmkl_core.so,-lpthread,-lm,-ldl]" \
   COPTFLAGS="-O3 -xHost" \
   CXXOPTFLAGS="-O3 -xHost" \
-  FOPTFLAGS="-O3 -xHost"
+  FOPTFLAGS="-O3 -xHost -fpscomp logicals"
 ```
 
 After configuration:
@@ -463,10 +307,13 @@ python3 ./configure \
   --with-mpi=0 \
   --with-debugging=0 \
   --with-shared-libraries=0 \
+  --with-scalar-type=real \
+  --with-precision=double \
+  --with-64-bit-indices=0 \
   --download-fblaslapack=1 \
   COPTFLAGS="-O3 -xHost" \
   CXXOPTFLAGS="-O3 -xHost" \
-  FOPTFLAGS="-O3 -xHost"
+  FOPTFLAGS="-O3 -xHost -fpscomp logicals"
 ```
 
 After configuration:
@@ -484,15 +331,16 @@ export PETSC_ARCH=nompi-oneapi-opt
 | `--with-shared-libraries=0` | Build the static PETSc library (`libpetsc.a`). |
 | `--download-fblaslapack=1` | Download and build the Fortran BLAS/LAPACK implementation. |
 | `--with-blaslapack-lib=...` | Use explicitly selected external BLAS/LAPACK libraries, such as MKL. |
-| `--with-mkl_sparse=0`, `--with-mkl_sparse_optimize=0` | Disable the optional MKL Sparse BLAS interfaces for PETSc v3.21.6; MKL BLAS/LAPACK remains enabled. |
+| `--with-scalar-type=real`, `--with-precision=double`, `--with-64-bit-indices=0` | Use real, double-precision scalars and conventional 32-bit PETSc indices. |
 | `--with-clean=1` | Reconfigure and rebuild the selected PETSc architecture when replacing an existing build (optional). |
 | `COPTFLAGS`, `CXXOPTFLAGS`, `FOPTFLAGS` | Specify optimization options for C, C++ and Fortran respectively. |
 | `-O3` | Enable high-level compiler optimization. |
 | `-march=native` | Optimize GNU-generated code for the current processor. |
 | `-xHost` | Optimize Intel-generated code for the current processor. |
+| `-fpscomp logicals` | Use the logical representation required by the PETSc Fortran interface when compiling with Intel Fortran. |
 | `PETSC_ARCH` | Name of the subdirectory containing an individual PETSc build. |
 
-PETSc's default real, double-precision scalar type and 32-bit PETSc indices are appropriate for the conventional CrunchFlow build. Keep these defaults unless you are deliberately developing a different interface to PETSc.
+The examples explicitly select PETSc's usual real, double-precision scalar type and 32-bit indices, which match the conventional CrunchFlow build. Do not change these options unless you are deliberately developing a different interface to PETSc.
 
 The Linux examples use processor-specific optimization suitable for a build intended to run on the same machine. For binaries intended for distribution to other processors, omit `-march=native` or `-xHost`.
 
@@ -504,15 +352,13 @@ For developers investigating possible PETSc or CrunchFlow interface errors, crea
 
 - `--with-debugging=0` to `--with-debugging=1`.
 - The architecture name to a distinct name, such as `nompi-gnu-dbg` or `nompi-oneapi-dbg`.
-- The explicit optimization flags to `-O0` (or omit them and use PETSc's debugging defaults).
+- The explicit optimization flags to `-O0` (or omit optimization flags and use PETSc's debugging defaults). Retain `-fpscomp logicals` for Intel Fortran.
 
 Use the resulting debug architecture for the CrunchFlow debugging build. Never overwrite the existing optimized PETSc architecture with a debugging configuration unless that is intentional.
 
 ## 6. Build and verify PETSc
 
 After a successful configuration, PETSc prints the commands to build the libraries. Use the `PETSC_ARCH` corresponding to the configuration you selected.
-
-If using the Python compatibility environment from Section 3, ensure it is still active before building.
 
 From the PETSc directory:
 
@@ -533,7 +379,7 @@ Once the compilation succeeds, run:
 make PETSC_DIR="$PETSC_DIR" PETSC_ARCH="$PETSC_ARCH" check
 ```
 
-A successful check should report that PETSc's test examples ran correctly, including a C/C++ example and a Fortran example when Fortran support is enabled. For example, the PETSc 3.21 series may report:
+A successful check should report that PETSc's test examples ran correctly, including a C/C++ example and a Fortran example when Fortran support is enabled. For example, the check may report:
 
 ```text
 C/C++ example src/snes/tutorials/ex19 run successfully with 1 MPI process
@@ -562,7 +408,7 @@ Once you have selected the PETSc installation that you normally use, add the fol
 For example, the default GNU configuration on Ubuntu:
 
 ```bash
-export PETSC_DIR="$HOME/petsc"
+export PETSC_DIR="$HOME/petsc-3.26.2"
 export PETSC_ARCH=nompi-gnu-opt
 ```
 
@@ -570,7 +416,7 @@ For GNU Fortran with MKL:
 
 ```bash
 source /opt/intel/oneapi/setvars.sh
-export PETSC_DIR="$HOME/petsc"
+export PETSC_DIR="$HOME/petsc-3.26.2"
 export PETSC_ARCH=nompi-mkl-gnu-host
 ```
 
@@ -578,27 +424,28 @@ For Intel oneAPI with MKL:
 
 ```bash
 source /opt/intel/oneapi/setvars.sh
-export PETSC_DIR="$HOME/petsc"
+export PETSC_DIR="$HOME/petsc-3.26.2"
 export PETSC_ARCH=nompi-mkl-oneapi-host
 ```
 
 Set only one default value of `PETSC_ARCH`. Add the oneAPI setup command only once, and only for configurations that require oneAPI. For macOS, select `nompi-mac-gnu-opt`.
 
-Several PETSc builds can coexist under a single `PETSC_DIR`. To switch to another build, change `PETSC_ARCH` in the current terminal and rebuild CrunchFlow with the matching compiler family.
+Several PETSc builds can coexist under a single `PETSC_DIR`. To switch to another build of this release, change `PETSC_ARCH` in the current terminal and rebuild CrunchFlow with the matching compiler family. If switching PETSc versions, change both `PETSC_DIR` and `PETSC_ARCH` and use the corresponding CrunchFlow branch.
 
 ## 7. Build CrunchFlow
 
 ### Download CrunchFlow from GitHub
 
-Clone the CrunchFlow source code into a suitable directory:
+Clone the `petsc-upgrade` branch of the CrunchFlow repository, rather than the default `master` branch. The separate directory name allows the new version to coexist with an existing CrunchFlow installation.
 
 ```bash
 cd "$HOME"
-git clone https://github.com/CISteefel/CrunchTope.git
-cd "$HOME/CrunchTope/Source"
+git clone --branch petsc-upgrade https://github.com/CISteefel/CrunchTope.git CrunchTope-petsc-upgrade
+cd "$HOME/CrunchTope-petsc-upgrade/Source"
+git branch --show-current
 ```
 
-If you have already cloned the repository, use your existing checkout rather than cloning it again.
+The last command should report `petsc-upgrade`. If you have already cloned this branch, use that checkout instead. To update an existing checkout of the branch, commit or otherwise save any local changes first, then use `git pull --ff-only`.
 
 The source directory contains the Makefiles for GNU Fortran and Intel oneAPI. Choose the Makefile corresponding to the Fortran compiler used for PETSc.
 
@@ -615,7 +462,7 @@ ls -lh "$PETSC_DIR/$PETSC_ARCH/lib/libpetsc.a"
 Use this Makefile for either GNU PETSc configuration on Ubuntu or the GNU Fortran configuration on macOS:
 
 ```bash
-cp Makefile-gfortran Makefile
+cp Makefile_gfortran Makefile
 make
 ```
 
@@ -626,7 +473,12 @@ On macOS, check that the Makefile uses the name of your installed Fortran compil
 For the Intel PETSc configuration on Linux, first initialize the oneAPI environment if necessary, then select the Intel Makefile:
 
 ```bash
-cp Makefile-oneAPI Makefile
+cp Makefile_oneAPI Makefile
+```
+
+Verify that the Fortran compiler flags used to build CrunchFlow include `-fpscomp logicals`. If not, add it to the existing `FFLAGS` in the Makefile (or ensure the PETSc-generated flags being used already supply it), without removing other application-specific flags. Then build:
+
+```bash
 make
 ```
 
@@ -657,7 +509,7 @@ For a CrunchFlow executable linked to shared MKL libraries, initialize the oneAP
 
 It is highly recommended to run several of the included exercises after building CrunchFlow, especially when changing the compiler, PETSc version, optimization settings, or BLAS/LAPACK library. Verify successful completion and compare numerical results against the relevant reference results where provided.
 
-The exercises in the [CrunchFlow GitHub repository](https://github.com/CISteefel/CrunchTope) cover:
+The exercises in the [CrunchFlow GitHub repository (petsc-upgrade branch)](https://github.com/CISteefel/CrunchTope/tree/petsc-upgrade) cover:
 
 - Aqueous speciation, advection, and diffusion.
 - Multicomponent diffusion and transverse dispersion with multicomponent diffusion (Rolle et al., 2009; benchmark treatment in Rasouli et al., 2015).
@@ -686,10 +538,8 @@ This level includes calcite, gibbsite, gypsum, ferrihydrite, and jarosite.
 
 ## Further information
 
+- [PETSc release notes](https://petsc.org/release/changes/)
 - [PETSc configuration and installation documentation](https://petsc.org/release/install/install/)
 - [Intel oneAPI installation guide for Linux](https://www.intel.com/content/www/us/en/docs/oneapi-toolkit/installation-guide-linux/latest/overview.html)
 - [Intel oneMKL Linux developer guide](https://www.intel.com/content/www/us/en/docs/onemkl/developer-guide-linux/)
-- [Intel oneMKL 2026.2: legacy Sparse BLAS routines and removals](https://www.intel.com/content/www/us/en/docs/onemkl/developer-reference-c/2026-2/legacy-sparse-blas-routines.html)
 - [Homebrew GCC package](https://formulae.brew.sh/formula/gcc)
-- [Python standard-library compatibility: removal of xdrlib](https://docs.python.org/3/library/xdrlib.html)
-- [Ubuntu 26.04 Python 3.14 virtual-environment package](https://packages.ubuntu.com/resolute/python3.14-venv)
