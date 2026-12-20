@@ -1,6 +1,6 @@
 ALL: CrunchMain
 
-FFLAGS = -O3 -xHost \
+FFLAGS = -O3 -xHost -fpscomp logicals \
          -warn all \
          -warn nounused \
          -warn nointerfaces \
