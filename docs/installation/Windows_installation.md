@@ -18,17 +18,13 @@ CrunchFlow is normally built for serial execution, without an external MPI libra
 
 Choose one production configuration to begin with. The optimized build with MKL is attractive for performance-oriented users; the downloaded BLAS/LAPACK configuration avoids an additional MKL dependency. The relative performance depends on the calculation and hardware.
 
-### Software versions
+### Software requirements
 
-The original Windows installation procedure was prepared using the following software versions:
-
-- Microsoft Visual Studio Community 2026, version 18.12.1.
-- Intel oneAPI Toolkit 2026.2.1.
+- Microsoft Visual Studio Community 2026 (or another Visual Studio release supported by the Intel Fortran compiler).
+- A compatible Intel oneAPI Toolkit release, with Intel Fortran integration for Visual Studio.
 - PETSc **v3.21.6**.
 
-Use a Visual Studio release supported by your installed Intel oneAPI compiler, including the Intel Fortran integration for that release. The version numbers above describe the development environment, not a requirement to use exactly those Visual Studio and oneAPI updates.
-
-**PETSc version caution:** CrunchFlow has been developed and tested with the PETSc 3.21 series. PETSc 3.26.0 has been reported to be incompatible with the existing CrunchFlow interfaces. Until a newer release is verified against CrunchFlow, use v3.21.6 as the documented baseline. Do not automatically substitute the latest PETSc release.
+**PETSc version caution:** Use the recommended PETSc version rather than automatically installing the latest release. PETSc 3.26.0 has been reported to be incompatible with the current CrunchFlow interfaces. A newer release should be verified against CrunchFlow before it replaces the documented version.
 
 ## 2. Install Microsoft Visual Studio and Intel oneAPI
 
@@ -47,9 +43,8 @@ After installing Visual Studio, install the [Intel oneAPI Toolkit](https://www.i
 - Intel Fortran Compiler (`ifx`).
 - Intel C/C++ Compiler (`icx`).
 - Intel MKL development libraries, if using MKL.
-- Intel MPI only if required for a separate MPI-enabled build or another application.
 
-Ensure that the installer enables Intel Fortran integration with the installed Visual Studio version. If Visual Studio is installed or updated afterward, the Intel integration may need to be repaired or installed again. It is not normally necessary to uninstall every previous compiler version if the desired version can be selected correctly.
+Ensure that the installer enables Intel Fortran integration with the installed Visual Studio version. **Intel MPI is not required** for the serial builds in this guide.
 
 ### Test the compiler
 
@@ -119,24 +114,7 @@ The compiler locations should point to the Windows Intel oneAPI installation, ra
 
 If the native tools are not available, return to the Intel oneAPI command prompt and correct the initialization before continuing.
 
-### Avoid a conflicting Cygwin linker
-
-Cygwin also supplies a command called `link.exe`, which is unrelated to Microsoft's native linker. This conflict was particularly relevant to the older Intel Classic compilers. Modern PETSc uses compiler wrappers for the native Windows tools, so renaming Cygwin's utility is not normally needed with `ifx`.
-
-If troubleshooting identifies an actual linker-name conflict, inspect the commands first:
-
-```bash
-type -a link
-where.exe link
-```
-
-For an installation where the Cygwin utility conflicts with the required Microsoft linker, the earlier workaround was to rename it:
-
-```bash
-mv /usr/bin/link.exe /usr/bin/link-cygwin.exe
-```
-
-Only use that workaround when necessary, with appropriate permissions. It is reversible by renaming the file back, and a Cygwin package update may restore the original utility.
+The PETSc build uses the native Windows linker through its compiler wrappers. If configuration reports a linker error, verify that the native Microsoft linker is available using `where.exe link` and check the PETSc configuration log before changing the toolchain.
 
 ## 4. Download, configure, and build PETSc
 
@@ -293,7 +271,7 @@ A debug CrunchFlow build can also be linked against the matching optimized PETSc
 
 The default PETSc real, double-precision scalar type and 32-bit PETSc integer indices are appropriate for the conventional CrunchFlow build.
 
-The `-O3` settings are general optimized defaults. Experienced users building for their own hardware may add a supported processor-specific option, such as `-arch:HASWELL` or an appropriate newer architecture, after verifying compiler support and regression results. Use a distinct architecture name for these builds. Avoid processor-specific instructions beyond your intended target hardware when creating a distributable executable.
+The `-O3` settings are general optimized defaults. Avoid processor-specific optimization flags for binaries intended to run on a range of machines.
 
 ### Build and verify PETSc
 
@@ -340,7 +318,7 @@ Add or update these variables:
 
 For Configuration B, set `PETSC_ARCH` to `nompi-mkl-oneAPI-opt` instead. For an existing PETSc installation, use its actual architecture name. Do not include quotes or trailing whitespace in these values.
 
-Make sure the oneAPI installation path matches your actual installation. For example, a local PETSc build might use `nompi-oneAPI-arrowlake-s-mkl`, which must match the actual directory containing the generated modules and libraries.
+Make sure the oneAPI installation path and `PETSC_ARCH` match the actual installed directories.
 
 Restart Visual Studio and open a fresh terminal after changing Windows environment variables. A complete Windows restart is normally unnecessary.
 
@@ -403,7 +381,7 @@ In **Configuration Properties > Debugging**, the following fields control how Vi
 | Command | The executable built by the selected configuration; use `$(TargetPath)` if supported by the Intel Fortran property page, or browse to the actual executable. |
 | Command Arguments | Leave blank unless a specific run requires arguments. |
 | Working Directory | Full path to the CrunchFlow exercise or simulation directory. |
-| Environment | `MKL_NUM_THREADS=1` if using a threaded MKL configuration. Otherwise leave blank unless additional runtime settings are needed. |
+| Environment | Leave blank for the standard or sequential MKL build; set runtime variables here when needed. |
 | Merge Environment | Yes, so the launched executable inherits the existing environment. |
 | Attach | No, for normal execution. |
 | Debugger Type | Native Only. |
@@ -423,7 +401,7 @@ Select the directory for your own calculation, rather than the executable's outp
 MKL_NUM_THREADS=1
 ```
 
-A single thread has performed well in serial CrunchFlow benchmarks when threaded MKL was linked. The recommended explicit sequential MKL build does not need this option. Higher thread counts can be tested on individual problems.
+This variable is useful only if you have deliberately built PETSc with multithreaded MKL. For the two recommended production configurations in this guide (downloaded BLAS/LAPACK or sequential MKL), leave this field blank unless another runtime variable is needed.
 
 These debugging settings are local to the Visual Studio launch; they do not automatically apply when the executable is run from an unrelated terminal. Avoid committing personal simulation paths in shared project settings.
 
@@ -443,36 +421,19 @@ Multi-processor Compilation accelerates compilation of independent files; it doe
 
 #### Additional Include Directories
 
-This setting belongs under **Fortran > General > Additional Include Directories**, not Linker. These are directories searched for Fortran modules and include files at compile time.
-
-The following PETSc entries are a conservative starting point for the supplied CrunchFlow project:
+Under **Fortran > General > Additional Include Directories**, enter:
 
 ```text
 $(OUTDIR)
-$(PETSC_DIR)
 $(PETSC_DIR)\$(PETSC_ARCH)\include
 $(PETSC_DIR)\include
-$(PETSC_DIR)\include\petsc
-$(PETSC_DIR)\include\petsc\finclude
-$(PETSC_DIR)\include\petsc\mpiuni
 ```
 
-The two essential PETSc include roots are the architecture-specific `include` directory (containing generated PETSc files and Fortran modules) and the main PETSc `include` directory. `$(OUTDIR)` locates generated CrunchFlow module files. The PETSc subdirectory entries retain compatibility with existing include conventions; some may be redundant.
+These paths locate CrunchFlow's generated module files, PETSc's configuration-specific Fortran modules and headers, and the common PETSc headers. Use **Edit** to enter the directories one per line.
 
-The original project also contained additional paths. They should be treated as follows:
+The PETSc include roots normally suffice for includes such as `petsc/finclude/petsc.h`. If the compiler reports that a specific PETSc header is missing, check its location and the actual include directives; add `$(PETSC_DIR)\include\petsc\finclude` or `$(PETSC_DIR)\include\petsc\mpiuni` only if required by a direct include. MPIUNI is PETSc's own serial MPI compatibility layer, not an external MPI installation.
 
-| Existing entry | Recommendation |
-| --- | --- |
-| `$(PETSC_DIR)\$(PETSC_ARCH)\lib\petsc\conf` | Contains build configuration files. Keep as an include directory only if a source file or custom build step explicitly includes a file from it. |
-| `$(PETSC_DIR)\lib\petsc\conf` | Same: not ordinarily a Fortran include directory. |
-| `$(PETSC_DIR)\$(PETSC_ARCH)\lib` | Remove from Fortran include paths; this belongs in Linker > General. |
-| `$(I_MPI_ONEAPI_ROOT)\lib\release` | Remove from Fortran include paths; library directory only if building with actual Intel MPI. |
-| `$(I_MPI_ONEAPI_ROOT)\include` | Include only if building with actual Intel MPI and the directory exists. |
-| `$(ONEAPI_ROOT)\mkl\2022.1.0\lib\intel64` | Remove. It is an obsolete version-specific library directory, not an include directory. |
-
-The recommended serial PETSc build uses the internal MPI compatibility layer, so Intel MPI headers are normally unnecessary. MKL header directories are only needed if CrunchFlow directly uses MKL include files; the PETSc BLAS/LAPACK link dependency alone does not require them. Avoid adding an ILP64 header path to an LP64 build.
-
-Use **Edit** to enter these directories one per line. Visual Studio will separate directory entries appropriately. Before removing paths from an already working project, clean and rebuild to verify that the required module and include searches are retained.
+Do not add library directories or PETSc build-configuration directories here. MKL and external MPI headers are not needed for the standard standalone CrunchFlow build.
 
 ### Fortran > Preprocessor
 
@@ -480,19 +441,17 @@ Set **Preprocess Source File** to **Yes (/fpp)**. This is necessary for preproce
 
 ### Fortran > Floating Point
 
-Use consistent floating-point settings in Debug and Release where possible:
+Use consistent floating-point settings in Debug and Release:
 
-| Property | Recommended starting value |
+| Property | Recommended setting |
 | --- | --- |
 | Floating-Point Exception Handling | `/fpe:0` (abort on invalid operations, division by zero, and overflow). |
 | Floating-Point Model | Precise (`/fp:precise`). |
-| Other floating-point options | Leave at supported compiler/project defaults unless deliberately testing a change. |
+| Other floating-point options | Leave at compiler defaults unless evaluating a deliberate numerical change. |
 
-For CrunchFlow, a precise floating-point model is preferable to aggressive fast-math assumptions, especially for sensitive geochemical equilibrium and kinetic calculations.
+A precise floating-point model is preferable to aggressive fast-math assumptions for sensitive geochemical equilibrium and kinetic calculations. The underflow behavior also depends on the floating-point model and flush-to-zero settings. Use `/Qftz-` when explicitly preventing the compiler from enabling flush-to-zero.
 
-The Visual Studio description of `/fpe:0` mentions underflow being set to zero; the effective underflow behavior also depends on the floating-point model and flush-to-zero settings. The existing optimized project has used `/Qftz-` with `/fp:precise` to avoid explicitly requesting flush-to-zero. Retest numerical results if changing these flags.
-
-The production project may also have processor-specific optimization such as `/arch:HASWELL` and explicit fused multiply-add (`/Qfma`) settings. These can be useful on compatible processors but should not be required for a general installation. Compiler optimizations, floating-point contraction, and library changes can alter small numerical rounding differences and Newton iteration counts. Benchmark before adopting them for a general release.
+When changing floating-point or optimization flags, compare numerical results using representative exercises.
 
 ### Fortran > Runtime
 
@@ -502,34 +461,26 @@ For production simulations, disable expensive runtime checking after verifying c
 
 ### Fortran > Libraries
 
-Decide how MKL is linked before changing the automatic MKL option:
+Set **Use Intel Math Kernel Library** to **No** (disabled) for the configurations in this guide. PETSc is linked to either the downloaded BLAS/LAPACK libraries or the appropriate MKL libraries explicitly through Linker > Input.
 
-- For a PETSc build with downloaded BLAS/LAPACK, leave automatic MKL linking disabled.
-- For an explicit MKL link list in the Linker settings below, leave automatic MKL linking disabled to avoid adding a conflicting implementation.
-- Alternatively, for a PETSc configuration using compatible MKL libraries, use the compiler's **Use Intel Math Kernel Library** option to select the appropriate sequential or parallel mode, but do not duplicate or conflict with that choice in the manual link list.
-
-For a manual MKL link, the interface (LP64 in these examples), library type, and threading mode must match the PETSc build.
-
-Also check that the runtime-library options are compatible with PETSc and the other native libraries. Do not change the runtime selection or ignore default libraries just to suppress a linker error.
+Keep the Intel Fortran runtime-library settings compatible with the PETSc build. Do not change the runtime selection or ignore default libraries merely to suppress a linker error.
 
 ### Linker > General
 
-Under **Additional Library Directories**, enter:
+Under **Additional Library Directories**, enter the following entries for both configurations:
 
 ```text
 $(OUTDIR)
 $(PETSC_DIR)\$(PETSC_ARCH)\lib
-$(ONEAPI_ROOT)\mpi\latest\lib
+```
+
+If using **MKL (Configuration B)**, add its library directory:
+
+```text
 $(ONEAPI_ROOT)\mkl\latest\lib
 ```
 
-This is the simplified directory list from the working Windows development configuration. However, the last two entries are conditional:
-
-- Retain the Intel MPI library directory only when an actual Intel MPI dependency is required. It is not normally needed with `--with-mpi=0`.
-- Retain the MKL library directory only for a build that uses MKL.
-- If an Intel runtime library is not located automatically through the initialized compiler environment, add only its actual library directory as needed.
-
-For the basic non-MKL, non-MPI build, the first two entries are normally sufficient apart from standard compiler and SDK library paths. Do not put PETSc include directories, `petsc\conf` directories, or compiler header directories in the linker library search list.
+Adjust the MKL path if your installation differs. Standard compiler and Windows SDK library paths are supplied by the Intel/Visual Studio environment. No external MPI library directories are required for PETSc built with `--with-mpi=0`.
 
 Set **Enable Incremental Linking** to:
 
@@ -538,64 +489,33 @@ Set **Enable Incremental Linking** to:
 | Debug | Yes |
 | Release | No |
 
-A Release build should still be recognized as up to date when no inputs have changed. Non-incremental linking does not mean that Visual Studio must relink on every build.
+A Release build should still be recognized as up to date when no inputs have changed. Non-incremental linking does not imply relinking at every launch.
 
 ### Linker > Input
 
-Under **Additional Dependencies**, enter the space-separated names of the libraries required by the selected PETSc build. Use PETSc's generated library list from Section 4 as the reference.
+Under **Additional Dependencies**, enter the space-separated library names required by your selected PETSc build. Use the generated PETSc library list described in Section 4 to confirm the actual dependencies.
 
-The following common Windows libraries have been used in the existing CrunchFlow project:
+**A. Without MKL**
 
-```text
-libpetsc.lib Advapi32.lib Gdi32.lib User32.lib Kernel32.lib Ws2_32.lib
-```
-
-The Windows SDK and compiler may already supply some standard system libraries automatically. Other system libraries may be needed depending on the PETSc configuration.
-
-**A. Without MKL:** add the actual downloaded BLAS/LAPACK library files required by your PETSc build, in addition to `libpetsc.lib` and the necessary Windows system/runtime libraries. Look for the library filenames in `$(PETSC_DIR)\$(PETSC_ARCH)\lib` and in `BLASLAPACK_LIB` / `PETSC_EXTERNAL_LIB_BASIC` in `petscvariables`. Do not add MKL simply because a different CrunchFlow configuration used it.
-
-For example, if the downloaded Fortran libraries in your PETSc build are named `libflapack.lib` and `libfblas.lib`, a starting list is:
+For example, if the downloaded BLAS/LAPACK libraries generated by PETSc are named `libflapack.lib` and `libfblas.lib`, use:
 
 ```text
 libpetsc.lib libflapack.lib libfblas.lib Advapi32.lib Gdi32.lib User32.lib Kernel32.lib Ws2_32.lib
 ```
 
-Verify those filenames and any additional dependencies against the actual PETSc build before using this example.
+Verify the downloaded library filenames under `$(PETSC_DIR)\$(PETSC_ARCH)\lib` and in PETSc's `petscvariables` file.
 
-**B. With sequential MKL (static LP64):** the recommended manual library list for an ordinary serial build is:
+**B. With MKL (static LP64, sequential)**
 
 ```text
 libpetsc.lib Advapi32.lib Gdi32.lib User32.lib Kernel32.lib Ws2_32.lib mkl_intel_lp64.lib mkl_sequential.lib mkl_core.lib
 ```
 
-**C. With threaded MKL (static LP64):** for an existing PETSc build deliberately using Intel's OpenMP-based MKL threading layer, use:
+This corresponds to the recommended explicit MKL configuration in Section 4. No external Intel MPI or OpenMP library is required by that sequential BLAS/LAPACK configuration. If another component of your actual build requires a runtime library, follow its documented dependencies.
 
-```text
-libpetsc.lib Advapi32.lib Gdi32.lib User32.lib Kernel32.lib Ws2_32.lib mkl_intel_lp64.lib mkl_intel_thread.lib mkl_core.lib libiomp5md.lib
-```
+Use only one BLAS/LAPACK implementation. Do not combine downloaded BLAS/LAPACK and MKL, or sequential and threaded MKL. If PETSc was configured with MKL DLL import libraries instead of static libraries, match that choice and make the required DLLs available at runtime.
 
-Set `MKL_NUM_THREADS=1` in the launch environment as a starting point for serial CrunchFlow if using this threaded MKL build.
-
-If the PETSc build uses MKL DLL import libraries instead of static MKL libraries, use the corresponding import libraries identified by PETSc, with their required DLLs available at runtime.
-
-#### Existing working project: reference and cleanup
-
-The development project used the following full list:
-
-```text
-libpetsc.lib impi.lib Advapi32.lib Gdi32.lib User32.lib Kernel32.lib Ws2_32.lib mkl_intel_thread.lib libiomp5md.lib mkl_intel_lp64.lib mkl_sequential.lib mkl_core.lib
-```
-
-This list is recorded for reference, not as a universal recommendation. It includes both a threaded and a sequential MKL library. Intel recommends selecting **one interface library, one threading layer, and the computational library**. A clean serial build should not normally need `impi.lib`, because PETSc was configured with `--with-mpi=0`.
-
-- Keep `impi.lib` only if a verified dependency on Intel MPI exists, for example when using a PETSc build with real Intel MPI support.
-- Choose either `mkl_sequential.lib` or `mkl_intel_thread.lib`, not both.
-- Keep `libiomp5md.lib` when linked threaded MKL or another OpenMP-dependent library requires it.
-- Preserve the library names, ordering, and runtime dependencies required by the actual PETSc installation.
-
-When cleaning up a previously successful build, make changes incrementally, perform a clean build, and rerun representative CrunchFlow exercises.
-
-Use a single clean, space-separated list in Additional Dependencies. Avoid trailing newlines or other unnecessary separators in manually edited project XML. In December 2026, the Release project stopped unnecessarily relinking and embedding its manifest after the solution configuration and linker search paths/dependency formatting were corrected. The exact triggering setting was not isolated; turning Incremental Linking back to No did not reintroduce the problem.
+Use a single clean, space-separated list in Additional Dependencies without trailing newlines or unnecessary separators. The Windows SDK and compiler may supply some standard system libraries automatically; PETSc's generated link configuration remains the reference for additional dependencies.
 
 ### Linker > System
 
@@ -615,7 +535,7 @@ The default Windows executable stack is generally 1 MiB. Some larger CrunchFlow 
 forrtl: severe (170): Program Exception - stack overflow
 ```
 
-Increasing the stack reservation to 64 MiB resolved this problem in a 30 × 40 reactive-transport simulation. The reserve size is virtual address space and is not the same as the amount of physical RAM installed or immediately committed. Persistent stack errors should still be investigated for large automatic arrays, unexpected recursion, or other memory problems.
+The 64 MiB reservation accommodates larger stack allocations. This is virtual address space, not memory committed at startup. Persistent stack errors should still be investigated for large automatic arrays, unexpected recursion, or other memory problems.
 
 Set **Subsystem** to **Console**.
 
@@ -625,17 +545,9 @@ Enable **Generate Debug Information** for the Debug build. It may also be retain
 
 ### Manifest settings
 
-Keep normal Visual Studio manifest generation and embedding enabled, using the project defaults. There is no reason to disable these settings to avoid unnecessary relinking.
+Keep normal Visual Studio manifest generation and embedding enabled, using the project defaults.
 
-After a successful build, a second **Build Solution** without modifying files should report the project as up to date. If Visual Studio repeatedly links and embeds the manifest:
-
-1. Confirm that Configuration Manager correctly maps the active solution to the corresponding x64 project configuration.
-2. Verify the PETSc library and object files are not changing between builds.
-3. Check Additional Library Directories for obsolete or unnecessary paths.
-4. Check Additional Dependencies for malformed entries and trailing whitespace.
-5. Clean and rebuild, then test a second ordinary Build Solution.
-
-A one-time manifest embedding error reporting that a file has a user-mapped section open can also occur when another process has the executable open. Stop the debugging session if necessary, close any running copy, and retry. If the problem persists, use a tool such as [Microsoft Process Explorer](https://learn.microsoft.com/en-us/sysinternals/downloads/process-explorer) to identify the process holding the file. Do not conclude that the manifest itself is unnecessary.
+A second **Build Solution** without modifications should report the project as up to date. If it repeatedly relinks, check the active solution/project configuration, file timestamps, library search paths and Additional Dependencies, then clean and rebuild. A manifest error reporting that the executable has a user-mapped section open may indicate that another process holds the file; stop any running copy and investigate the lock if needed.
 
 ## 8. Build and run CrunchFlow
 
@@ -689,13 +601,7 @@ cd "$HOME\Documents\CrunchTope\Exercises\YourExercise"
 
 Replace the example exercise directory and repository location with your actual paths. In PowerShell, the `&` operator executes the quoted program path.
 
-For a threaded MKL configuration:
-
-```powershell
-$env:MKL_NUM_THREADS = "1"
-```
-
-For the sequential MKL configuration this variable is not needed.
+No MKL thread setting is required for either recommended production configuration.
 
 ## 9. Running CrunchFlow exercises
 

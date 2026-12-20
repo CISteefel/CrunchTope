@@ -78,7 +78,10 @@ INTEGER                                                    :: ios
 
 
 nxyz = nx*ny*nz
+
 ReadInitialConditions = .FALSE.
+InitialConditionsFile = ' '
+
 REWIND nout
 nhet = 0
 
