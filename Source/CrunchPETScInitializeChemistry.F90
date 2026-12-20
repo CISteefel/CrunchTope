@@ -42,78 +42,69 @@
 
 !!!      ****************************************
     
-subroutine CrunchPETScInitializeChemistry(nx,ny,nz,neqn,xvec,bvec,amatpetsc,userC,ierr)
+SUBROUTINE CrunchPETScInitializeChemistry(nx,ny,nz,neqn,xvec,bvec,amatpetsc,userC,ierr)
 USE crunchtype
-USE solver, ONLY:  xn,fxx
+USE solver, ONLY: xn,fxx
 
+#include <petscversion.h>
 #include <petsc/finclude/petsc.h>
-      use petsc
+USE petsc
 
- 
 IMPLICIT NONE
 
-!  External variables and arrays
+! External variables and arrays
 
-INTEGER(I4B), INTENT(IN)                                              :: nx
-INTEGER(I4B), INTENT(IN)                                              :: ny
-INTEGER(I4B), INTENT(IN)                                              :: nz
-INTEGER(I4B), INTENT(IN)                                              :: neqn
+INTEGER(I4B), INTENT(IN)         :: nx,ny,nz,neqn
+PetscErrorCode, INTENT(IN OUT)   :: ierr
+PetscFortranAddr, INTENT(IN OUT) :: userC(*)
+Mat, INTENT(IN OUT)              :: amatpetsc
+Vec, INTENT(IN OUT)              :: bvec,xvec
 
-INTEGER(I4B), INTENT(IN OUT)                                          :: ierr
+! Local PETSc variables
 
-!  Internal variables and arrays
+PetscInt :: petscBlockSize,np,linefil
+PC       :: pc
+KSP      :: ksp
 
-INTEGER(I4B)                                                          :: linefil
-INTEGER(I4B)                                                          :: np
-INTEGER(I4B)       :: i
-INTEGER(I4B), Dimension(nx)      :: iRowWidth
+petscBlockSize = neqn
+np = petscBlockSize*nx*ny*nz
 
-! ******************** PETSC declarations ********************************
-PetscFortranAddr     userC(*)
-Mat                  amatpetsc
-Vec                  bvec,xvec
-!!SLES                 sles
-PC                   pc
-KSP                  ksp
-!!Scalar               zeroPetsc
-! ************************end PETSc declarations of PETSc variables ******
+! Number of nonzero blocks per block row
 
-np = neqn*nx*ny*nz
-
-IF (ny == 1 .AND. nz == 1) THEN       !  1D problem (assumes an X coordinate direction
+IF (ny == 1 .AND. nz == 1) THEN       ! 1D problem (X direction)
   linefil = 3
-ELSE
-  IF (ny > 1 .AND. nz > 1) THEN      !  3D problem
-    linefil = 7
-    WRITE(*,*)
-    WRITE(*,*) ' 3D not yet allowed for GIMRT calculation'
-    WRITE(*,*)
-    call PetscFinalize(ierr)
-    STOP
-  ELSE
-    linefil = 5
-  END IF
+ELSE IF (ny > 1 .AND. nz > 1) THEN    ! 3D problem
+  linefil = 7
+  WRITE(*,*)
+  WRITE(*,*) ' 3D not yet allowed for GIMRT calculation'
+  WRITE(*,*)
+  CALL PetscFinalize(ierr)
+  STOP
+ELSE                                ! 2D problem
+  linefil = 5
 END IF
 
-!!!do i = 2,nx-1
-!!!  iRowWidth(i) = 3
-!!!end do
-!!!iRowWidth(1) = 2
-!!!iRowWidth(nx) = 2
+! Use uniform block-row preallocation (no per-row nnz array).
+#if PETSC_VERSION_LT(3,22,0)
+CALL MatCreateSeqBAIJ(PETSC_COMM_SELF,petscBlockSize,np,np,linefil,PETSC_NULL_INTEGER,amatpetsc,ierr)
+#else
+CALL MatCreateSeqBAIJ(PETSC_COMM_SELF,petscBlockSize,np,np,linefil,PETSC_NULL_INTEGER_ARRAY,amatpetsc,ierr)
+#endif
+CALL MatSetOption(amatpetsc,MAT_ROW_ORIENTED,PETSC_FALSE,ierr)
 
-call MatCreateSeqBAIJ(PETSC_COMM_SELF,neqn,np,np,linefil,PETSC_NULL_INTEGER,amatpetsc,ierr)
-call MatSetOption(amatpetsc,MAT_ROW_ORIENTED,PETSC_FALSE,ierr)
-call VecCreateSeqWithArray(PETSC_COMM_SELF,neqn,np,fxx,bvec,ierr)
-call VecCreateSeqWithArray(PETSC_COMM_SELF,neqn,np,xn,xvec,ierr)
-call KSPCreate(PETSC_COMM_SELF,ksp,ierr)
-call KSPSetFromOptions(ksp,ierr)
-call KSPGetPC(ksp,pc,ierr)
+! Wrap CrunchFlow's existing arrays; they must remain allocated while used by PETSc.
+CALL VecCreateSeqWithArray(PETSC_COMM_SELF,petscBlockSize,np,fxx,bvec,ierr)
+CALL VecCreateSeqWithArray(PETSC_COMM_SELF,petscBlockSize,np,xn,xvec,ierr)
 
+CALL KSPCreate(PETSC_COMM_SELF,ksp,ierr)
+CALL KSPSetFromOptions(ksp,ierr)
+CALL KSPGetPC(ksp,pc,ierr)
+
+! Retain the existing context-array layout used by the other solver routines.
 userC(1) = amatpetsc%v
 userC(2) = bvec%v
 userC(3) = xvec%v
 userC(5) = pc%v
 userC(6) = ksp%v
 
-RETURN
-END subroutine CrunchPETScInitializeChemistry
+END SUBROUTINE CrunchPETScInitializeChemistry

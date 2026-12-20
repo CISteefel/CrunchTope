@@ -42,35 +42,27 @@
 
 !!!      ****************************************
     
-subroutine CrunchPETScFinalizeSolver(xvec,bvec,amatpetsc,userC,ierr)
+SUBROUTINE CrunchPETScFinalizeSolver(xvec,bvec,amatpetsc,userC,ierr)
 USE crunchtype
-
 #include <petsc/finclude/petsc.h>
-      use petsc
-      
+USE petsc
+
 IMPLICIT NONE
 
-!  External variables and arrays
+! PETSc solver objects supplied by the caller
+Vec,              INTENT(IN OUT) :: xvec,bvec
+Mat,              INTENT(IN OUT) :: amatpetsc
+PetscFortranAddr, INTENT(IN)     :: userC(*)
+PetscErrorCode,   INTENT(IN OUT) :: ierr
 
-INTEGER(I4B), INTENT(IN OUT)                                          :: ierr
-
-!  Internal variables and arrays
-
-
-! ******************** PETSC declarations ********************************
-PetscFortranAddr     userC(*)
-Vec                  xvec,bvec
-Mat                  amatpetsc
-KSP                  ksp
-! ************************end PETSc declarations of PETSc variables ******
-
+! Recover the KSP handle from the existing CrunchFlow context array.
+KSP :: ksp
 
 ksp%v = userC(6)
 
-call VecDestroy(xvec,ierr)
-call VecDestroy(bvec,ierr)
-call MatDestroy(amatpetsc,ierr)
-call KSPDestroy(ksp,ierr)
+CALL VecDestroy(xvec,ierr)
+CALL VecDestroy(bvec,ierr)
+CALL MatDestroy(amatpetsc,ierr)
+CALL KSPDestroy(ksp,ierr)
 
-RETURN
-END subroutine CrunchPETScFinalizeSolver
+END SUBROUTINE CrunchPETScFinalizeSolver

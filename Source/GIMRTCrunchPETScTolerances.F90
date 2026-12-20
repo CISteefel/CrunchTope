@@ -42,76 +42,68 @@
 
 !!!      ****************************************
     
-subroutine GIMRTCrunchPETScTolerances(user,rtolksp,atolksp,dtolksp,maxitsksp,ierr)
-USE crunchtype
-USE solver, ONLY:  GIMRTlevel, GIMRT_SolverMethod, GIMRT_PCMethod
- 
+SUBROUTINE GIMRTCrunchPETScTolerances(user,rtolksp,atolksp,dtolksp,maxitsksp,ierr)
+USE solver, ONLY: GIMRTlevel,GIMRT_SolverMethod,GIMRT_PCMethod
+
+#include <petscversion.h>
 #include <petsc/finclude/petsc.h>
-      use petsc
+USE petsc
 
 IMPLICIT NONE
 
-!  External variables and arrays
-REAL(DP), INTENT(IN)                                                  :: rtolksp
-REAL(DP), INTENT(IN)                                                  :: atolksp
-REAL(DP), INTENT(IN)                                                  :: dtolksp
+! External variables and arrays
 
-INTEGER(I4B), INTENT(IN)                                              :: maxitsksp
-INTEGER(I4B), INTENT(IN OUT)                                          :: ierr
+PetscFortranAddr, INTENT(IN)   :: user(*)
+PetscReal, INTENT(IN)          :: rtolksp,atolksp,dtolksp
+PetscInt, INTENT(IN)           :: maxitsksp
+PetscErrorCode, INTENT(IN OUT) :: ierr
 
-!  Internal variables and arrays
+! Local PETSc variables
 
-! ******************** PETSC declarations ********************************
-PetscFortranAddr     user(*)
-!!SLES                 sles
-PC                   pc
-KSP                  ksp
-! ************************end PETSc declarations of PETSc variables ******
+PC       :: pc
+KSP      :: ksp
+PetscInt :: pcLevel
 
 pc%v = user(5)
 ksp%v = user(6)
- 
-! Tolerances for linear solver set here
+pcLevel = GIMRTlevel
 
-!!!call KSPSetTolerances(ksp,rtolksp,atolksp,dtolksp,maxitsksp,ierr)
-call KSPSetTolerances(ksp,rtolksp,PETSC_DEFAULT_REAL,PETSC_DEFAULT_REAL,maxitsksp,ierr)
+! Preserve existing behavior: use the supplied relative tolerance
+! and iteration limit; retain the current absolute and divergence tolerances.
+! atolksp and dtolksp remain in the interface for compatibility.
+
+#if PETSC_VERSION_LT(3,22,0)
+CALL KSPSetTolerances(ksp,rtolksp,PETSC_DEFAULT_REAL,PETSC_DEFAULT_REAL,maxitsksp,ierr)
+#else
+CALL KSPSetTolerances(ksp,rtolksp,PETSC_CURRENT_REAL,PETSC_CURRENT_REAL,maxitsksp,ierr)
+#endif
 
 ! Choose linear solver
 
 IF (GIMRT_SolverMethod == 'gmres') THEN
   CALL KSPSetType(ksp,KSPGMRES,ierr)
-ELSE IF  (GIMRT_SolverMethod == 'lgmres') THEN
+ELSE IF (GIMRT_SolverMethod == 'lgmres') THEN
   CALL KSPSetType(ksp,KSPLGMRES,ierr)
-ELSE IF  (GIMRT_SolverMethod == 'bcgs') THEN
+ELSE IF (GIMRT_SolverMethod == 'bcgs') THEN
   CALL KSPSetType(ksp,KSPBCGS,ierr)
-ELSE 
+ELSE
   CALL KSPSetType(ksp,KSPLGMRES,ierr)
-!!!  CALL KSPGMRESSetRestart(ksp,30)
-!!!  CALL KSPSetInitialGuessNonzero(ksp,PETSC_TRUE,ierr)
-!!!  CALL KSPGMRESSetHapTol(ksp,1.0D-12)
 END IF
 
 ! Choose preconditioning method
 
-!!! WRITE(*,*) 'GIMRT PC=[', TRIM(GIMRT_PCMethod), &
-!!!            '] level=', GIMRTlevel, &
-!!!            ' solver=[', TRIM(GIMRT_SolverMethod), ']'
-
 IF (GIMRT_PCMethod == 'ilu') THEN
-  call KSPGetPC(ksp,pc,ierr)
+  CALL KSPGetPC(ksp,pc,ierr)
   CALL PCSetType(pc,PCILU,ierr)
-  CALL PCFactorSetLevels(pc,GIMRTlevel,ierr)
+  CALL PCFactorSetLevels(pc,pcLevel,ierr)
 ELSE IF (GIMRT_PCMethod == 'lu') THEN
-  call KSPGetPC(ksp,pc,ierr)
+  CALL KSPGetPC(ksp,pc,ierr)
   CALL PCSetType(pc,PCLU,ierr)
-  CALL PCFactorSetLevels(pc,GIMRTlevel,ierr)
+  CALL PCFactorSetLevels(pc,pcLevel,ierr)
 ELSE
-  call KSPGetPC(ksp,pc,ierr)
+  CALL KSPGetPC(ksp,pc,ierr)
   CALL PCSetType(pc,PCBJACOBI,ierr)
-!!!  CALL PCBJacobiSetLocalBlocks(pc,40,ierr)
-  CALL PCFactorSetLevels(pc,GIMRTlevel,ierr)
+  CALL PCFactorSetLevels(pc,pcLevel,ierr)
 END IF
 
-RETURN
-END subroutine GIMRTCrunchPETScTolerances
-
+END SUBROUTINE GIMRTCrunchPETScTolerances
