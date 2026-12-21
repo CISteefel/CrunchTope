@@ -41,67 +41,67 @@
 !!! derivative works thereof, in binary and source code form.
 
 !!!      ****************************************
-subroutine CrunchPETScInitializePressure(nx,ny,nz,userP,ierr,xvecP,bvecP,amatP)
+SUBROUTINE CrunchPETScInitializePressure(nx,ny,nz,userP,ierr,xvecP,bvecP,amatP)
 USE crunchtype
-USE flow, ONLY:  XvecCrunchP, BvecCrunchP
+USE flow, ONLY: XvecCrunchP,BvecCrunchP
 
+#include <petscversion.h>
 #include <petsc/finclude/petsc.h>
-      use petsc
- 
+USE petsc
+
 IMPLICIT NONE
 
-!  External variables and arrays
+! External variables and arrays
 
-INTEGER(I4B), INTENT(IN)                                              :: nx
-INTEGER(I4B), INTENT(IN)                                              :: ny
-INTEGER(I4B), INTENT(IN)                                              :: nz
-INTEGER(I4B), INTENT(IN OUT)                                          :: ierr
+INTEGER(I4B), INTENT(IN)         :: nx,ny,nz
+PetscErrorCode, INTENT(IN OUT)   :: ierr
+PetscFortranAddr, INTENT(IN OUT) :: userP(6)
+Mat, INTENT(IN OUT)              :: amatP
+Vec, INTENT(IN OUT)              :: bvecP,xvecP
 
-!  Internal variables and arrays
+! Local PETSc variables
 
-INTEGER(I4B)                                                          :: nxyz
-INTEGER(I4B)                                                          :: linefil
+PetscInt :: nxyz,linefil
+PetscInt, PARAMETER :: blockSize = 1
+PC       :: pc
+KSP      :: ksp
 
-! ******************** PETSC declarations ********************************
-PetscFortranAddr     userP(6)
-Mat                  amatP
-Vec                  bvecP,xvecP
-!!SLES                 sles
-PC                   pc
-KSP                  ksp
-!!Scalar               zeroPetsc
-! ************************end PETSc declarations of PETSc variables ******
+nxyz = INT(nx,KIND(nxyz))*ny*nz
 
-nxyz = nx*ny*nz
+! Any existing PETSc vectors using these arrays must have been destroyed
+! before reallocating the backing storage.
 
-IF (ALLOCATED(XvecCrunchP)) THEN
-  DEALLOCATE(XvecCrunchP)
-END IF
+IF (ALLOCATED(XvecCrunchP)) DEALLOCATE(XvecCrunchP)
 ALLOCATE(XvecCrunchP(0:nxyz-1))
-IF (ALLOCATED(BvecCrunchP)) THEN
-  DEALLOCATE(BvecCrunchP)
-END IF
+
+IF (ALLOCATED(BvecCrunchP)) DEALLOCATE(BvecCrunchP)
 ALLOCATE(BvecCrunchP(0:nxyz-1))
 
-IF (ny == 1 .AND. nz == 1) THEN       !  1D problem (assumes an X coordinate direction
+! Uniform nonzero count per row
+
+IF (ny == 1 .AND. nz == 1) THEN       ! 1D problem (X direction)
   linefil = 3
-ELSE
-  IF (ny > 1 .AND. nz > 1) THEN      !  3D problem
-    linefil = 7
-  ELSE
-    linefil = 5
-  END IF
+ELSE IF (ny > 1 .AND. nz > 1) THEN    ! 3D problem
+  linefil = 7
+ELSE                                ! 2D problem
+  linefil = 5
 END IF
 
-call MatCreateSeqAIJ(PETSC_COMM_SELF,nxyz,nxyz,linefil,PETSC_NULL_INTEGER,amatP,ierr)
-!!call MatSetOption(amatP,MAT_COLUMN_ORIENTED,ierr)
-call MatSetOption(amatP,MAT_ROW_ORIENTED,PETSC_FALSE,ierr)
-call VecCreateSeqWithArray(PETSC_COMM_SELF,1,nxyz,BvecCrunchP,bvecP,ierr)
-call VecCreateSeqWithArray(PETSC_COMM_SELF,1,nxyz,XvecCrunchP,xvecP,ierr)
-call KSPCreate(PETSC_COMM_SELF,ksp,ierr)
-call KSPSetFromOptions(ksp,ierr)
-call KSPGetPC(ksp,pc,ierr)
-!!call SLESGetKSP(sles,ksp,ierr)
+#if PETSC_VERSION_LT(3,22,0)
+CALL MatCreateSeqAIJ(PETSC_COMM_SELF,nxyz,nxyz,linefil,PETSC_NULL_INTEGER,amatP,ierr)
+#else
+CALL MatCreateSeqAIJ(PETSC_COMM_SELF,nxyz,nxyz,linefil,PETSC_NULL_INTEGER_ARRAY,amatP,ierr)
+#endif
+CALL MatSetOption(amatP,MAT_ROW_ORIENTED,PETSC_FALSE,ierr)
+
+CALL VecCreateSeqWithArray(PETSC_COMM_SELF,blockSize,nxyz,BvecCrunchP,bvecP,ierr)
+CALL VecCreateSeqWithArray(PETSC_COMM_SELF,blockSize,nxyz,XvecCrunchP,xvecP,ierr)
+
+CALL KSPCreate(PETSC_COMM_SELF,ksp,ierr)
+CALL KSPSetFromOptions(ksp,ierr)
+CALL KSPGetPC(ksp,pc,ierr)
+
+! Retain the existing context-array layout.
 
 userP(1) = amatP%v
 userP(2) = bvecP%v
@@ -109,5 +109,4 @@ userP(3) = xvecP%v
 userP(5) = pc%v
 userP(6) = ksp%v
 
-RETURN
-END subroutine CrunchPETScInitializePressure
+END SUBROUTINE CrunchPETScInitializePressure

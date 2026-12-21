@@ -62,7 +62,7 @@ USE modflowModule
 USE Richards_module
 
 #include <petsc/finclude/petsc.h>
-      use petsc
+USE petsc
 
 IMPLICIT NONE
 
@@ -84,7 +84,7 @@ REAL(DP), INTENT(INOUT)                       :: deltmin
 REAL(DP), INTENT(INOUT)                       :: dtmaxcour
 REAL(DP), INTENT(INOUT)                       :: dtmax
 
-INTEGER(I4B)                                :: ierr
+PetscErrorCode                             :: ierr
 INTEGER(I4B)                                :: iures
 INTEGER(I4B)                                :: ls
 INTEGER(I4B)                                :: ncount
@@ -101,9 +101,9 @@ INTEGER(I4B)                                :: nxyz
 
 
 ! ******************** PETSC declarations ********************************
-PetscFortranAddr     userC(6),userD(6),userP(6),user(6)
-Mat                  amatpetsc,amatD,amatP
-Vec                  bvec,xvec,bvecD,xvecD,bvecP,xvecP
+PetscFortranAddr, INTENT(IN)     :: userC(6),userD(6),userP(6),user(6)
+Mat, INTENT(IN OUT)              :: amatpetsc,amatD,amatP
+Vec, INTENT(IN OUT)              :: bvec,xvec,bvecD,xvecD,bvecP,xvecP
 ! ************************end PETSc declarations of PETSc variables ******
 
 INQUIRE(FILE=restartfile,EXIST=ext)

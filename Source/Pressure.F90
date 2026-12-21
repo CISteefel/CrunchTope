@@ -70,9 +70,10 @@ LOGICAL(LGT), INTENT(IN)                                        :: SteadyFlow
 INTEGER(I4B)                                                          :: jx
 INTEGER(I4B)                                                          :: jy
 INTEGER(I4B)                                                          :: jz
-INTEGER(I4B)                                                          :: j
+PetscInt                                                              :: j
 INTEGER(I4B)                                                          :: i
-INTEGER(I4B)                                                          :: ierr
+PetscErrorCode                                                        :: ierr
+PetscInt, PARAMETER                                                   :: one_entry = 1
 INTEGER(I4B)                                                          :: itsiterate
 INTEGER(I4B)                                                          :: nxyz
 INTEGER(I4B)                                                          :: rows
@@ -163,9 +164,9 @@ IF (nx > 1 .AND. ny ==1 .AND. nz == 1) THEN           ! 1D problem assuming jx i
     pumpterm = 0.0d0
     j = (jz-1)*nx*ny + (jy-1)*nx + jx - 1 
     IF (activecellPressure(jx,jy,jz) == 0) THEN
-      CALL MatSetValues(amatP,1,j,1,j-1,zero,INSERT_VALUES,ierr)
-      CALL MatSetValues(amatP,1,j,1,j+1,zero,INSERT_VALUES,ierr)
-      CALL MatSetValues(amatP,1,j,1,j,big,INSERT_VALUES,ierr)
+      CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[zero],INSERT_VALUES,ierr)
+      CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[zero],INSERT_VALUES,ierr)
+      CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[big],INSERT_VALUES,ierr)
       BvecCrunchP(j) = pres(jx,jy,jz)*big 
       XvecCrunchP(j) = pres(jx,jy,jz)
     ELSE
@@ -175,9 +176,9 @@ IF (nx > 1 .AND. ny ==1 .AND. nz == 1) THEN           ! 1D problem assuming jx i
       coef(1) = -2.0d0*RoAveRight*harx(jx,jy,jz)/(dxx(jx)*(dxx(jx+1)+dxx(jx))) 
       tdepend = visc*ct*por(jx,jy,jz)/ (dt*secyr)
       coef(0) = tdepend - ( coef(-1) + coef(1) )
-      CALL MatSetValues(amatP,1,j,1,j-1,coef(-1),INSERT_VALUES,ierr)
-      CALL MatSetValues(amatP,1,j,1,j+1,coef(1),INSERT_VALUES,ierr)
-      CALL MatSetValues(amatP,1,j,1,j,coef(0),INSERT_VALUES,ierr)
+      CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[coef(-1)],INSERT_VALUES,ierr)
+      CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[coef(1)],INSERT_VALUES,ierr)
+      CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[coef(0)],INSERT_VALUES,ierr)
       
       tdepend = visc*ct*por(jx,jy,jz)*pres(jx,jy,jz)/ (dt*secyr)
 !!!      tdepend = (visc*ro(jx,jy,jz)*alphaBear*(1.0d0-por(jx,jy,jz)) + visc*ct*por(jx,jy,jz) ) *pres(jx,jy,jz)/ (dt*secyr)
@@ -201,8 +202,8 @@ IF (nx > 1 .AND. ny ==1 .AND. nz == 1) THEN           ! 1D problem assuming jx i
   pumpterm = 0.0d0
   j = (jz-1)*nx*ny + (jy-1)*nx + jx - 1 
   IF (activecellPressure(jx,jy,jz) == 0) THEN
-    CALL MatSetValues(amatP,1,j,1,j+1,zero,INSERT_VALUES,ierr)
-    CALL MatSetValues(amatP,1,j,1,j,big,INSERT_VALUES,ierr)
+    CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[zero],INSERT_VALUES,ierr)
+    CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[big],INSERT_VALUES,ierr)
     BvecCrunchP(j) = pres(jx,jy,jz)*big 
     XvecCrunchP(j) = pres(jx,jy,jz)
 
@@ -226,8 +227,8 @@ IF (nx > 1 .AND. ny ==1 .AND. nz == 1) THEN           ! 1D problem assuming jx i
 !!!      tdepend = (visc*ro(jx,jy,jz)*alphaBear*(1.0d0-por(jx,jy,jz)) + visc*ct*por(jx,jy,jz) ) / (dt*secyr)
     coef(0) = tdepend - ( coef(-1) + coef(1) )
 
-    CALL MatSetValues(amatP,1,j,1,j+1,coef(1),INSERT_VALUES,ierr)
-    CALL MatSetValues(amatP,1,j,1,j,coef(0),INSERT_VALUES,ierr)
+    CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[coef(1)],INSERT_VALUES,ierr)
+    CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[coef(0)],INSERT_VALUES,ierr)
     
     tdepend = visc*ct*por(jx,jy,jz)*pres(jx,jy,jz)/ (dt*secyr)
     DO npz = 1,npump(jx,jy,jz)
@@ -250,8 +251,8 @@ IF (nx > 1 .AND. ny ==1 .AND. nz == 1) THEN           ! 1D problem assuming jx i
   pumpterm = 0.0d0
   j = (jz-1)*nx*ny + (jy-1)*nx + jx - 1 
   IF (activecellPressure(jx,jy,jz) == 0) THEN
-    CALL MatSetValues(amatP,1,j,1,j-1,zero,INSERT_VALUES,ierr)
-    CALL MatSetValues(amatP,1,j,1,j,big,INSERT_VALUES,ierr)
+    CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[zero],INSERT_VALUES,ierr)
+    CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[big],INSERT_VALUES,ierr)
     BvecCrunchP(j) = pres(jx,jy,jz)*big 
     XvecCrunchP(j) = pres(jx,jy,jz)
   ELSE
@@ -274,8 +275,8 @@ IF (nx > 1 .AND. ny ==1 .AND. nz == 1) THEN           ! 1D problem assuming jx i
 !!!      tdepend = (visc*ro(jx,jy,jz)*alphaBear*(1.0d0-por(jx,jy,jz)) + visc*ct*por(jx,jy,jz) ) / (dt*secyr)
     coef(0) = tdepend - ( coef(-1) + coef(1) )
 
-    CALL MatSetValues(amatP,1,j,1,j-1,coef(-1),INSERT_VALUES,ierr)
-    CALL MatSetValues(amatP,1,j,1,j,coef(0),INSERT_VALUES,ierr)
+    CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[coef(-1)],INSERT_VALUES,ierr)
+    CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[coef(0)],INSERT_VALUES,ierr)
     
     tdepend = visc*ct*por(jx,jy,jz)*pres(jx,jy,jz)/ (dt*secyr)
     
@@ -309,11 +310,11 @@ ELSE                !!  2D or 3D problem
         pumpterm = 0.0d0
         j = (jz-1)*nx*ny + (jy-1)*nx + jx - 1 
         IF (activecellPressure(jx,jy,jz) == 0) THEN
-          CALL MatSetValues(amatP,1,j,1,j-1,zero,INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j+1,zero,INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j-nx,zero,INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j+nx,zero,INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j,big,INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[zero],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[zero],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[zero],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[zero],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[big],INSERT_VALUES,ierr)
           BvecCrunchP(j) = pres(jx,jy,jz)*big 
           XvecCrunchP(j) = pres(jx,jy,jz)
         ELSE
@@ -334,11 +335,11 @@ ELSE                !!  2D or 3D problem
 !!!          tdepend = (visc*ro(jx,jy,jz)*alphaBear*(1.0d0-por(jx,jy,jz)) + visc*ct*por(jx,jy,jz) ) / (dt*secyr)
           coef(0) = tdepend - ( coef(-2) + coef(-1) + coef(1) + coef(2) )
 
-          CALL MatSetValues(amatP,1,j,1,j-1,coef(-1),INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j+1,coef(1),INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j-nx,coef(-2),INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j+nx,coef(2),INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j,coef(0),INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[coef(-1)],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[coef(1)],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[coef(-2)],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[coef(2)],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[coef(0)],INSERT_VALUES,ierr)
 
           tdepend = visc*ct*por(jx,jy,jz)*pres(jx,jy,jz)/ (dt*secyr)
 !!!          tdepend = (visc*ro(jx,jy,jz)*alphaBear*(1.0d0-por(jx,jy,jz)) + visc*ct*por(jx,jy,jz) ) *pres(jx,jy,jz)/ (dt*secyr)
@@ -362,11 +363,11 @@ ELSE                !!  2D or 3D problem
         pumpterm = 0.0d0
         j = (jz-1)*nx*ny + (jy-1)*nx + jx - 1 
         IF (activecellPressure(jx,jy,jz) == 0) THEN
-          CALL MatSetValues(amatP,1,j,1,j-1,zero,INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j+1,zero,INSERT_VALUES,ierr)
-!!          CALL MatSetValues(amatP,1,j,1,j-nx,zero,INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j+nx,zero,INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j,big,INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[zero],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[zero],INSERT_VALUES,ierr)
+!!          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[zero],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[zero],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[big],INSERT_VALUES,ierr)
           BvecCrunchP(j) = pres(jx,jy,jz)*big 
           XvecCrunchP(j) = pres(jx,jy,jz)
         ELSE
@@ -396,10 +397,10 @@ ELSE                !!  2D or 3D problem
 !!!          tdepend = (visc*ro(jx,jy,jz)*alphaBear*(1.0d0-por(jx,jy,jz)) + visc*ct*por(jx,jy,jz) ) / (dt*secyr)
           coef(0) = tdepend - ( coef(-2) + coef(-1) + coef(1) + coef(2) )
 
-          CALL MatSetValues(amatP,1,j,1,j-1,coef(-1),INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j+1,coef(1),INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j+nx,coef(2),INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j,coef(0),INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[coef(-1)],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[coef(1)],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[coef(2)],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[coef(0)],INSERT_VALUES,ierr)
       
           
           tdepend = visc*ct*por(jx,jy,jz)*pres(jx,jy,jz)/ (dt*secyr)
@@ -428,10 +429,10 @@ ELSE                !!  2D or 3D problem
         pumpterm = 0.0d0
         j = (jz-1)*nx*ny + (jy-1)*nx + jx - 1 
         IF (activecellPressure(jx,jy,jz) == 0) THEN
-          CALL MatSetValues(amatP,1,j,1,j-1,zero,INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j+1,zero,INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j-nx,zero,INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j,big,INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[zero],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[zero],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[zero],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[big],INSERT_VALUES,ierr)
           BvecCrunchP(j) = pres(jx,jy,jz)*big 
           XvecCrunchP(j) = pres(jx,jy,jz)
         ELSE
@@ -460,10 +461,10 @@ ELSE                !!  2D or 3D problem
 !!!          tdepend = (visc*ro(jx,jy,jz)*alphaBear*(1.0d0-por(jx,jy,jz)) + visc*ct*por(jx,jy,jz) ) / (dt*secyr)
           coef(0) = tdepend - ( coef(-2) + coef(-1) + coef(1) + coef(2) )
 
-          CALL MatSetValues(amatP,1,j,1,j-1,coef(-1),INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j+1,coef(1),INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j-nx,coef(-2),INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j,coef(0),INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[coef(-1)],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[coef(1)],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[coef(-2)],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[coef(0)],INSERT_VALUES,ierr)
 
           tdepend = visc*ct*por(jx,jy,jz)*pres(jx,jy,jz)/ (dt*secyr)
 !!!          tdepend = (visc*ro(jx,jy,jz)*alphaBear*(1.0d0-por(jx,jy,jz)) + visc*ct*por(jx,jy,jz) ) *pres(jx,jy,jz)/ (dt*secyr)
@@ -490,11 +491,11 @@ ELSE                !!  2D or 3D problem
         pumpterm = 0.0d0
         j = (jz-1)*nx*ny + (jy-1)*nx + jx - 1 
         IF (activecellPressure(jx,jy,jz) == 0) THEN
-!!          CALL MatSetValues(amatP,1,j,1,j-1,zero,INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j+1,zero,INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j-nx,zero,INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j+nx,zero,INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j,big,INSERT_VALUES,ierr)
+!!          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[zero],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[zero],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[zero],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[zero],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[big],INSERT_VALUES,ierr)
 		  
           BvecCrunchP(j) = pres(jx,jy,jz)*big 
           XvecCrunchP(j) = pres(jx,jy,jz)
@@ -524,10 +525,10 @@ ELSE                !!  2D or 3D problem
  !!!         tdepend = (visc*ro(jx,jy,jz)*alphaBear*(1.0d0-por(jx,jy,jz)) + visc*ct*por(jx,jy,jz) ) / (dt*secyr)
           coef(0) = tdepend - ( coef(-2) + coef(-1) + coef(1) + coef(2) )
 
-          CALL MatSetValues(amatP,1,j,1,j+1,coef(1),INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j-nx,coef(-2),INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j+nx,coef(2),INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j,coef(0),INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[coef(1)],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[coef(-2)],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[coef(2)],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[coef(0)],INSERT_VALUES,ierr)
 
           tdepend = visc*ct*por(jx,jy,jz)*pres(jx,jy,jz)/ (dt*secyr)
 !!!          tdepend = (visc*ro(jx,jy,jz)*alphaBear*(1.0d0-por(jx,jy,jz)) + visc*ct*por(jx,jy,jz) ) *pres(jx,jy,jz)/ (dt*secyr)
@@ -554,10 +555,10 @@ ELSE                !!  2D or 3D problem
         pumpterm = 0.0d0
         j = (jz-1)*nx*ny + (jy-1)*nx + jx - 1 
         IF (activecellPressure(jx,jy,jz) == 0) THEN
-          CALL MatSetValues(amatP,1,j,1,j-1,zero,INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j-nx,zero,INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j+nx,zero,INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j,big,INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[zero],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[zero],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[zero],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[big],INSERT_VALUES,ierr)
           BvecCrunchP(j) = pres(jx,jy,jz)*big 
           XvecCrunchP(j) = pres(jx,jy,jz)
         ELSE
@@ -586,10 +587,10 @@ ELSE                !!  2D or 3D problem
 !!!          tdepend = (visc*ro(jx,jy,jz)*alphaBear*(1.0d0-por(jx,jy,jz)) + visc*ct*por(jx,jy,jz) ) / (dt*secyr)
           coef(0) = tdepend - ( coef(-2) + coef(-1) + coef(1) + coef(2) )
 
-          CALL MatSetValues(amatP,1,j,1,j-1,coef(-1),INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j-nx,coef(-2),INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j+nx,coef(2),INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j,coef(0),INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[coef(-1)],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[coef(-2)],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[coef(2)],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[coef(0)],INSERT_VALUES,ierr)
 
           tdepend = visc*ct*por(jx,jy,jz)*pres(jx,jy,jz)/ (dt*secyr)
 !!!          tdepend = (visc*ro(jx,jy,jz)*alphaBear*(1.0d0-por(jx,jy,jz)) + visc*ct*por(jx,jy,jz) ) *pres(jx,jy,jz)/ (dt*secyr)
@@ -616,11 +617,11 @@ ELSE                !!  2D or 3D problem
       pumpterm = 0.0d0
         j = (jz-1)*nx*ny + (jy-1)*nx + jx - 1 
         IF (activecellPressure(jx,jy,jz) == 0) THEN
-!!          CALL MatSetValues(amatP,1,j,1,j-1,zero,INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j+1,zero,INSERT_VALUES,ierr)
-!!          CALL MatSetValues(amatP,1,j,1,j-nx,zero,INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j+nx,zero,INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j,big,INSERT_VALUES,ierr)
+!!          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[zero],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[zero],INSERT_VALUES,ierr)
+!!          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[zero],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[zero],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[big],INSERT_VALUES,ierr)
           BvecCrunchP(j) = pres(jx,jy,jz)*big 
           XvecCrunchP(j) = pres(jx,jy,jz)
         ELSE
@@ -657,9 +658,9 @@ ELSE                !!  2D or 3D problem
 !!!          tdepend = (visc*ro(jx,jy,jz)*alphaBear*(1.0d0-por(jx,jy,jz)) + visc*ct*por(jx,jy,jz) ) / (dt*secyr)
           coef(0) = tdepend - ( coef(-2) + coef(-1) + coef(1) + coef(2) )
 
-          CALL MatSetValues(amatP,1,j,1,j+1,coef(1),INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j+nx,coef(2),INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j,coef(0),INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[coef(1)],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[coef(2)],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[coef(0)],INSERT_VALUES,ierr)
 
           tdepend = visc*ct*por(jx,jy,jz)*pres(jx,jy,jz)/ (dt*secyr)
 !!!          tdepend = (visc*ro(jx,jy,jz)*alphaBear*(1.0d0-por(jx,jy,jz)) + visc*ct*por(jx,jy,jz) ) *pres(jx,jy,jz)/ (dt*secyr)
@@ -691,11 +692,11 @@ ELSE                !!  2D or 3D problem
       pumpterm = 0.0d0
         j = (jz-1)*nx*ny + (jy-1)*nx + jx - 1 
         IF (activecellPressure(jx,jy,jz) == 0) THEN
-          CALL MatSetValues(amatP,1,j,1,j-1,zero,INSERT_VALUES,ierr)
-!!          CALL MatSetValues(amatP,1,j,1,j+1,zero,INSERT_VALUES,ierr)
-!!          CALL MatSetValues(amatP,1,j,1,j-nx,zero,INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j+nx,zero,INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j,big,INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[zero],INSERT_VALUES,ierr)
+!!          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[zero],INSERT_VALUES,ierr)
+!!          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[zero],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[zero],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[big],INSERT_VALUES,ierr)
           BvecCrunchP(j) = pres(jx,jy,jz)*big 
           XvecCrunchP(j) = pres(jx,jy,jz)
         ELSE
@@ -732,9 +733,9 @@ ELSE                !!  2D or 3D problem
  !!!         tdepend = (visc*ro(jx,jy,jz)*alphaBear*(1.0d0-por(jx,jy,jz)) + visc*ct*por(jx,jy,jz) ) / (dt*secyr)
           coef(0) = tdepend - ( coef(-2) + coef(-1) + coef(1) + coef(2) )
 
-          CALL MatSetValues(amatP,1,j,1,j-1,coef(-1),INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j+nx,coef(2),INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j,coef(0),INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[coef(-1)],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[coef(2)],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[coef(0)],INSERT_VALUES,ierr)
 
           tdepend = visc*ct*por(jx,jy,jz)*pres(jx,jy,jz)/ (dt*secyr)
 !!!          tdepend = (visc*ro(jx,jy,jz)*alphaBear*(1.0d0-por(jx,jy,jz)) + visc*ct*por(jx,jy,jz) ) *pres(jx,jy,jz)/ (dt*secyr)
@@ -766,11 +767,11 @@ ELSE                !!  2D or 3D problem
       pumpterm = 0.0d0
         j = (jz-1)*nx*ny + (jy-1)*nx + jx - 1 
         IF (activecellPressure(jx,jy,jz) == 0) THEN
-!!          CALL MatSetValues(amatP,1,j,1,j-1,zero,INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j+1,zero,INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j-nx,zero,INSERT_VALUES,ierr)
-!!          CALL MatSetValues(amatP,1,j,1,j+nx,zero,INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j,big,INSERT_VALUES,ierr)
+!!          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[zero],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[zero],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[zero],INSERT_VALUES,ierr)
+!!          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[zero],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[big],INSERT_VALUES,ierr)
           BvecCrunchP(j) = pres(jx,jy,jz)*big 
           XvecCrunchP(j) = pres(jx,jy,jz)
         ELSE
@@ -807,9 +808,9 @@ ELSE                !!  2D or 3D problem
  !!!         tdepend = (visc*ro(jx,jy,jz)*alphaBear*(1.0d0-por(jx,jy,jz)) + visc*ct*por(jx,jy,jz) ) / (dt*secyr)
           coef(0) = tdepend - ( coef(-2) + coef(-1) + coef(1) + coef(2) )
 
-          CALL MatSetValues(amatP,1,j,1,j+1,coef(1),INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j-nx,coef(-2),INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j,coef(0),INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[coef(1)],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[coef(-2)],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[coef(0)],INSERT_VALUES,ierr)
 
           tdepend = visc*ct*por(jx,jy,jz)*pres(jx,jy,jz)/ (dt*secyr)
 !!!          tdepend = (visc*ro(jx,jy,jz)*alphaBear*(1.0d0-por(jx,jy,jz)) + visc*ct*por(jx,jy,jz) ) *pres(jx,jy,jz)/ (dt*secyr)
@@ -841,11 +842,11 @@ ELSE                !!  2D or 3D problem
       pumpterm = 0.0d0
         j = (jz-1)*nx*ny + (jy-1)*nx + jx - 1 
         IF (activecellPressure(jx,jy,jz) == 0) THEN
-          CALL MatSetValues(amatP,1,j,1,j-1,zero,INSERT_VALUES,ierr)
-!!          CALL MatSetValues(amatP,1,j,1,j+1,zero,INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j-nx,zero,INSERT_VALUES,ierr)
-!!          CALL MatSetValues(amatP,1,j,1,j+nx,zero,INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j,big,INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[zero],INSERT_VALUES,ierr)
+!!          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[zero],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[zero],INSERT_VALUES,ierr)
+!!          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[zero],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[big],INSERT_VALUES,ierr)
           BvecCrunchP(j) = pres(jx,jy,jz)*big 
           XvecCrunchP(j) = pres(jx,jy,jz)
         ELSE
@@ -882,9 +883,9 @@ ELSE                !!  2D or 3D problem
 !!!          tdepend = (visc*ro(jx,jy,jz)*alphaBear*(1.0d0-por(jx,jy,jz)) + visc*ct*por(jx,jy,jz) ) / (dt*secyr)
           coef(0) = tdepend - ( coef(-2) + coef(-1) + coef(1) + coef(2) )
 
-          CALL MatSetValues(amatP,1,j,1,j-1,coef(-1),INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j-nx,coef(-2),INSERT_VALUES,ierr)
-          CALL MatSetValues(amatP,1,j,1,j,coef(0),INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[coef(-1)],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[coef(-2)],INSERT_VALUES,ierr)
+          CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[coef(0)],INSERT_VALUES,ierr)
 
           tdepend = visc*ct*por(jx,jy,jz)*pres(jx,jy,jz)/ (dt*secyr)
 !!!          tdepend = (visc*ro(jx,jy,jz)*alphaBear*(1.0d0-por(jx,jy,jz)) + visc*ct*por(jx,jy,jz) ) *pres(jx,jy,jz)/ (dt*secyr)
@@ -922,13 +923,13 @@ ELSE                !!  2D or 3D problem
           pumpterm = 0.0d0
           j = (jz-1)*nx*ny + (jy-1)*nx + jx - 1 
           IF (activecellPressure(jx,jy,jz) == 0) THEN
-            CALL MatSetValues(amatP,1,j,1,j-1,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+1,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,big,INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[big],INSERT_VALUES,ierr)
             BvecCrunchP(j) = pres(jx,jy,jz)*big 
             XvecCrunchP(j) = pres(jx,jy,jz)
           ELSE
@@ -954,13 +955,13 @@ ELSE                !!  2D or 3D problem
             tdepend = ScaleFactor*visc*ct*por(jx,jy,jz)/(dt*secyr)
             coef(0) = tdepend -( coef(-3) + coef(-2) + coef(-1) + coef(1) + coef(2) + coef(3) )
 
-            CALL MatSetValues(amatP,1,j,1,j-1,coef(-1),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+1,coef(1),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx,coef(-2),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx,coef(2),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx*ny,coef(-3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx*ny,coef(3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,coef(0),INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[coef(-1)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[coef(1)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[coef(-2)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[coef(2)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[coef(-3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[coef(3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[coef(0)],INSERT_VALUES,ierr)
 
             tdepend = visc*ct*por(jx,jy,jz)*pres(jx,jy,jz)/ (dt*secyr)
             
@@ -988,13 +989,13 @@ ELSE                !!  2D or 3D problem
           pumpterm = 0.0d0
           j = (jz-1)*nx*ny + (jy-1)*nx + jx - 1 
           IF (activecellPressure(jx,jy,jz) == 0) THEN
-!!            CALL MatSetValues(amatP,1,j,1,j-1,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+1,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,big,INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[big],INSERT_VALUES,ierr)
             BvecCrunchP(j) = pres(jx,jy,jz)*big 
             XvecCrunchP(j) = pres(jx,jy,jz)
           ELSE
@@ -1028,13 +1029,13 @@ ELSE                !!  2D or 3D problem
             tdepend = ScaleFactor*visc*ct*por(jx,jy,jz)/(dt*secyr)
             coef(0) = tdepend -( coef(-3) + coef(-2) + coef(-1) + coef(1) + coef(2) + coef(3) )
 
-!!            CALL MatSetValues(amatP,1,j,1,j-1,coef(-1),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+1,coef(1),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx,coef(-2),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx,coef(2),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx*ny,coef(-3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx*ny,coef(3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,coef(0),INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[coef(-1)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[coef(1)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[coef(-2)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[coef(2)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[coef(-3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[coef(3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[coef(0)],INSERT_VALUES,ierr)
 
             tdepend = visc*ct*por(jx,jy,jz)*pres(jx,jy,jz)/ (dt*secyr)
             
@@ -1065,13 +1066,13 @@ ELSE                !!  2D or 3D problem
           pumpterm = 0.0d0
           j = (jz-1)*nx*ny + (jy-1)*nx + jx - 1 
           IF (activecellPressure(jx,jy,jz) == 0) THEN
-            CALL MatSetValues(amatP,1,j,1,j-1,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+1,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,big,INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[big],INSERT_VALUES,ierr)
             BvecCrunchP(j) = pres(jx,jy,jz)*big 
             XvecCrunchP(j) = pres(jx,jy,jz)
           ELSE
@@ -1105,13 +1106,13 @@ ELSE                !!  2D or 3D problem
             tdepend = ScaleFactor*visc*ct*por(jx,jy,jz)/(dt*secyr)
             coef(0) = tdepend -( coef(-3) + coef(-2) + coef(-1) + coef(1) + coef(2) + coef(3) )
 
-            CALL MatSetValues(amatP,1,j,1,j-1,coef(-1),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+1,coef(1),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx,coef(-2),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx,coef(2),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx*ny,coef(-3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx*ny,coef(3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,coef(0),INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[coef(-1)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[coef(1)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[coef(-2)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[coef(2)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[coef(-3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[coef(3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[coef(0)],INSERT_VALUES,ierr)
 
             tdepend = visc*ct*por(jx,jy,jz)*pres(jx,jy,jz)/ (dt*secyr)
               
@@ -1141,13 +1142,13 @@ ELSE                !!  2D or 3D problem
           pumpterm = 0.0d0
           j = (jz-1)*nx*ny + (jy-1)*nx + jx - 1 
           IF (activecellPressure(jx,jy,jz) == 0) THEN
-            CALL MatSetValues(amatP,1,j,1,j-1,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+1,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j-nx,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,big,INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[big],INSERT_VALUES,ierr)
             BvecCrunchP(j) = pres(jx,jy,jz)*big 
             XvecCrunchP(j) = pres(jx,jy,jz)
           ELSE
@@ -1181,13 +1182,13 @@ ELSE                !!  2D or 3D problem
             tdepend = ScaleFactor*visc*ct*por(jx,jy,jz)/(dt*secyr)
             coef(0) = tdepend -( coef(-3) + coef(-2) + coef(-1) + coef(1) + coef(2) + coef(3) )
 
-            CALL MatSetValues(amatP,1,j,1,j-1,coef(-1),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+1,coef(1),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j-nx,coef(-2),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx,coef(2),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx*ny,coef(-3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx*ny,coef(3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,coef(0),INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[coef(-1)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[coef(1)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[coef(-2)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[coef(2)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[coef(-3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[coef(3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[coef(0)],INSERT_VALUES,ierr)
 
             tdepend = visc*ct*por(jx,jy,jz)*pres(jx,jy,jz)/ (dt*secyr)
 
@@ -1217,13 +1218,13 @@ ELSE                !!  2D or 3D problem
           pumpterm = 0.0d0
           j = (jz-1)*nx*ny + (jy-1)*nx + jx - 1 
           IF (activecellPressure(jx,jy,jz) == 0) THEN
-            CALL MatSetValues(amatP,1,j,1,j-1,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+1,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+nx,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,big,INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[big],INSERT_VALUES,ierr)
             BvecCrunchP(j) = pres(jx,jy,jz)*big 
             XvecCrunchP(j) = pres(jx,jy,jz)
           ELSE
@@ -1257,13 +1258,13 @@ ELSE                !!  2D or 3D problem
             tdepend = ScaleFactor*visc*ct*por(jx,jy,jz)/(dt*secyr)
             coef(0) = tdepend -( coef(-3) + coef(-2) + coef(-1) + coef(1) + coef(2) + coef(3) )
 
-            CALL MatSetValues(amatP,1,j,1,j-1,coef(-1),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+1,coef(1),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx,coef(-2),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+nx,coef(2),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx*ny,coef(-3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx*ny,coef(3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,coef(0),INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[coef(-1)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[coef(1)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[coef(-2)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[coef(2)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[coef(-3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[coef(3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[coef(0)],INSERT_VALUES,ierr)
 
             tdepend = visc*ct*por(jx,jy,jz)*pres(jx,jy,jz)/ (dt*secyr)
             
@@ -1293,13 +1294,13 @@ ELSE                !!  2D or 3D problem
           pumpterm = 0.0d0
           j = (jz-1)*nx*ny + (jy-1)*nx + jx - 1 
           IF (activecellPressure(jx,jy,jz) == 0) THEN
-            CALL MatSetValues(amatP,1,j,1,j-1,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+1,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j-nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,big,INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[big],INSERT_VALUES,ierr)
             BvecCrunchP(j) = pres(jx,jy,jz)*big 
             XvecCrunchP(j) = pres(jx,jy,jz)
           ELSE
@@ -1333,13 +1334,13 @@ ELSE                !!  2D or 3D problem
             tdepend = ScaleFactor*visc*ct*por(jx,jy,jz)/(dt*secyr)
             coef(0) = tdepend -( coef(-3) + coef(-2) + coef(-1) + coef(1) + coef(2) + coef(3) )
 
-            CALL MatSetValues(amatP,1,j,1,j-1,coef(-1),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+1,coef(1),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx,coef(-2),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx,coef(2),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j-nx*ny,coef(-3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx*ny,coef(3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,coef(0),INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[coef(-1)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[coef(1)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[coef(-2)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[coef(2)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[coef(-3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[coef(3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[coef(0)],INSERT_VALUES,ierr)
 
             tdepend = visc*ct*por(jx,jy,jz)*pres(jx,jy,jz)/ (dt*secyr)
 
@@ -1369,13 +1370,13 @@ ELSE                !!  2D or 3D problem
           pumpterm = 0.0d0
           j = (jz-1)*nx*ny + (jy-1)*nx + jx - 1 
           IF (activecellPressure(jx,jy,jz) == 0) THEN
-            CALL MatSetValues(amatP,1,j,1,j-1,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+1,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx*ny,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,big,INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[big],INSERT_VALUES,ierr)
             BvecCrunchP(j) = pres(jx,jy,jz)*big 
             XvecCrunchP(j) = pres(jx,jy,jz)
           ELSE
@@ -1409,13 +1410,13 @@ ELSE                !!  2D or 3D problem
             tdepend = ScaleFactor*visc*ct*por(jx,jy,jz)/(dt*secyr)
             coef(0) = tdepend -( coef(-3) + coef(-2) + coef(-1) + coef(1) + coef(2) + coef(3) )
 
-            CALL MatSetValues(amatP,1,j,1,j-1,coef(-1),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+1,coef(1),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx,coef(-2),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx,coef(2),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx*ny,coef(-3),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+nx*ny,coef(3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,coef(0),INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[coef(-1)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[coef(1)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[coef(-2)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[coef(2)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[coef(-3)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[coef(3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[coef(0)],INSERT_VALUES,ierr)
 
             tdepend = visc*ct*por(jx,jy,jz)*pres(jx,jy,jz)/ (dt*secyr)
 
@@ -1448,13 +1449,13 @@ ELSE                !!  2D or 3D problem
           pumpterm = 0.0d0
           j = (jz-1)*nx*ny + (jy-1)*nx + jx - 1 
           IF (activecellPressure(jx,jy,jz) == 0) THEN
-!!            CALL MatSetValues(amatP,1,j,1,j-1,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+1,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j-nx,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,big,INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[big],INSERT_VALUES,ierr)
             BvecCrunchP(j) = pres(jx,jy,jz)*big 
             XvecCrunchP(j) = pres(jx,jy,jz)
           ELSE
@@ -1495,13 +1496,13 @@ ELSE                !!  2D or 3D problem
             tdepend = ScaleFactor*visc*ct*por(jx,jy,jz)/(dt*secyr)
             coef(0) = tdepend -( coef(-3) + coef(-2) + coef(-1) + coef(1) + coef(2) + coef(3) )
 
-!!            CALL MatSetValues(amatP,1,j,1,j-1,coef(-1),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+1,coef(1),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j-nx,coef(-2),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx,coef(2),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx*ny,coef(-3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx*ny,coef(3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,coef(0),INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[coef(-1)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[coef(1)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[coef(-2)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[coef(2)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[coef(-3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[coef(3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[coef(0)],INSERT_VALUES,ierr)
 
             tdepend = visc*ct*por(jx,jy,jz)*pres(jx,jy,jz)/ (dt*secyr)
 
@@ -1535,13 +1536,13 @@ ELSE                !!  2D or 3D problem
           pumpterm = 0.0d0
           j = (jz-1)*nx*ny + (jy-1)*nx + jx - 1 
           IF (activecellPressure(jx,jy,jz) == 0) THEN
-            CALL MatSetValues(amatP,1,j,1,j-1,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+1,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j-nx,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,big,INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[big],INSERT_VALUES,ierr)
             BvecCrunchP(j) = pres(jx,jy,jz)*big 
             XvecCrunchP(j) = pres(jx,jy,jz)
           ELSE
@@ -1583,13 +1584,13 @@ ELSE                !!  2D or 3D problem
             tdepend = ScaleFactor*visc*ct*por(jx,jy,jz)/(dt*secyr)
             coef(0) = tdepend -( coef(-3) + coef(-2) + coef(-1) + coef(1) + coef(2) + coef(3) )
 
-            CALL MatSetValues(amatP,1,j,1,j-1,coef(-1),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+1,coef(1),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j-nx,coef(-2),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx,coef(2),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx*ny,coef(-3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx*ny,coef(3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,coef(0),INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[coef(-1)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[coef(1)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[coef(-2)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[coef(2)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[coef(-3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[coef(3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[coef(0)],INSERT_VALUES,ierr)
 
             tdepend = visc*ct*por(jx,jy,jz)*pres(jx,jy,jz)/ (dt*secyr)
 
@@ -1623,13 +1624,13 @@ ELSE                !!  2D or 3D problem
           pumpterm = 0.0d0
           j = (jz-1)*nx*ny + (jy-1)*nx + jx - 1 
           IF (activecellPressure(jx,jy,jz) == 0) THEN
-            CALL MatSetValues(amatP,1,j,1,j-1,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+1,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+nx,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,big,INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[big],INSERT_VALUES,ierr)
             BvecCrunchP(j) = pres(jx,jy,jz)*big 
             XvecCrunchP(j) = pres(jx,jy,jz)
           ELSE
@@ -1671,13 +1672,13 @@ ELSE                !!  2D or 3D problem
             tdepend = ScaleFactor*visc*ct*por(jx,jy,jz)/(dt*secyr)
             coef(0) = tdepend -( coef(-3) + coef(-2) + coef(-1) + coef(1) + coef(2) + coef(3) )
 
-            CALL MatSetValues(amatP,1,j,1,j-1,coef(-1),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+1,coef(1),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx,coef(-2),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+nx,coef(2),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx*ny,coef(-3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx*ny,coef(3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,coef(0),INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[coef(-1)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[coef(1)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[coef(-2)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[coef(2)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[coef(-3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[coef(3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[coef(0)],INSERT_VALUES,ierr)
 
             tdepend = visc*ct*por(jx,jy,jz)*pres(jx,jy,jz)/ (dt*secyr)
             
@@ -1711,13 +1712,13 @@ ELSE                !!  2D or 3D problem
           pumpterm = 0.0d0
           j = (jz-1)*nx*ny + (jy-1)*nx + jx - 1 
           IF (activecellPressure(jx,jy,jz) == 0) THEN
-!!            CALL MatSetValues(amatP,1,j,1,j-1,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+1,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+nx,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,big,INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[big],INSERT_VALUES,ierr)
             BvecCrunchP(j) = pres(jx,jy,jz)*big 
             XvecCrunchP(j) = pres(jx,jy,jz)
           ELSE
@@ -1759,13 +1760,13 @@ ELSE                !!  2D or 3D problem
             tdepend = ScaleFactor*visc*ct*por(jx,jy,jz)/(dt*secyr)
             coef(0) = tdepend -( coef(-3) + coef(-2) + coef(-1) + coef(1) + coef(2) + coef(3) )
 
-!!            CALL MatSetValues(amatP,1,j,1,j-1,coef(-1),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+1,coef(1),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx,coef(-2),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+nx,coef(2),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx*ny,coef(-3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx*ny,coef(3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,coef(0),INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[coef(-1)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[coef(1)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[coef(-2)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[coef(2)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[coef(-3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[coef(3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[coef(0)],INSERT_VALUES,ierr)
 
             tdepend = visc*ct*por(jx,jy,jz)*pres(jx,jy,jz)/ (dt*secyr)
             
@@ -1800,13 +1801,13 @@ ELSE                !!  2D or 3D problem
           pumpterm = 0.0d0
           j = (jz-1)*nx*ny + (jy-1)*nx + jx - 1 
           IF (activecellPressure(jx,jy,jz) == 0) THEN
-!!            CALL MatSetValues(amatP,1,j,1,j-1,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+1,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j-nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,big,INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[big],INSERT_VALUES,ierr)
             BvecCrunchP(j) = pres(jx,jy,jz)*big 
             XvecCrunchP(j) = pres(jx,jy,jz)
           ELSE
@@ -1848,13 +1849,13 @@ ELSE                !!  2D or 3D problem
             tdepend = ScaleFactor*visc*ct*por(jx,jy,jz)/(dt*secyr)
             coef(0) = tdepend -( coef(-3) + coef(-2) + coef(-1) + coef(1) + coef(2) + coef(3) )
 
-!!            CALL MatSetValues(amatP,1,j,1,j-1,coef(-1),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+1,coef(1),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx,coef(-2),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx,coef(2),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j-nx*ny,coef(-3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx*ny,coef(3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,coef(0),INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[coef(-1)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[coef(1)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[coef(-2)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[coef(2)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[coef(-3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[coef(3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[coef(0)],INSERT_VALUES,ierr)
 
             tdepend = visc*ct*por(jx,jy,jz)*pres(jx,jy,jz)/ (dt*secyr)
             
@@ -1888,13 +1889,13 @@ ELSE                !!  2D or 3D problem
           pumpterm = 0.0d0
           j = (jz-1)*nx*ny + (jy-1)*nx + jx - 1 
           IF (activecellPressure(jx,jy,jz) == 0) THEN
-            CALL MatSetValues(amatP,1,j,1,j-1,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+1,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j-nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,big,INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[big],INSERT_VALUES,ierr)
             BvecCrunchP(j) = pres(jx,jy,jz)*big 
             XvecCrunchP(j) = pres(jx,jy,jz)
           ELSE
@@ -1936,13 +1937,13 @@ ELSE                !!  2D or 3D problem
             tdepend = ScaleFactor*visc*ct*por(jx,jy,jz)/(dt*secyr)
             coef(0) = tdepend -( coef(-3) + coef(-2) + coef(-1) + coef(1) + coef(2) + coef(3) )
 
-            CALL MatSetValues(amatP,1,j,1,j-1,coef(-1),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+1,coef(1),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx,coef(-2),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx,coef(2),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j-nx*ny,coef(-3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx*ny,coef(3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,coef(0),INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[coef(-1)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[coef(1)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[coef(-2)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[coef(2)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[coef(-3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[coef(3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[coef(0)],INSERT_VALUES,ierr)
 
             tdepend = visc*ct*por(jx,jy,jz)*pres(jx,jy,jz)/ (dt*secyr)
             
@@ -1976,13 +1977,13 @@ ELSE                !!  2D or 3D problem
           pumpterm = 0.0d0
           j = (jz-1)*nx*ny + (jy-1)*nx + jx - 1 
           IF (activecellPressure(jx,jy,jz) == 0) THEN
-!!            CALL MatSetValues(amatP,1,j,1,j-1,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+1,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx*ny,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,big,INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[big],INSERT_VALUES,ierr)
             BvecCrunchP(j) = pres(jx,jy,jz)*big 
             XvecCrunchP(j) = pres(jx,jy,jz)
           ELSE
@@ -2024,13 +2025,13 @@ ELSE                !!  2D or 3D problem
             tdepend = ScaleFactor*visc*ct*por(jx,jy,jz)/(dt*secyr)
             coef(0) = tdepend -( coef(-3) + coef(-2) + coef(-1) + coef(1) + coef(2) + coef(3) )
 
-!!            CALL MatSetValues(amatP,1,j,1,j-1,coef(-1),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+1,coef(1),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx,coef(-2),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx,coef(2),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx*ny,coef(-3),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+nx*ny,coef(3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,coef(0),INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[coef(-1)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[coef(1)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[coef(-2)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[coef(2)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[coef(-3)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[coef(3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[coef(0)],INSERT_VALUES,ierr)
 
             tdepend = visc*ct*por(jx,jy,jz)*pres(jx,jy,jz)/ (dt*secyr)
             
@@ -2064,13 +2065,13 @@ ELSE                !!  2D or 3D problem
           pumpterm = 0.0d0
           j = (jz-1)*nx*ny + (jy-1)*nx + jx - 1 
           IF (activecellPressure(jx,jy,jz) == 0) THEN
-            CALL MatSetValues(amatP,1,j,1,j-1,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+1,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx*ny,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,big,INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[big],INSERT_VALUES,ierr)
             BvecCrunchP(j) = pres(jx,jy,jz)*big 
             XvecCrunchP(j) = pres(jx,jy,jz)
           ELSE
@@ -2112,13 +2113,13 @@ ELSE                !!  2D or 3D problem
             tdepend = ScaleFactor*visc*ct*por(jx,jy,jz)/(dt*secyr)
             coef(0) = tdepend -( coef(-3) + coef(-2) + coef(-1) + coef(1) + coef(2) + coef(3) )
 
-            CALL MatSetValues(amatP,1,j,1,j-1,coef(-1),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+1,coef(1),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx,coef(-2),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx,coef(2),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx*ny,coef(-3),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+nx*ny,coef(3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,coef(0),INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[coef(-1)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[coef(1)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[coef(-2)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[coef(2)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[coef(-3)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[coef(3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[coef(0)],INSERT_VALUES,ierr)
 
             tdepend = visc*ct*por(jx,jy,jz)*pres(jx,jy,jz)/ (dt*secyr)
             
@@ -2152,13 +2153,13 @@ ELSE                !!  2D or 3D problem
           pumpterm = 0.0d0
           j = (jz-1)*nx*ny + (jy-1)*nx + jx - 1 
           IF (activecellPressure(jx,jy,jz) == 0) THEN
-            CALL MatSetValues(amatP,1,j,1,j-1,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+1,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j-nx,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j-nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,big,INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[big],INSERT_VALUES,ierr)
             BvecCrunchP(j) = pres(jx,jy,jz)*big 
             XvecCrunchP(j) = pres(jx,jy,jz)
           ELSE
@@ -2200,13 +2201,13 @@ ELSE                !!  2D or 3D problem
             tdepend = ScaleFactor*visc*ct*por(jx,jy,jz)/(dt*secyr)
             coef(0) = tdepend -( coef(-3) + coef(-2) + coef(-1) + coef(1) + coef(2) + coef(3) )
 
-            CALL MatSetValues(amatP,1,j,1,j-1,coef(-1),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+1,coef(1),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j-nx,coef(-2),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx,coef(2),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j-nx*ny,coef(-3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx*ny,coef(3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,coef(0),INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[coef(-1)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[coef(1)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[coef(-2)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[coef(2)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[coef(-3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[coef(3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[coef(0)],INSERT_VALUES,ierr)
 
             tdepend = visc*ct*por(jx,jy,jz)*pres(jx,jy,jz)/ (dt*secyr)
             
@@ -2240,13 +2241,13 @@ ELSE                !!  2D or 3D problem
           pumpterm = 0.0d0
           j = (jz-1)*nx*ny + (jy-1)*nx + jx - 1 
           IF (activecellPressure(jx,jy,jz) == 0) THEN
-            CALL MatSetValues(amatP,1,j,1,j-1,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+1,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+nx,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j-nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,big,INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[big],INSERT_VALUES,ierr)
             BvecCrunchP(j) = pres(jx,jy,jz)*big 
             XvecCrunchP(j) = pres(jx,jy,jz)
           ELSE
@@ -2288,13 +2289,13 @@ ELSE                !!  2D or 3D problem
             tdepend = ScaleFactor*visc*ct*por(jx,jy,jz)/(dt*secyr)
             coef(0) = tdepend -( coef(-3) + coef(-2) + coef(-1) + coef(1) + coef(2) + coef(3) )
 
-            CALL MatSetValues(amatP,1,j,1,j-1,coef(-1),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+1,coef(1),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx,coef(-2),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+nx,coef(2),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j-nx*ny,coef(-3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx*ny,coef(3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,coef(0),INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[coef(-1)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[coef(1)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[coef(-2)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[coef(2)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[coef(-3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[coef(3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[coef(0)],INSERT_VALUES,ierr)
 
             tdepend = visc*ct*por(jx,jy,jz)*pres(jx,jy,jz)/ (dt*secyr)
 
@@ -2328,13 +2329,13 @@ ELSE                !!  2D or 3D problem
           pumpterm = 0.0d0
           j = (jz-1)*nx*ny + (jy-1)*nx + jx - 1 
           IF (activecellPressure(jx,jy,jz) == 0) THEN
-            CALL MatSetValues(amatP,1,j,1,j-1,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+1,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j-nx,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx*ny,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,big,INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[big],INSERT_VALUES,ierr)
             BvecCrunchP(j) = pres(jx,jy,jz)*big 
             XvecCrunchP(j) = pres(jx,jy,jz)
           ELSE
@@ -2376,13 +2377,13 @@ ELSE                !!  2D or 3D problem
             tdepend = ScaleFactor*visc*ct*por(jx,jy,jz)/(dt*secyr)
             coef(0) = tdepend -( coef(-3) + coef(-2) + coef(-1) + coef(1) + coef(2) + coef(3) )
 
-            CALL MatSetValues(amatP,1,j,1,j-1,coef(-1),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+1,coef(1),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j-nx,coef(-2),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx,coef(2),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx*ny,coef(-3),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+nx*ny,coef(3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,coef(0),INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[coef(-1)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[coef(1)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[coef(-2)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[coef(2)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[coef(-3)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[coef(3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[coef(0)],INSERT_VALUES,ierr)
 
             tdepend = visc*ct*por(jx,jy,jz)*pres(jx,jy,jz)/ (dt*secyr)
             
@@ -2416,13 +2417,13 @@ ELSE                !!  2D or 3D problem
           pumpterm = 0.0d0
           j = (jz-1)*nx*ny + (jy-1)*nx + jx - 1 
           IF (activecellPressure(jx,jy,jz) == 0) THEN
-            CALL MatSetValues(amatP,1,j,1,j-1,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+1,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+nx,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx*ny,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,big,INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[big],INSERT_VALUES,ierr)
             BvecCrunchP(j) = pres(jx,jy,jz)*big 
             XvecCrunchP(j) = pres(jx,jy,jz)
           ELSE
@@ -2464,13 +2465,13 @@ ELSE                !!  2D or 3D problem
             tdepend = ScaleFactor*visc*ct*por(jx,jy,jz)/(dt*secyr)
             coef(0) = tdepend -( coef(-3) + coef(-2) + coef(-1) + coef(1) + coef(2) + coef(3) )
 
-            CALL MatSetValues(amatP,1,j,1,j-1,coef(-1),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+1,coef(1),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx,coef(-2),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+nx,coef(2),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx*ny,coef(-3),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+nx*ny,coef(3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,coef(0),INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[coef(-1)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[coef(1)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[coef(-2)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[coef(2)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[coef(-3)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[coef(3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[coef(0)],INSERT_VALUES,ierr)
 
             tdepend = visc*ct*por(jx,jy,jz)*pres(jx,jy,jz)/ (dt*secyr)
             
@@ -2507,13 +2508,13 @@ ELSE                !!  2D or 3D problem
           pumpterm = 0.0d0
           j = (jz-1)*nx*ny + (jy-1)*nx + jx - 1 
           IF (activecellPressure(jx,jy,jz) == 0) THEN
-!!            CALL MatSetValues(amatP,1,j,1,j-1,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+1,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j-nx,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j-nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,big,INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[big],INSERT_VALUES,ierr)
             BvecCrunchP(j) = pres(jx,jy,jz)*big 
             XvecCrunchP(j) = pres(jx,jy,jz)
           ELSE
@@ -2563,13 +2564,13 @@ ELSE                !!  2D or 3D problem
             tdepend = ScaleFactor*visc*ct*por(jx,jy,jz)/(dt*secyr)
             coef(0) = tdepend -( coef(-3) + coef(-2) + coef(-1) + coef(1) + coef(2) + coef(3) )
 
-!!            CALL MatSetValues(amatP,1,j,1,j-1,coef(-1),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+1,coef(1),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j-nx,coef(-2),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx,coef(2),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j-nx*ny,coef(-3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx*ny,coef(3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,coef(0),INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[coef(-1)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[coef(1)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[coef(-2)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[coef(2)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[coef(-3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[coef(3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[coef(0)],INSERT_VALUES,ierr)
 
             tdepend = visc*ct*por(jx,jy,jz)*pres(jx,jy,jz)/ (dt*secyr)
             
@@ -2607,13 +2608,13 @@ ELSE                !!  2D or 3D problem
           pumpterm = 0.0d0
           j = (jz-1)*nx*ny + (jy-1)*nx + jx - 1 
           IF (activecellPressure(jx,jy,jz) == 0) THEN
-            CALL MatSetValues(amatP,1,j,1,j-1,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+1,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j-nx,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j-nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,big,INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[big],INSERT_VALUES,ierr)
             BvecCrunchP(j) = pres(jx,jy,jz)*big 
             XvecCrunchP(j) = pres(jx,jy,jz)
           ELSE
@@ -2663,13 +2664,13 @@ ELSE                !!  2D or 3D problem
             tdepend = ScaleFactor*visc*ct*por(jx,jy,jz)/(dt*secyr)
             coef(0) = tdepend -( coef(-3) + coef(-2) + coef(-1) + coef(1) + coef(2) + coef(3) )
 
-            CALL MatSetValues(amatP,1,j,1,j-1,coef(-1),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+1,coef(1),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j-nx,coef(-2),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx,coef(2),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j-nx*ny,coef(-3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx*ny,coef(3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,coef(0),INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[coef(-1)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[coef(1)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[coef(-2)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[coef(2)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[coef(-3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[coef(3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[coef(0)],INSERT_VALUES,ierr)
 
             tdepend = visc*ct*por(jx,jy,jz)*pres(jx,jy,jz)/ (dt*secyr)
             
@@ -2707,13 +2708,13 @@ ELSE                !!  2D or 3D problem
           pumpterm = 0.0d0
           j = (jz-1)*nx*ny + (jy-1)*nx + jx - 1 
           IF (activecellPressure(jx,jy,jz) == 0) THEN
-!!            CALL MatSetValues(amatP,1,j,1,j-1,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+1,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+nx,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j-nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,big,INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[big],INSERT_VALUES,ierr)
             BvecCrunchP(j) = pres(jx,jy,jz)*big 
             XvecCrunchP(j) = pres(jx,jy,jz)
           ELSE
@@ -2763,13 +2764,13 @@ ELSE                !!  2D or 3D problem
             tdepend = ScaleFactor*visc*ct*por(jx,jy,jz)/(dt*secyr)
             coef(0) = tdepend -( coef(-3) + coef(-2) + coef(-1) + coef(1) + coef(2) + coef(3) )
 
-!!            CALL MatSetValues(amatP,1,j,1,j-1,coef(-1),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+1,coef(1),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx,coef(-2),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+nx,coef(2),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j-nx*ny,coef(-3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx*ny,coef(3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,coef(0),INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[coef(-1)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[coef(1)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[coef(-2)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[coef(2)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[coef(-3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[coef(3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[coef(0)],INSERT_VALUES,ierr)
 
             tdepend = visc*ct*por(jx,jy,jz)*pres(jx,jy,jz)/ (dt*secyr)
             
@@ -2807,13 +2808,13 @@ ELSE                !!  2D or 3D problem
           pumpterm = 0.0d0
           j = (jz-1)*nx*ny + (jy-1)*nx + jx - 1 
           IF (activecellPressure(jx,jy,jz) == 0) THEN
-            CALL MatSetValues(amatP,1,j,1,j-1,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+1,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+nx,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j-nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,big,INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[big],INSERT_VALUES,ierr)
             BvecCrunchP(j) = pres(jx,jy,jz)*big 
             XvecCrunchP(j) = pres(jx,jy,jz)
           ELSE
@@ -2863,13 +2864,13 @@ ELSE                !!  2D or 3D problem
             tdepend = ScaleFactor*visc*ct*por(jx,jy,jz)/(dt*secyr)
             coef(0) = tdepend -( coef(-3) + coef(-2) + coef(-1) + coef(1) + coef(2) + coef(3) )
 
-            CALL MatSetValues(amatP,1,j,1,j-1,coef(-1),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+1,coef(1),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx,coef(-2),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+nx,coef(2),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j-nx*ny,coef(-3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx*ny,coef(3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,coef(0),INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[coef(-1)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[coef(1)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[coef(-2)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[coef(2)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[coef(-3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[coef(3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[coef(0)],INSERT_VALUES,ierr)
 
             tdepend = visc*ct*por(jx,jy,jz)*pres(jx,jy,jz)/ (dt*secyr)
             
@@ -2907,13 +2908,13 @@ ELSE                !!  2D or 3D problem
           pumpterm = 0.0d0
           j = (jz-1)*nx*ny + (jy-1)*nx + jx - 1 
           IF (activecellPressure(jx,jy,jz) == 0) THEN
-!!            CALL MatSetValues(amatP,1,j,1,j-1,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+1,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j-nx,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx*ny,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,big,INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[big],INSERT_VALUES,ierr)
             BvecCrunchP(j) = pres(jx,jy,jz)*big 
             XvecCrunchP(j) = pres(jx,jy,jz)
           ELSE
@@ -2963,13 +2964,13 @@ ELSE                !!  2D or 3D problem
             tdepend = ScaleFactor*visc*ct*por(jx,jy,jz)/(dt*secyr)
             coef(0) = tdepend -( coef(-3) + coef(-2) + coef(-1) + coef(1) + coef(2) + coef(3) )
 
-!!            CALL MatSetValues(amatP,1,j,1,j-1,coef(-1),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+1,coef(1),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j-nx,coef(-2),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx,coef(2),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx*ny,coef(-3),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+nx*ny,coef(3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,coef(0),INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[coef(-1)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[coef(1)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[coef(-2)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[coef(2)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[coef(-3)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[coef(3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[coef(0)],INSERT_VALUES,ierr)
 
             tdepend = visc*ct*por(jx,jy,jz)*pres(jx,jy,jz)/ (dt*secyr)
             
@@ -3007,13 +3008,13 @@ ELSE                !!  2D or 3D problem
           pumpterm = 0.0d0
           j = (jz-1)*nx*ny + (jy-1)*nx + jx - 1 
           IF (activecellPressure(jx,jy,jz) == 0) THEN
-            CALL MatSetValues(amatP,1,j,1,j-1,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+1,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j-nx,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx*ny,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,big,INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[big],INSERT_VALUES,ierr)
             BvecCrunchP(j) = pres(jx,jy,jz)*big 
             XvecCrunchP(j) = pres(jx,jy,jz)
           ELSE
@@ -3063,13 +3064,13 @@ ELSE                !!  2D or 3D problem
             tdepend = ScaleFactor*visc*ct*por(jx,jy,jz)/(dt*secyr)
             coef(0) = tdepend -( coef(-3) + coef(-2) + coef(-1) + coef(1) + coef(2) + coef(3) )
 
-            CALL MatSetValues(amatP,1,j,1,j-1,coef(-1),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+1,coef(1),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j-nx,coef(-2),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+nx,coef(2),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx*ny,coef(-3),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+nx*ny,coef(3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,coef(0),INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[coef(-1)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[coef(1)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[coef(-2)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[coef(2)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[coef(-3)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[coef(3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[coef(0)],INSERT_VALUES,ierr)
 
             tdepend = visc*ct*por(jx,jy,jz)*pres(jx,jy,jz)/ (dt*secyr)
             
@@ -3107,13 +3108,13 @@ ELSE                !!  2D or 3D problem
           pumpterm = 0.0d0
           j = (jz-1)*nx*ny + (jy-1)*nx + jx - 1 
           IF (activecellPressure(jx,jy,jz) == 0) THEN
-!!            CALL MatSetValues(amatP,1,j,1,j-1,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+1,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+nx,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx*ny,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,big,INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[big],INSERT_VALUES,ierr)
             BvecCrunchP(j) = pres(jx,jy,jz)*big 
             XvecCrunchP(j) = pres(jx,jy,jz)
           ELSE
@@ -3163,13 +3164,13 @@ ELSE                !!  2D or 3D problem
             tdepend = ScaleFactor*visc*ct*por(jx,jy,jz)/(dt*secyr)
             coef(0) = tdepend -( coef(-3) + coef(-2) + coef(-1) + coef(1) + coef(2) + coef(3) )
 
-!!            CALL MatSetValues(amatP,1,j,1,j-1,coef(-1),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j+1,coef(1),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx,coef(-2),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+nx,coef(2),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx*ny,coef(-3),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+nx*ny,coef(3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,coef(0),INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[coef(-1)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[coef(1)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[coef(-2)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[coef(2)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[coef(-3)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[coef(3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[coef(0)],INSERT_VALUES,ierr)
 
             tdepend = visc*ct*por(jx,jy,jz)*pres(jx,jy,jz)/ (dt*secyr)
             
@@ -3207,13 +3208,13 @@ ELSE                !!  2D or 3D problem
           pumpterm = 0.0d0
           j = (jz-1)*nx*ny + (jy-1)*nx + jx - 1 
           IF (activecellPressure(jx,jy,jz) == 0) THEN
-            CALL MatSetValues(amatP,1,j,1,j-1,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+1,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+nx,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx*ny,zero,INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+nx*ny,zero,INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,big,INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[zero],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[zero],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[big],INSERT_VALUES,ierr)
             BvecCrunchP(j) = pres(jx,jy,jz)*big 
             XvecCrunchP(j) = pres(jx,jy,jz)
           ELSE
@@ -3263,13 +3264,13 @@ ELSE                !!  2D or 3D problem
             tdepend = ScaleFactor*visc*ct*por(jx,jy,jz)/(dt*secyr)
             coef(0) = tdepend -( coef(-3) + coef(-2) + coef(-1) + coef(1) + coef(2) + coef(3) )
 
-            CALL MatSetValues(amatP,1,j,1,j-1,coef(-1),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+1,coef(1),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx,coef(-2),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+nx,coef(2),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j-nx*ny,coef(-3),INSERT_VALUES,ierr)
-!!            CALL MatSetValues(amatP,1,j,1,j+nx*ny,coef(3),INSERT_VALUES,ierr)
-            CALL MatSetValues(amatP,1,j,1,j,coef(0),INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-1],[coef(-1)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+1],[coef(1)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx],[coef(-2)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx],[coef(2)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j-nx*ny],[coef(-3)],INSERT_VALUES,ierr)
+!!            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j+nx*ny],[coef(3)],INSERT_VALUES,ierr)
+            CALL MatSetValues(amatP,one_entry,[j],one_entry,[j],[coef(0)],INSERT_VALUES,ierr)
 
             tdepend = visc*ct*por(jx,jy,jz)*pres(jx,jy,jz)/ (dt*secyr)
             

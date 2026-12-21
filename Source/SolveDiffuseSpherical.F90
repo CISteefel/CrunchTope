@@ -71,9 +71,10 @@ REAL(DP), INTENT(IN)                                                  :: delt
 INTEGER(I4B)                                                          :: jx
 INTEGER(I4B)                                                          :: jy
 INTEGER(I4B)                                                          :: jz
-INTEGER(I4B)                                                          :: j
+PetscInt                                                          :: j
 INTEGER(I4B)                                                          :: i
-INTEGER(I4B)                                                          :: ierr
+PetscErrorCode                                                          :: ierr
+PetscInt, PARAMETER                                                   :: one_entry=1
 INTEGER(I4B)                                                          :: itsiterate
 INTEGER(I4B)                                                          :: nxyz
      
@@ -112,15 +113,15 @@ call MatZeroEntries(amatD,ierr)
     j = jx-1   
     IF (activecell(jx,jy,jz) == 0) THEN
       DiagonalTerm = 1.0
-      CALL MatSetValues(amatD,1,j,1,j,DiagonalTerm,INSERT_VALUES,ierr)  
-      CALL MatSetValues(amatD,1,j,1,j-1,0.0d0,INSERT_VALUES,ierr)
-      CALL MatSetValues(amatD,1,j,1,j+1,0.0d0,INSERT_VALUES,ierr)
+      CALL MatSetValues(amatD,one_entry,[j],one_entry,[j],[DiagonalTerm],INSERT_VALUES,ierr)  
+      CALL MatSetValues(amatD,one_entry,[j],one_entry,[j-1],[0.0d0],INSERT_VALUES,ierr)
+      CALL MatSetValues(amatD,one_entry,[j],one_entry,[j+1],[0.0d0],INSERT_VALUES,ierr)
     ELSE    
       AccumulationTerm = ro(jx,jy,jz)*por(jx,jy,jz)*satliq(jx,jy,jz)/delt
       DiagonalTerm = b(jx,jy,jz) + dxy(jx,jy,jz)*AccumulationTerm
-      CALL MatSetValues(amatD,1,j,1,j,DiagonalTerm,INSERT_VALUES,ierr)  
-      CALL MatSetValues(amatD,1,j,1,j-1,a(jx,jy,jz),INSERT_VALUES,ierr)
-      CALL MatSetValues(amatD,1,j,1,j+1,c(jx,jy,jz),INSERT_VALUES,ierr)
+      CALL MatSetValues(amatD,one_entry,[j],one_entry,[j],[DiagonalTerm],INSERT_VALUES,ierr)  
+      CALL MatSetValues(amatD,one_entry,[j],one_entry,[j-1],[a(jx,jy,jz)],INSERT_VALUES,ierr)
+      CALL MatSetValues(amatD,one_entry,[j],one_entry,[j+1],[c(jx,jy,jz)],INSERT_VALUES,ierr)
     END IF
   END DO
 
@@ -128,26 +129,26 @@ call MatZeroEntries(amatD,ierr)
   j = jx - 1
   IF (activecell(jx,jy,jz) == 0) THEN
     DiagonalTerm = 1.0
-    CALL MatSetValues(amatD,1,j,1,j,DiagonalTerm,INSERT_VALUES,ierr)  
-    CALL MatSetValues(amatD,1,j,1,j+1,0.0d0,INSERT_VALUES,ierr)
+    CALL MatSetValues(amatD,one_entry,[j],one_entry,[j],[DiagonalTerm],INSERT_VALUES,ierr)  
+    CALL MatSetValues(amatD,one_entry,[j],one_entry,[j+1],[0.0d0],INSERT_VALUES,ierr)
   ELSE 
     AccumulationTerm = ro(jx,jy,jz)*por(jx,jy,jz)*satliq(jx,jy,jz)/delt
     DiagonalTerm = b(jx,jy,jz) + dxy(jx,jy,jz)*AccumulationTerm
-    CALL MatSetValues(amatD,1,j,1,j,DiagonalTerm,INSERT_VALUES,ierr)  
-    CALL MatSetValues(amatD,1,j,1,j+1,c(jx,jy,jz),INSERT_VALUES,ierr)
+    CALL MatSetValues(amatD,one_entry,[j],one_entry,[j],[DiagonalTerm],INSERT_VALUES,ierr)  
+    CALL MatSetValues(amatD,one_entry,[j],one_entry,[j+1],[c(jx,jy,jz)],INSERT_VALUES,ierr)
   END IF
 
   jx = nx
   j = jx - 1
   IF (activecell(jx,jy,jz) == 0) THEN
     DiagonalTerm = 1.0
-    CALL MatSetValues(amatD,1,j,1,j,DiagonalTerm,INSERT_VALUES,ierr)  
-    CALL MatSetValues(amatD,1,j,1,j-1,0.0d0,INSERT_VALUES,ierr)
+    CALL MatSetValues(amatD,one_entry,[j],one_entry,[j],[DiagonalTerm],INSERT_VALUES,ierr)  
+    CALL MatSetValues(amatD,one_entry,[j],one_entry,[j-1],[0.0d0],INSERT_VALUES,ierr)
   ELSE
     AccumulationTerm = ro(jx,jy,jz)*por(jx,jy,jz)*satliq(jx,jy,jz)/delt
     DiagonalTerm = b(jx,jy,jz) + dxy(jx,jy,jz)*AccumulationTerm
-    CALL MatSetValues(amatD,1,j,1,j,DiagonalTerm,INSERT_VALUES,ierr)  
-    CALL MatSetValues(amatD,1,j,1,j-1,a(jx,jy,jz),INSERT_VALUES,ierr)
+    CALL MatSetValues(amatD,one_entry,[j],one_entry,[j],[DiagonalTerm],INSERT_VALUES,ierr)  
+    CALL MatSetValues(amatD,one_entry,[j],one_entry,[j-1],[a(jx,jy,jz)],INSERT_VALUES,ierr)
   END IF
 
 500 CONTINUE

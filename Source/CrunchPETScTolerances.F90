@@ -42,41 +42,41 @@
 
 !!!      ****************************************
     
-subroutine CrunchPETScTolerances(user,rtolksp,atolksp,dtolksp,maxitsksp,ierr)
-USE crunchtype
-USE solver, ONLY:  level, SolverMethod, PCMethod
- 
-#include <petsc/finclude/petsc.h>
-      use petsc
+SUBROUTINE CrunchPETScTolerances(user,rtolksp,atolksp,dtolksp,maxitsksp,ierr)
+USE solver, ONLY: level,SolverMethod,PCMethod
 
+#include <petscversion.h>
+#include <petsc/finclude/petsc.h>
+USE petsc
 
 IMPLICIT NONE
 
-!  External variables and arrays
-REAL(DP), INTENT(IN)                                                  :: rtolksp
-REAL(DP), INTENT(IN)                                                  :: atolksp
-REAL(DP), INTENT(IN)                                                  :: dtolksp
+! External variables and arrays
 
-INTEGER(I4B), INTENT(IN)                                              :: maxitsksp
-INTEGER(I4B), INTENT(IN OUT)                                          :: ierr
+PetscFortranAddr, INTENT(IN)   :: user(*)
+PetscReal, INTENT(IN)          :: rtolksp,atolksp,dtolksp
+PetscInt, INTENT(IN)           :: maxitsksp
+PetscErrorCode, INTENT(IN OUT) :: ierr
 
-!  Internal variables and arrays
+! Local PETSc variables
 
-! ******************** PETSC declarations ********************************
-PetscFortranAddr     user(*)
-!!SLES                 sles
-PC                   pc
-KSP                  ksp
-! ************************end PETSc declarations of PETSc variables ******
+PC       :: pc
+KSP      :: ksp
+PetscInt :: pcLevel
 
-!!sles = user(4)
 pc%v = user(5)
 ksp%v = user(6)
- 
-! Tolerances for linear solver set here
+pcLevel = level
 
-!!!call KSPSetTolerances(ksp,rtolksp,atolksp,dtolksp,maxitsksp,ierr)
-call KSPSetTolerances(ksp,rtolksp,PETSC_DEFAULT_REAL,PETSC_DEFAULT_REAL,maxitsksp,ierr)
+! Preserve existing behavior: use only the supplied relative tolerance
+! and iteration limit; retain the current absolute and divergence tolerances.
+! atolksp and dtolksp remain in the interface for compatibility.
+
+#if PETSC_VERSION_LT(3,22,0)
+CALL KSPSetTolerances(ksp,rtolksp,PETSC_DEFAULT_REAL,PETSC_DEFAULT_REAL,maxitsksp,ierr)
+#else
+CALL KSPSetTolerances(ksp,rtolksp,PETSC_CURRENT_REAL,PETSC_CURRENT_REAL,maxitsksp,ierr)
+#endif
 
 ! Choose linear solver
 
@@ -86,27 +86,25 @@ ELSE IF (SolverMethod == 'bcgs') THEN
   CALL KSPSetType(ksp,KSPBCGS,ierr)
 ELSE IF (SolverMethod == 'direct') THEN
   CALL KSPSetType(ksp,KSPPREONLY,ierr)
-ELSE 
+ELSE
   CALL KSPSetType(ksp,KSPBICG,ierr)
 END IF
 
 ! Choose preconditioning method
 
 IF (PCMethod == 'jacobi') THEN
-  call KSPGetPC(ksp,pc,ierr)
+  CALL KSPGetPC(ksp,pc,ierr)
   CALL PCSetType(pc,PCJACOBI,ierr)
-  CALL PCFactorSetLevels(pc,level,ierr)
+  CALL PCFactorSetLevels(pc,pcLevel,ierr)
 ELSE
-  call KSPGetPC(ksp,pc,ierr)
+  CALL KSPGetPC(ksp,pc,ierr)
   CALL PCSetType(pc,PCILU,ierr)
-  CALL PCFactorSetLevels(pc,level,ierr)
+  CALL PCFactorSetLevels(pc,pcLevel,ierr)
 END IF
 
 IF (SolverMethod == 'direct') THEN
-  call KSPGetPC(ksp,pc,ierr)
+  CALL KSPGetPC(ksp,pc,ierr)
   CALL PCSetType(pc,PCCHOLESKY,ierr)
 END IF
 
-RETURN
-END subroutine CrunchPETScTolerances
-
+END SUBROUTINE CrunchPETScTolerances

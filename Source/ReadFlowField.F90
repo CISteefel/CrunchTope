@@ -56,7 +56,7 @@ USE temperature
 USE ReadFlow
 
 #include <petsc/finclude/petsc.h>
-      use petsc
+USE petsc
       
 IMPLICIT NONE
 
@@ -71,7 +71,7 @@ INTEGER(I4B), INTENT(IN)                               :: nz
 LOGICAL(LGT)                                               :: ext
 
 INTEGER(I4B)                                               :: ls
-INTEGER(I4B)                                               :: ierr
+PetscErrorCode                                            :: ierr
 INTEGER(I4B)                                               :: i
 INTEGER(I4B)                                               :: jx
 INTEGER(I4B)                                               :: jy
@@ -82,9 +82,9 @@ REAL(DP), PARAMETER                                        :: eps=1.D-12
 REAL(DP)                                                   :: minsat
 
 ! ******************** PETSC declarations ********************************
-PetscFortranAddr     userC(6),userD(6),userP(6),user(6)
-Mat                  amatpetsc,amatD,amatP
-Vec                  bvec,xvec,bvecD,xvecD,bvecP,xvecP
+PetscFortranAddr, INTENT(IN)     :: userC(6),userD(6),userP(6),user(6)
+Mat, INTENT(IN OUT)              :: amatpetsc,amatD,amatP
+Vec, INTENT(IN OUT)              :: bvec,xvec,bvecD,xvecD,bvecP,xvecP
 ! ************************end PETSc declarations of PETSc variables ******
 
 IF (ALLOCATED(satliqNuft)) THEN

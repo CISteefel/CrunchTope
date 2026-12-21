@@ -62,8 +62,9 @@ USE Richards_module
 USE, INTRINSIC :: ISO_FORTRAN_ENV, ONLY: INT64, REAL64
 !!USE fparser
 
+#include <petscversion.h>
 #include <petsc/finclude/petsc.h>
-      use petsc
+USE petsc
 
 IMPLICIT NONE
 
@@ -95,19 +96,19 @@ EXTERNAL CrunchPETScFinalizeSolver
 EXTERNAL CrunchPETScTolerances
 
 ! *******************begin PETSc declarations of f90 variables***********
-INTEGER(I4B)             ::numprocs
-INTEGER(I4B)             ::ierr
-INTEGER(I4B)             ::irank
-INTEGER(I4B)             ::linefil
-INTEGER(I4B)             ::itsiterate
-INTEGER(I4B), PARAMETER  ::maxitsksp=200
+PetscMPIInt              :: numprocs
+PetscErrorCode           :: ierr
+PetscMPIInt              :: irank
+INTEGER(I4B)             :: linefil
+PetscInt                 :: itsiterate
+PetscInt, PARAMETER      :: maxitsksp = 200
 REAL(DP), PARAMETER      ::zero=0.0
 !!REAL(DP), PARAMETER      ::rtolksp=1.0d-09
 !!REAL(DP), PARAMETER      ::atolksp=1.0d-50
 !!REAL(DP), PARAMETER      ::dtolksp=1.0d05
-REAL(DP)                 :: rtolksp
-REAL(DP)                 :: atolksp
-REAL(DP)                 :: dtolksp
+PetscReal                :: rtolksp
+PetscReal                :: atolksp
+PetscReal                :: dtolksp
 
 !*********************end PETSc declarations ******************************
 
@@ -214,7 +215,7 @@ REAL(DP)                                                   :: PrintSeconds
 REAL(DP)                                                   :: ExtraSeconds
 REAL(DP)                                                   :: StartSimulation
 
-INTEGER(I4B)                                               :: reason
+KSPConvergedReason                                         :: reason
 INTEGER(I4B)                                               :: nflow
 INTEGER(I4B)                                               :: nt
 INTEGER(I4B)                                               :: neqn
@@ -417,7 +418,7 @@ INTEGER(I4B)                                               :: checkInteger1
 INTEGER(I4B)                                               :: checkInteger2
 INTEGER(I4B)                                               :: checkInteger3
 
-INTEGER(I4B)                                               :: its
+PetscInt                                                   :: its
 
 ! transient pump time series (Lucien Stolze)
 REAL(DP)                                                    :: time_norm
@@ -485,6 +486,8 @@ CHARACTER (LEN=15)                                            :: text
 
 
 ! ******************** PETSC declarations ********************************
+! Retain the legacy solver handles until the initialization, tolerance, and
+! finalization routines are migrated together to typed PETSc objects.
 PetscFortranAddr     userC(6),userD(6),userP(6),user(6)
 Mat                  amatpetsc,amatD,amatP
 Vec                  bvec,xvec,bvecD,xvecD,bvecP,xvecP
@@ -495,6 +498,7 @@ IS :: isZeroDiag
 PetscInt :: nZeroDiag
 PCFailedReason :: pc_reason
 MatNullSpace :: pressureNullSpace
+PetscInt, PARAMETER :: nPressureNullVectors = 0
 PetscErrorCode :: rt_ksp_view_ierr
 !!Scalar               zeroPetsc
 ! ************************end PETSc declarations of PETSc variables ******
@@ -891,10 +895,17 @@ IF (CalculateFlow) THEN
       
       IF (UsePressureNullSpace) THEN
 
+        ! Only the constant vector is in the null space. Newer PETSc Fortran
+        ! interfaces require a rank-one Vec array for the fourth argument.
+#if PETSC_VERSION_LT(3,24,0)
         CALL MatNullSpaceCreate(PETSC_COMM_WORLD, &
-            PETSC_TRUE,0, &
-            PETSC_NULL_VEC, &
+            PETSC_TRUE,nPressureNullVectors,PETSC_NULL_VEC, &
             pressureNullSpace,ierr)
+#else
+        CALL MatNullSpaceCreate(PETSC_COMM_WORLD, &
+            PETSC_TRUE,nPressureNullVectors,PETSC_NULL_VEC_ARRAY, &
+            pressureNullSpace,ierr)
+#endif
         IF (ierr /= 0) STOP 'MatNullSpaceCreate failed'
 
         CALL MatSetNullSpace(amatP,pressureNullSpace,ierr)
@@ -922,7 +933,11 @@ IF (CalculateFlow) THEN
       IF (ierr /= 0) STOP 'Pressure KSPSolve failed'
       CALL KSPGetConvergedReason(ksp,reason,ierr)
       IF (ierr /= 0) STOP 'Pressure KSP reason query failed'
+#if PETSC_VERSION_LT(3,23,0)
       IF (reason <= 0) THEN
+#else
+      IF (reason%v <= 0) THEN
+#endif
         WRITE(*,*) ' Pressure KSP reason = ',reason
         STOP 'Pressure equilibration linear solve failed'
       END IF
@@ -1030,20 +1045,28 @@ IF (CalculateFlow) THEN
     WRITE(*,*) ' Pressure KSP iterations = ',itsiterate
     WRITE(*,*) ' Pressure KSP reason     = ',reason
 
+#if PETSC_VERSION_LT(3,23,0)
     IF (reason < 0) THEN
+#else
+    IF (reason%v < 0) THEN
+#endif
       WRITE(*,*) ' Pressure solver failed to converge'
       STOP
     END IF
-    IF (reason == 2) THEN
+    IF (reason == KSP_CONVERGED_RTOL) THEN
       WRITE(*,*) ' Converged on relative tolerance in linear solver'
     END IF
-    IF (reason == 3) THEN
+    IF (reason == KSP_CONVERGED_ATOL) THEN
       WRITE(*,*) ' Converged on absolute tolerance in linear solver'
     END IF
-    IF (reason == 4) THEN
+    IF (reason == KSP_CONVERGED_ITS) THEN
       WRITE(*,*) ' Converged based on iterations in linear solver'
     END IF
+#if PETSC_VERSION_LT(3,23,0)
     IF (reason < 0) THEN
+#else
+    IF (reason%v < 0) THEN
+#endif
       WRITE(*,*)
       WRITE(*,*) ' Steady state flow failed to converge, but continue on '
       ierr = 0
@@ -1077,11 +1100,11 @@ IF (CalculateFlow) THEN
     END FORALL
   
 
-IF (NavierStokes) THEN
-  ERROR STOP "Navier-Stokes option is not supported in this version of CrunchFlow."
-ELSE
-  CALL velocalc(nx,ny,nz)
-END IF
+    IF (NavierStokes) THEN
+      ERROR STOP "Navier-Stokes option is not supported in this version of CrunchFlow."
+    ELSE
+      CALL velocalc(nx,ny,nz)
+    END IF
   
   END IF ! Pressure-only equilibration option
 
@@ -1606,7 +1629,11 @@ DO WHILE (nn <= nend)
 !!!        WRITE(*,*) ' Pressure KSP iterations = ',itsiterate
 !!!         WRITE(*,*) ' Pressure KSP reason     = ',reason
 
+#if PETSC_VERSION_LT(3,23,0)
         IF (reason < 0) THEN
+#else
+        IF (reason%v < 0) THEN
+#endif
           WRITE(*,*) ' Pressure solver failed to converge'
           STOP
         END IF
@@ -1635,11 +1662,11 @@ DO WHILE (nn <= nend)
           pres(jx,jy,jz) = XvecCrunchP((jz-1)*nx*ny + (jy-1)*nx + jx - 1)
         END FORALL
 
-IF (NavierStokes) THEN
-  ERROR STOP "Navier-Stokes option is not supported in this version of CrunchFlow."
-ELSE
-  CALL velocalc(nx,ny,nz)
-END IF
+        IF (NavierStokes) THEN
+          ERROR STOP "Navier-Stokes option is not supported in this version of CrunchFlow."
+        ELSE
+          CALL velocalc(nx,ny,nz)
+        END IF
         
         END If flow_solver_if_time
           
@@ -2358,16 +2385,20 @@ END DO
                   write(*,*) ' Newton iteration = ', ne, ' PETSc iterations = ', itsiterate
    
                   CALL KSPGetConvergedReason(ksp,reason,ierr)
-                  IF (reason == 2) THEN
+                  IF (reason == KSP_CONVERGED_RTOL) THEN
                     WRITE(*,*) ' Converged on relative tolerance in linear solver'
                   END IF
-                  IF (reason == 3) THEN
+                  IF (reason == KSP_CONVERGED_ATOL) THEN
                     WRITE(*,*) ' Converged on absolute tolerance in linear solver'
                   END IF
-                  IF (reason == 4) THEN
+                  IF (reason == KSP_CONVERGED_ITS) THEN
                     WRITE(*,*) ' Converged based on iterations in linear solver'
                   END IF
+#if PETSC_VERSION_LT(3,23,0)
                   IF (reason < 0) THEN
+#else
+                  IF (reason%v < 0) THEN
+#endif
                     WRITE(*,*)
                     WRITE(*,*) ' Steady state flow failed to converge, but continue on '
                     ierr = 0

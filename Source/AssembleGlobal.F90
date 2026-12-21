@@ -58,10 +58,8 @@ USE ReadFlow
 USE flow
 USE, INTRINSIC :: ISO_FORTRAN_ENV, ONLY: INT64, REAL64
 
-#include "petsc/finclude/petscmat.h"
+#include <petsc/finclude/petscmat.h>
 USE petscmat
-
-#include "petsc/finclude/petsc.h"
 
 !**************************** End PETSc include statements **************
 IMPLICIT NONE
@@ -101,8 +99,8 @@ INTEGER(I4B), INTENT(IN)                      :: igamma
 
 
 !********************** Add in PETSC declarations for f90 variables *****
-INTEGER(I4B)                                                     :: ipetsc
-INTEGER(I4B)                                                     :: ierr
+PetscInt                                                        :: ipetsc
+PetscErrorCode                                                  :: ierr
 INTEGER(I4B)                                                     :: irow
 INTEGER(I4B)                                                     :: jcol
 !************************* End PETSc declarations ****************************
@@ -1985,8 +1983,8 @@ END BLOCK blk_inactive_jacobian
                blockr(irow,jcol)=alf(jcol,irow,JAC_EAST)
              end do
              end do
-             call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc,blockm,INSERT_VALUES,ierr)
-             call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc+1,blockr,INSERT_VALUES,ierr)
+             CALL insert_petsc_block(ipetsc,ipetsc,blockm)
+             CALL insert_petsc_block(ipetsc,ipetsc+1,blockr)
          elseif(jx.eq.nx) then
              do irow =1,neqn
              do jcol = 1,neqn
@@ -1994,8 +1992,8 @@ END BLOCK blk_inactive_jacobian
               blockm(irow,jcol)=alf(jcol,irow,JAC_CENTER)    
              end do
              end do
-             call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc-1,blockl,INSERT_VALUES,ierr)
-             call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc,blockm,INSERT_VALUES,ierr)
+             CALL insert_petsc_block(ipetsc,ipetsc-1,blockl)
+             CALL insert_petsc_block(ipetsc,ipetsc,blockm)
          else
              do irow =1,neqn
              do jcol = 1,neqn
@@ -2004,9 +2002,9 @@ END BLOCK blk_inactive_jacobian
               blockr(irow,jcol)=alf(jcol,irow,JAC_EAST)
              end do
              end do
-             call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc-1,blockl,INSERT_VALUES,ierr)
-             call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc,blockm,INSERT_VALUES,ierr)
-             call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc+1,blockr,INSERT_VALUES,ierr)
+             CALL insert_petsc_block(ipetsc,ipetsc-1,blockl)
+             CALL insert_petsc_block(ipetsc,ipetsc,blockm)
+             CALL insert_petsc_block(ipetsc,ipetsc+1,blockr)
           endif
 
           IF (Switcheroo) THEN
@@ -2031,9 +2029,9 @@ END BLOCK blk_inactive_jacobian
              blockfr(irow,jcol)=alf(jcol,irow,JAC_NORTH)
             end do
             end do
-            call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc,blockm,INSERT_VALUES,ierr)
-            call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc+1,blockr,INSERT_VALUES,ierr)
-            call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc+nx,blockfr,INSERT_VALUES,ierr)
+            CALL insert_petsc_block(ipetsc,ipetsc,blockm)
+            CALL insert_petsc_block(ipetsc,ipetsc+1,blockr)
+            CALL insert_petsc_block(ipetsc,ipetsc+nx,blockfr)
          elseif (jy == ny) then
             do irow =1,neqn
             do jcol = 1,neqn
@@ -2042,9 +2040,9 @@ END BLOCK blk_inactive_jacobian
              blockr(irow,jcol)=alf(jcol,irow,JAC_EAST)
             end do
             end do
-            call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc-nx,blockfl,INSERT_VALUES,ierr)
-            call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc,blockm,INSERT_VALUES,ierr)
-            call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc+1,blockr,INSERT_VALUES,ierr)
+            CALL insert_petsc_block(ipetsc,ipetsc-nx,blockfl)
+            CALL insert_petsc_block(ipetsc,ipetsc,blockm)
+            CALL insert_petsc_block(ipetsc,ipetsc+1,blockr)
          else
             do irow =1,neqn
             do jcol = 1,neqn
@@ -2054,10 +2052,10 @@ END BLOCK blk_inactive_jacobian
              blockfr(irow,jcol)=alf(jcol,irow,JAC_NORTH)
             end do
             end do
-            call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc-nx,blockfl,INSERT_VALUES,ierr)
-            call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc,blockm,INSERT_VALUES,ierr)
-            call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc+1,blockr,INSERT_VALUES,ierr)
-            call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc+nx,blockfr,INSERT_VALUES,ierr)
+            CALL insert_petsc_block(ipetsc,ipetsc-nx,blockfl)
+            CALL insert_petsc_block(ipetsc,ipetsc,blockm)
+            CALL insert_petsc_block(ipetsc,ipetsc+1,blockr)
+            CALL insert_petsc_block(ipetsc,ipetsc+nx,blockfr)
          endif
 
         elseif (jx == nx ) then                             
@@ -2070,9 +2068,9 @@ END BLOCK blk_inactive_jacobian
              blockfr(irow,jcol)=alf(jcol,irow,JAC_NORTH)
             end do
             end do
-            call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc-1,blockl,INSERT_VALUES,ierr)
-            call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc,blockm,INSERT_VALUES,ierr)
-            call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc+nx,blockfr,INSERT_VALUES,ierr)
+            CALL insert_petsc_block(ipetsc,ipetsc-1,blockl)
+            CALL insert_petsc_block(ipetsc,ipetsc,blockm)
+            CALL insert_petsc_block(ipetsc,ipetsc+nx,blockfr)
          elseif (jy == ny) then
             do irow =1,neqn
             do jcol = 1,neqn
@@ -2081,9 +2079,9 @@ END BLOCK blk_inactive_jacobian
              blockm(irow,jcol)=alf(jcol,irow,JAC_CENTER)
             end do
             end do
-            call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc-nx,blockfl,INSERT_VALUES,ierr)
-            call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc-1,blockl,INSERT_VALUES,ierr)
-            call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc,blockm,INSERT_VALUES,ierr)
+            CALL insert_petsc_block(ipetsc,ipetsc-nx,blockfl)
+            CALL insert_petsc_block(ipetsc,ipetsc-1,blockl)
+            CALL insert_petsc_block(ipetsc,ipetsc,blockm)
          else
             do irow =1,neqn
             do jcol = 1,neqn
@@ -2093,10 +2091,10 @@ END BLOCK blk_inactive_jacobian
              blockfr(irow,jcol)=alf(jcol,irow,JAC_NORTH)
             end do
             end do
-            call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc-nx,blockfl,INSERT_VALUES,ierr)
-            call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc-1,blockl,INSERT_VALUES,ierr)
-            call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc,blockm,INSERT_VALUES,ierr)
-            call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc+nx,blockfr,INSERT_VALUES,ierr)
+            CALL insert_petsc_block(ipetsc,ipetsc-nx,blockfl)
+            CALL insert_petsc_block(ipetsc,ipetsc-1,blockl)
+            CALL insert_petsc_block(ipetsc,ipetsc,blockm)
+            CALL insert_petsc_block(ipetsc,ipetsc+nx,blockfr)
          endif
 
         else
@@ -2110,10 +2108,10 @@ END BLOCK blk_inactive_jacobian
              blockfr(irow,jcol)=alf(jcol,irow,JAC_NORTH)
             end do
             end do
-            call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc-1,blockl,INSERT_VALUES,ierr)
-            call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc,blockm,INSERT_VALUES,ierr)
-            call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc+1,blockr,INSERT_VALUES,ierr)
-            call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc+nx,blockfr,INSERT_VALUES,ierr)
+            CALL insert_petsc_block(ipetsc,ipetsc-1,blockl)
+            CALL insert_petsc_block(ipetsc,ipetsc,blockm)
+            CALL insert_petsc_block(ipetsc,ipetsc+1,blockr)
+            CALL insert_petsc_block(ipetsc,ipetsc+nx,blockfr)
          elseif (jy == ny) then
             do irow =1,neqn
             do jcol = 1,neqn
@@ -2123,10 +2121,10 @@ END BLOCK blk_inactive_jacobian
              blockr(irow,jcol)=alf(jcol,irow,JAC_EAST)
             end do
             end do
-            call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc-nx,blockfl,INSERT_VALUES,ierr)
-            call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc-1,blockl,INSERT_VALUES,ierr)
-            call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc,blockm,INSERT_VALUES,ierr)
-            call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc+1,blockr,INSERT_VALUES,ierr)
+            CALL insert_petsc_block(ipetsc,ipetsc-nx,blockfl)
+            CALL insert_petsc_block(ipetsc,ipetsc-1,blockl)
+            CALL insert_petsc_block(ipetsc,ipetsc,blockm)
+            CALL insert_petsc_block(ipetsc,ipetsc+1,blockr)
          else
             do irow =1,neqn
             do jcol = 1,neqn
@@ -2137,11 +2135,11 @@ END BLOCK blk_inactive_jacobian
              blockfr(irow,jcol)=alf(jcol,irow,JAC_NORTH)
             end do
             end do
-            call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc-nx,blockfl,INSERT_VALUES,ierr)
-            call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc-1,blockl,INSERT_VALUES,ierr)
-            call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc,blockm,INSERT_VALUES,ierr)
-            call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc+1,blockr,INSERT_VALUES,ierr)
-            call MatSetValuesBlocked(amatpetsc,1,ipetsc,1,ipetsc+nx,blockfr,INSERT_VALUES,ierr)
+            CALL insert_petsc_block(ipetsc,ipetsc-nx,blockfl)
+            CALL insert_petsc_block(ipetsc,ipetsc-1,blockl)
+            CALL insert_petsc_block(ipetsc,ipetsc,blockm)
+            CALL insert_petsc_block(ipetsc,ipetsc+1,blockr)
+            CALL insert_petsc_block(ipetsc,ipetsc+nx,blockfr)
          endif
 
         endif ! test on jx in 2-D fill
@@ -2213,6 +2211,21 @@ END DO loop_grid_y
 RETURN
 
 CONTAINS
+
+  SUBROUTINE insert_petsc_block(block_row,block_col,values)
+    PetscInt, INTENT(IN) :: block_row, block_col
+    PetscInt, PARAMETER :: one_block = 1
+    PetscScalar, INTENT(IN) :: values(neqn*neqn)
+
+    ! Sequence association maps the existing rank-two block buffer to this
+    ! explicit-shape rank-one array in Fortran array element order. This
+    ! preserves the original transposed block packing for PETSc's default
+    ! row-oriented insertion, without an explicit RESHAPE of every block.
+    ! The PETSc 3.22+ interface requires rank-one index and value arrays.
+    CALL MatSetValuesBlocked(amatpetsc,one_block,[block_row], &
+                             one_block,[block_col],values,INSERT_VALUES,ierr)
+  END SUBROUTINE insert_petsc_block
+
   SUBROUTINE set_water_solute_mask()
     INTEGER(I4B) :: species_index
     CHARACTER(LEN=3) :: label_prefix

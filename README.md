@@ -29,24 +29,21 @@ For those wanting to run CrunchFlow directly from Visual Studio, the easiest way
 
 ### Installation
 
+The recommended PETSc version for building CrunchFlow from source is **v3.26.2**. The updated Fortran interfaces have been tested with GNU and Intel oneAPI on Ubuntu/WSL and with Intel oneAPI/MKL on native Windows. Native macOS validation is still pending.
+
 #### Windows
 
-[Installation instructions for Windows](https://github.com/CISteefel/CrunchTope/blob/master/docs/installation/Windows_installation.md)
+[Installation instructions for native Windows (Visual Studio and Intel oneAPI)](docs/installation/Windows_installation.md)
 
 #### Linux and Unix
 
-**Recommended for new Linux and Ubuntu/WSL installations:** use the `petsc-upgrade` branch with PETSc v3.26.2. The updated installation guide also includes macOS instructions; the new version has been tested under Ubuntu/WSL, and native macOS validation is still pending.
+[Installation instructions for Linux, Ubuntu/WSL, and macOS](docs/installation/LinuxUnix_Installation.md)
 
-- [Updated Linux and Unix installation instructions (PETSc v3.26.2)](https://github.com/CISteefel/CrunchTope/blob/petsc-upgrade/docs/installation/LinuxUnix_Installation.md)
-- [Legacy Linux and Unix installation instructions (PETSc v3.21.6)](https://github.com/CISteefel/CrunchTope/blob/master/docs/installation/LinuxUnix_Installation.md)
-
-To download the updated branch:
+To download the source code:
 
 ```bash
-git clone --branch petsc-upgrade https://github.com/CISteefel/CrunchTope.git
+git clone https://github.com/CISteefel/CrunchTope.git
 ```
-
-For native Windows (Visual Studio), continue to use the default `master` branch and the Windows installation instructions above.
 
 ### RunTime
 

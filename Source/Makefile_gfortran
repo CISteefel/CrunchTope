@@ -329,8 +329,6 @@ SOURCEF = \
           xmassNodeByNode.F90\
           xtoolInit.F90\
           xtoolOutput.F90\
-          PressureNS.F90\
-          velocalcNS.F90\
           read_pumptimeseriesfile.F90\
           read_pumplocationsfile.F90\
           interp.F90\
@@ -669,8 +667,6 @@ OBJSF  =  crunchtype.o\
           xmassNodeByNode.o\
           xtoolInit.o\
           xtoolOutput.o\
-          PressureNS.o\
-          velocalcNS.o\
           read_pumptimeseriesfile.o\
           read_pumplocationsfile.o\
           interp.o\
