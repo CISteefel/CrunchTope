@@ -1,101 +1,156 @@
 name: CrunchTope CI
 
-on: workflow_dispatch
+# Run manually from the Actions tab. Enable automatic triggers later if desired.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 env:
-  # Customizing build type
-  BUILD_TYPE: DEBUG
+  PETSC_VERSION: '3.26.2'
+  PETSC_ARCH: nompi-gnu-opt
+  OMP_NUM_THREADS: '1'
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
+  build-and-test:
+    name: GNU Fortran / PETSc 3.26.2
+    runs-on: ubuntu-24.04
+    timeout-minutes: 210
 
     steps:
+      - name: Check out CrunchFlow
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
-    - name: package-install
-      run: |
-        sudo apt-get -qq update
-        sudo apt -qq install gfortran libopenmpi-dev libhdf5-openmpi-dev hdf5-helpers
+      - name: Prepare build and test directories
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/crunch-ci-logs" "$RUNNER_TEMP/crunchflow-tests"
+          echo "PETSC_DIR=$HOME/petsc-$PETSC_VERSION" >> "$GITHUB_ENV"
+          echo "CRUNCH_TEST_ROOT=$RUNNER_TEMP/crunchflow-tests" >> "$GITHUB_ENV"
 
-    - name: directories-variables
-      run: |
-        echo "PETSC_DIR=$HOME/petsc" >> $GITHUB_ENV
-        echo "PETSC_ARCH=debug" >> $GITHUB_ENV
+      - name: Install GNU compilers and build tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential gfortran git python3 ca-certificates
+          {
+            git rev-parse HEAD
+            gcc --version
+            g++ --version
+            gfortran --version
+            python3 --version
+          } | tee "$RUNNER_TEMP/crunch-ci-logs/toolchain.log"
 
-    - name: petsc-install
-      run: |
-        git clone https://gitlab.com/petsc/petsc.git --branch v3.21.6 $PETSC_DIR
-        cd $PETSC_DIR
-        echo "CrunchTope >> Configuring petsc"
-        PETSC_ARCH=$PETSC_ARCH ./configure --with-mpi=0 --with-debugging=1 --with-shared-libraries=1 --download-fblaslapack=1
-        echo "CrunchTope >> Building petsc"
-        make
+      - name: Configure PETSc
+        timeout-minutes: 30
+        run: |
+          set -euo pipefail
+          git clone --branch "v$PETSC_VERSION" --depth 1 \
+            https://gitlab.com/petsc/petsc.git "$PETSC_DIR"
+          cd "$PETSC_DIR"
 
-    - uses: actions/checkout@v4
-    
-    - name: crunchtope-build
-      run: |
-        cd Source
-        echo "Building CrunchTope"
-        make
-        
-    - name: crunchtope-run1
-      run: |
-        cd Exercises/Ex1Speciation
-        echo "Running Ex1Speciation"
-        ../../Source/CrunchTope ShortCourse1.in
-        
-    - name: crunchtope-run2
-      run: |
-        cd Exercises/Ex2Advection
-        echo "Running Ex2Advection"
-        ../../Source/CrunchTope ShortCourse2.in
-        
-    - name: crunchtope-run3
-      run: |
-        cd Exercises/Ex3FickianDiffusion
-        echo "Running Ex3FickianDiffusion"
-        ../../Source/CrunchTope ShortCourse3.in
-        
-    - name: crunchtope-run4
-      run: |
-        cd Exercises/Ex4MulticomponentDiffusion
-        echo "Running Ex4MulticomponentDiffusion"
-        ../../Source/CrunchTope ShortCourse4.in
-        
-    - name: crunchtope-run5
-      run: |
-        cd Exercises/Ex5RolleTransverseDiffusion
-        echo "Running Ex5RolleTransverseDiffusion"
-        ../../Source/CrunchTope Rolle2D_Shorter.in
-        
-    - name: crunchtope-run6B
-      run: |
-        cd Exercises/Ex6Sorption/Ex6B-SurfaceComplexation
-        echo "Running Ex6B-SurfaceComplexation"
-        ../../../Source/CrunchTope TestSurfaceComplexation-MultipleMineralEDLs.in
-        
-    - name: crunchtope-run13
-      run: |
-        cd Exercises/Ex13UnsaturatedFlow
-        echo "Running Ex13UnsaturatedFlow"
-        ../../Source/CrunchTope ShortCourse13.in
-        
-    - name: crunchtope-run14
-      run: |
-        cd Exercises/Ex14UnsaturatedFlow_evaporation
-        echo "Running Ex14UnsaturatedFlow_evaporation"
-        ../../Source/CrunchTope ShortCourse14.in
+          python3 ./configure \
+            PETSC_ARCH="$PETSC_ARCH" \
+            --with-cc=gcc \
+            --with-cxx=g++ \
+            --with-fc=gfortran \
+            --with-mpi=0 \
+            --with-debugging=0 \
+            --with-shared-libraries=0 \
+            --with-scalar-type=real \
+            --with-precision=double \
+            --with-64-bit-indices=0 \
+            --download-fblaslapack=1 \
+            COPTFLAGS="-O3 -march=native" \
+            CXXOPTFLAGS="-O3 -march=native" \
+            FOPTFLAGS="-O3 -march=native" \
+            2>&1 | tee "$RUNNER_TEMP/crunch-ci-logs/petsc-configure.log"
 
-##    need to debug this one
-##    - name: crunchtope-run15
-##      run: |
-##        cd Exercises/Ex15UnsaturatedFlow_transient
-##        echo "Running Ex15UnsaturatedFlow_transient"
-##        ../../Source/CrunchTope ShortCourse15.in
-        
-    - name: crunchtope-run16
-      run: |
-        cd Exercises/Ex16UnsaturatedFlow2D
-        echo "Running Ex16UnsaturatedFlow2D"
-        ../../Source/CrunchTope ShortCourse16-ShorterVersion.in
+      - name: Build PETSc
+        timeout-minutes: 45
+        run: |
+          set -euo pipefail
+          make -C "$PETSC_DIR" PETSC_DIR="$PETSC_DIR" PETSC_ARCH="$PETSC_ARCH" all \
+            2>&1 | tee "$RUNNER_TEMP/crunch-ci-logs/petsc-build.log"
+
+      - name: Check PETSc installation
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          make -C "$PETSC_DIR" PETSC_DIR="$PETSC_DIR" PETSC_ARCH="$PETSC_ARCH" check \
+            2>&1 | tee "$RUNNER_TEMP/crunch-ci-logs/petsc-check.log"
+
+      - name: Build CrunchFlow with GNU Fortran
+        timeout-minutes: 15
+        working-directory: Source
+        run: |
+          set -euo pipefail
+          cp Makefile_gfortran Makefile
+          # Keep the application build serial to respect Fortran module dependencies.
+          make 2>&1 | tee "$RUNNER_TEMP/crunch-ci-logs/crunchflow-build.log"
+          test -x CrunchTope
+
+      - name: Run the committed benchmark suite
+        timeout-minutes: 85
+        env:
+          # The local default remains 15m; CI allows 5m per smoke test.
+          CRUNCH_TEST_TIMEOUT: '5m'
+        run: |
+          set -euo pipefail
+          bash -n ./run_benchmarks.sh
+          bash ./run_benchmarks.sh \
+            2>&1 | tee "$RUNNER_TEMP/crunch-ci-logs/benchmark-console.log"
+
+      - name: Collect diagnostic logs and benchmark summary
+        if: always()
+        run: |
+          set -euo pipefail
+          logs="$RUNNER_TEMP/crunch-ci-logs"
+          mkdir -p "$logs"
+
+          # PETSc's internal logs are particularly useful after a configuration
+          # or compilation failure. Copy them when they exist.
+          if [[ -n "${PETSC_DIR:-}" ]]; then
+            for file in configure.log make.log; do
+              if [[ -f "$PETSC_DIR/$PETSC_ARCH/lib/petsc/conf/$file" ]]; then
+                cp "$PETSC_DIR/$PETSC_ARCH/lib/petsc/conf/$file" "$logs/petsc-internal-$file"
+              elif [[ -f "$PETSC_DIR/$file" ]]; then
+                cp "$PETSC_DIR/$file" "$logs/petsc-internal-$file"
+              fi
+            done
+          fi
+
+          # Include the TSV table in the GitHub Actions job summary as well.
+          shopt -s nullglob
+          summaries=("$RUNNER_TEMP"/crunchflow-tests/run-*/summary.tsv)
+          if (( ${#summaries[@]} > 0 )); then
+            {
+              echo '## CrunchFlow benchmark results'
+              for summary in "${summaries[@]}"; do
+                echo '~~~text'
+                cat "$summary"
+                echo '~~~'
+              done
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload build and benchmark logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: crunchtope-ci-logs
+          path: |
+            ${{ runner.temp }}/crunch-ci-logs/
+            ${{ runner.temp }}/crunchflow-tests/run-*/logs/
+            ${{ runner.temp }}/crunchflow-tests/run-*/summary.tsv
+            ${{ runner.temp }}/crunchflow-tests/run-*/build-info.txt
+          if-no-files-found: warn
+          retention-days: 30
