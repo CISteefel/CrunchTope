@@ -1,10 +1,10 @@
 # Installing PETSc and CrunchFlow on Linux and UNIX (macOS)
 
-These instructions describe how to build CrunchFlow from the `petsc-upgrade` branch with **PETSc v3.26.2** on native Linux (for example, Ubuntu), Ubuntu under Windows Subsystem for Linux (WSL), and macOS.
+These instructions describe how to build CrunchFlow from source with **PETSc v3.26.2** on native Linux (for example, Ubuntu), Ubuntu under Windows Subsystem for Linux (WSL), and macOS.
 
-> **Version and platform compatibility:** Use the `petsc-upgrade` branch of CrunchFlow with PETSc v3.26.2. The branch includes changes to the Fortran interfaces required by newer PETSc releases. All four Linux configurations in this guide have been built and have completed the Lichtner–Copper reactive-transport benchmark successfully on Ubuntu 26.04 under WSL. Native Linux and macOS users should verify the installation on their own systems; the full regression suite has not yet been validated against this PETSc version.
->
-> **Native Windows (Visual Studio/Intel Fortran):** Continue to use the `master` branch and its Windows installation instructions until the native Windows PETSc build and CrunchFlow interface changes have been tested. Ubuntu under WSL is a Linux build and can use the `petsc-upgrade` branch.
+All four Linux configurations in this guide have been built and have completed the Lichtner–Copper reactive-transport benchmark successfully on Ubuntu 26.04 under WSL. Native Linux and macOS users should verify the installation on their own systems; the full regression suite has not yet been validated against this PETSc version.
+
+For a native Windows build using Visual Studio and Intel Fortran, follow the [Windows installation instructions](Windows_installation.md). The Intel oneAPI/MKL Windows configuration has also completed the Lichtner–Copper benchmark successfully.
 
 CrunchFlow uses PETSc to solve the linear systems arising from reactive-transport calculations. The configurations below build PETSc and CrunchFlow for serial execution, without requiring an external MPI installation.
 
@@ -430,22 +430,21 @@ export PETSC_ARCH=nompi-mkl-oneapi-host
 
 Set only one default value of `PETSC_ARCH`. Add the oneAPI setup command only once, and only for configurations that require oneAPI. For macOS, select `nompi-mac-gnu-opt`.
 
-Several PETSc builds can coexist under a single `PETSC_DIR`. To switch to another build of this release, change `PETSC_ARCH` in the current terminal and rebuild CrunchFlow with the matching compiler family. If switching PETSc versions, change both `PETSC_DIR` and `PETSC_ARCH` and use the corresponding CrunchFlow branch.
+Several PETSc builds can coexist under a single `PETSC_DIR`. To switch to another build of this release, change `PETSC_ARCH` in the current terminal and rebuild CrunchFlow with the matching compiler family. If switching PETSc versions, change both `PETSC_DIR` and `PETSC_ARCH` and use a compatible CrunchFlow source version.
 
 ## 7. Build CrunchFlow
 
 ### Download CrunchFlow from GitHub
 
-Clone the `petsc-upgrade` branch of the CrunchFlow repository, rather than the default `master` branch. The separate directory name allows the new version to coexist with an existing CrunchFlow installation.
+Clone the [CrunchFlow GitHub repository](https://github.com/CISteefel/CrunchTope):
 
 ```bash
 cd "$HOME"
-git clone --branch petsc-upgrade https://github.com/CISteefel/CrunchTope.git CrunchTope-petsc-upgrade
-cd "$HOME/CrunchTope-petsc-upgrade/Source"
-git branch --show-current
+git clone https://github.com/CISteefel/CrunchTope.git
+cd "$HOME/CrunchTope/Source"
 ```
 
-The last command should report `petsc-upgrade`. If you have already cloned this branch, use that checkout instead. To update an existing checkout of the branch, commit or otherwise save any local changes first, then use `git pull --ff-only`.
+If you already have a checkout compatible with PETSc v3.26.2, use that checkout instead. Before updating an existing checkout, commit or otherwise save any local modifications.
 
 The source directory contains the Makefiles for GNU Fortran and Intel oneAPI. Choose the Makefile corresponding to the Fortran compiler used for PETSc.
 
@@ -509,7 +508,7 @@ For a CrunchFlow executable linked to shared MKL libraries, initialize the oneAP
 
 It is highly recommended to run several of the included exercises after building CrunchFlow, especially when changing the compiler, PETSc version, optimization settings, or BLAS/LAPACK library. Verify successful completion and compare numerical results against the relevant reference results where provided.
 
-The exercises in the [CrunchFlow GitHub repository (petsc-upgrade branch)](https://github.com/CISteefel/CrunchTope/tree/petsc-upgrade) cover:
+The exercises in the [CrunchFlow GitHub repository](https://github.com/CISteefel/CrunchTope) cover:
 
 - Aqueous speciation, advection, and diffusion.
 - Multicomponent diffusion and transverse dispersion with multicomponent diffusion (Rolle et al., 2009; benchmark treatment in Rasouli et al., 2015).

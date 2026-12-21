@@ -1,4 +1,4 @@
-k<h1 align='center'>CrunchFlow</h1>
+<h1 align='center'>CrunchFlow</h1>
 
 CrunchFlow is reactive transport software developed by Carl I. Steefel, Toshiyuki Bandai, and Sergi Molins at Lawrence Berkeley National Laboratory.
 
@@ -29,13 +29,21 @@ For those wanting to run CrunchFlow directly from Visual Studio, the easiest way
 
 ### Installation
 
+The recommended PETSc version for building CrunchFlow from source is **v3.26.2**. The updated Fortran interfaces have been tested with GNU and Intel oneAPI on Ubuntu/WSL and with Intel oneAPI/MKL on native Windows. Native macOS validation is still pending.
+
 #### Windows
 
-[Installation instructions for Windows](https://github.com/CISteefel/CrunchTope/blob/master/docs/installation/Windows_installation.md)
+[Installation instructions for native Windows (Visual Studio and Intel oneAPI)](docs/installation/Windows_installation.md)
 
 #### Linux and Unix
 
-[Installation instructions for Linux and Unix](https://github.com/CISteefel/CrunchTope/blob/master/docs/installation/LinuxUnix_Installation.md)
+[Installation instructions for Linux, Ubuntu/WSL, and macOS](docs/installation/LinuxUnix_Installation.md)
+
+To download the source code:
+
+```bash
+git clone https://github.com/CISteefel/CrunchTope.git
+```
 
 ### RunTime
 

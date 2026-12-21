@@ -2,6 +2,8 @@
 
 This guide describes how to build a **native 64-bit Windows executable** of CrunchFlow using Microsoft Visual Studio and the Intel oneAPI Fortran compiler (`ifx`). PETSc is built using the same native Intel compilers from a Cygwin terminal.
 
+The recommended source-build version is **PETSc v3.26.2**. The native Windows Intel oneAPI/MKL build has successfully completed the Lichtner–Copper reactive-transport benchmark using the updated CrunchFlow Fortran interfaces. Other exercises should be checked before using a new build for production calculations.
+
 If you simply want to run CrunchFlow, check the [CrunchFlow GitHub releases](https://github.com/CISteefel/CrunchTope/releases) for a prebuilt Windows installer. You do not need to install the compilers or build PETSc when using a suitable prebuilt executable.
 
 If you prefer to use GNU Fortran under Ubuntu on Windows Subsystem for Linux (WSL), follow the separate Linux/UNIX installation guide. A PETSc library built under WSL or with Cygwin's GNU compilers cannot be substituted for the native Windows Intel PETSc library used by the Visual Studio project.
@@ -12,19 +14,19 @@ CrunchFlow is normally built for serial execution, without an external MPI libra
 
 | Configuration | Compiler | BLAS/LAPACK | `PETSC_ARCH` |
 | --- | --- | --- | --- |
+| Optimized build with MKL | Intel oneAPI `ifx` | Intel MKL, sequential | `nompi-mkl-oneAPI-opt` |
 | Standard optimized build | Intel oneAPI `ifx` | Downloaded Fortran BLAS/LAPACK | `nompi-oneAPI-opt` |
-| Optimized build with MKL | Intel oneAPI `ifx` | Intel MKL, sequential | `nompi-mkl-oneapi-opt` |
 | PETSc debugging build | Intel oneAPI `ifx` | Downloaded Fortran BLAS/LAPACK | `nompi-oneAPI-dbg` |
 
-Choose one production configuration to begin with. The optimized build with MKL is attractive for performance-oriented users; the downloaded BLAS/LAPACK configuration avoids an additional MKL dependency. The relative performance depends on the calculation and hardware.
+Choose **one** production configuration. The sequential MKL configuration is the recommended starting point for native Windows because it was used in the successful PETSc 3.26.2 migration test. The downloaded Fortran BLAS/LAPACK configuration is an alternative supported by PETSc; it has not yet been benchmarked with the migrated native Windows CrunchFlow build. Relative performance depends on hardware and the calculation.
 
 ### Software requirements
 
 - Microsoft Visual Studio Community 2026 (or another Visual Studio release supported by the Intel Fortran compiler).
 - A compatible Intel oneAPI Toolkit release, with Intel Fortran integration for Visual Studio.
-- PETSc **v3.21.6**.
+- PETSc **v3.26.2**.
 
-**PETSc version caution:** Use the recommended PETSc version rather than automatically installing the latest release. PETSc 3.26.0 has been reported to be incompatible with the current CrunchFlow interfaces. A newer release should be verified against CrunchFlow before it replaces the documented version.
+Use the updated CrunchFlow source code that supports PETSc 3.26.2; it is not interchangeable with older CrunchFlow Fortran interfaces. See Section 6 for selecting the appropriate source checkout.
 
 ## 2. Install Microsoft Visual Studio and Intel oneAPI
 
@@ -44,7 +46,7 @@ After installing Visual Studio, install the [Intel oneAPI Toolkit](https://www.i
 - Intel C/C++ Compiler (`icx`).
 - Intel MKL development libraries, if using MKL.
 
-Ensure that the installer enables Intel Fortran integration with the installed Visual Studio version. **Intel MPI is not required** for the serial builds in this guide.
+Ensure that the installer enables Intel Fortran integration with the installed Visual Studio version. An external MPI implementation is not required by PETSc when configured for serial execution. If using an existing Visual Studio project, inspect its library dependencies as described in Section 7.
 
 ### Test the compiler
 
@@ -76,7 +78,7 @@ Download [64-bit Cygwin](https://www.cygwin.com/) and select these additional pa
 - `make` (GNU Make, in the Devel category).
 - `git`.
 
-Depending on the Python version provided by Cygwin, it may also be useful to install a versioned Python 3.12 package, if available.
+Use Cygwin's Python interpreter (`/usr/bin/python3`) rather than a separate native Windows Python installation.
 
 ### Launch Cygwin from the Intel oneAPI command prompt
 
@@ -120,7 +122,7 @@ The PETSc build uses the native Windows linker through its compiler wrappers. If
 
 ### Download PETSc
 
-A simple installation location is `C:\software\petsc`. Use a folder with user write permissions and preferably without spaces in its name.
+Use a version-specific directory such as `C:\software\petsc-3.26.2`, with user write permissions and preferably without spaces in the path.
 
 Inside the initialized Cygwin terminal:
 
@@ -128,40 +130,31 @@ Inside the initialized Cygwin terminal:
 mkdir -p /cygdrive/c/software
 cd /cygdrive/c/software
 
-git clone --branch v3.21.6 https://gitlab.com/petsc/petsc.git petsc
+git clone --branch v3.26.2 --depth 1 https://gitlab.com/petsc/petsc.git petsc-3.26.2
 
-cd petsc
+cd petsc-3.26.2
 export PETSC_DIR="$PWD"
+git describe --tags
 ```
 
-If you already have a `petsc` directory, do not overwrite or delete it. Either use the existing compatible source tree or clone the requested version under a different name, such as `petsc_NewInstall`. Adjust `PETSC_DIR` to match.
+The final command should report `v3.26.2`. If a source tree for this release already exists, skip the clone and set `PETSC_DIR` to its actual location. Keep earlier PETSc installations in separate directories until the new build has been verified.
 
 The same PETSc directory has different path notation depending on the environment:
 
 | Environment | Example value of `PETSC_DIR` |
 | --- | --- |
-| Cygwin Bash | `/cygdrive/c/software/petsc` |
-| Windows and Visual Studio | `C:\software\petsc` |
+| Cygwin Bash | `/cygdrive/c/software/petsc-3.26.2` |
+| Windows and Visual Studio | `C:\software\petsc-3.26.2` |
 
 Use the Cygwin format while configuring and building PETSc, and the Windows format in Visual Studio and Windows environment variables.
 
-### Python compatibility
+### Configuration
 
-PETSc v3.21.6 predates some changes in Python 3.13 and 3.14, notably the removal of the `xdrlib` module. If configuration fails with Python import errors, use a compatible Cygwin Python interpreter, preferably Python 3.12 for this older PETSc release, if available.
+Use Cygwin's standard Python interpreter. PETSc v3.26.2 does not require the older PETSc-specific Python compatibility patches or virtual-environment procedure. Select either Configuration A (downloaded BLAS/LAPACK) or Configuration B (MKL).
 
-```bash
-python3 --version
-```
+The Intel Windows compiler flags differ from Linux. In particular, PETSc's Fortran logical interface requires C-compatible logical values. Use `-fpscomp:logicals` when configuring with Intel Fortran through Cygwin; use `/fpscomp:logicals` when compiling CrunchFlow from Visual Studio. See the [PETSc 3.24 Fortran interface changes](https://petsc.org/release/changes/324/).
 
-With Python 3.12 installed, you can create and activate a dedicated environment:
-
-```bash
-python3.12 -m venv "$HOME/petsc-python312"
-source "$HOME/petsc-python312/bin/activate"
-python3 --version
-```
-
-Keep that environment active during configuration and the PETSc build. The configure commands below explicitly invoke `python3`. Do not replace Windows or Cygwin's system Python installation.
+PETSc automatically selects the appropriate native Windows compiler wrappers when `icx` and `ifx` are supplied as compiler names. It is not necessary to specify an absolute path to a wrapper.
 
 ### A. Optimized PETSc without MKL
 
@@ -170,7 +163,7 @@ This configuration uses the Intel native Windows compilers and downloads the For
 ```bash
 cd "$PETSC_DIR"
 
-python3 ./configure \
+/usr/bin/python3 ./configure \
   PETSC_ARCH=nompi-oneAPI-opt \
   --with-cc=icx \
   --with-cxx=icx \
@@ -178,23 +171,24 @@ python3 ./configure \
   --with-mpi=0 \
   --with-debugging=0 \
   --with-shared-libraries=0 \
+  --with-scalar-type=real \
+  --with-precision=double \
+  --with-64-bit-indices=0 \
   --download-fblaslapack=1 \
   COPTFLAGS="-O3" \
   CXXOPTFLAGS="-O3" \
-  FOPTFLAGS="-O3"
+  FOPTFLAGS="-O3 -fpscomp:logicals"
 
 export PETSC_ARCH=nompi-oneAPI-opt
 ```
 
-PETSc's documented Windows configuration uses `icx` for both C and C++ here. PETSc selects its native Windows compiler wrappers automatically. The static library option is important because native Windows `ifx` PETSc builds require it.
+PETSc's [documented Windows configuration](https://petsc.org/release/install/windows/) uses `icx` for both C and C++. The static PETSc library option is required for the native Windows `ifx` build.
 
 ### B. Optimized PETSc with Intel MKL
 
 This is an alternative to Configuration A, not an additional step. Install the Intel MKL development libraries and ensure that the oneAPI command prompt was initialized.
 
-PETSc can attempt to discover MKL from its installation directory using `--with-blaslapack-dir`. For greater control over the selected interface and threading layer, you can instead specify the MKL libraries explicitly.
-
-The following configuration template selects static, sequential MKL with the conventional LP64 BLAS/LAPACK interface. It assumes the MKL libraries are installed under the oneAPI `mkl/latest/lib` directory.
+This configuration explicitly selects the sequential MKL libraries with the conventional LP64 BLAS/LAPACK interface. It assumes the MKL libraries are under the oneAPI `mkl/latest/lib` directory. The same library selection was used in the successful native Windows build.
 
 To avoid spaces in configure paths on Windows, first identify the MKL library directory using Cygwin's path conversion:
 
@@ -207,12 +201,19 @@ ls "$MKL_LIB"/mkl_sequential.lib
 ls "$MKL_LIB"/mkl_core.lib
 ```
 
-If `MKLROOT` is not defined, use the actual installed MKL directory. Some older installations use a `lib/intel64` subdirectory. Verify that the displayed paths are correct and, if possible, contain no spaces.
+If `MKLROOT` is not defined, specify the actual installed MKL directory. For example, the following path was used in the tested build:
+
+```bash
+MKL_LIB=/cygdrive/c/PROGRA~2/Intel/oneAPI/mkl/latest/lib
+ls "$MKL_LIB"/mkl_intel_lp64.lib "$MKL_LIB"/mkl_sequential.lib "$MKL_LIB"/mkl_core.lib
+```
+
+Check that all three files exist before continuing. On systems with a different oneAPI location or no matching DOS short directory name, use the correct short path from `cygpath` instead. Some installations use a `lib/intel64` subdirectory.
 
 ```bash
 cd "$PETSC_DIR"
 
-python3 ./configure \
+/usr/bin/python3 ./configure \
   PETSC_ARCH=nompi-mkl-oneAPI-opt \
   --with-cc=icx \
   --with-cxx=icx \
@@ -220,19 +221,48 @@ python3 ./configure \
   --with-mpi=0 \
   --with-debugging=0 \
   --with-shared-libraries=0 \
-  --with-blaslapack-lib="-L$MKL_LIB mkl_intel_lp64.lib mkl_sequential.lib mkl_core.lib" \
+  --with-scalar-type=real \
+  --with-precision=double \
+  --with-64-bit-indices=0 \
+  --with-blaslapack-lib="$MKL_LIB/mkl_intel_lp64.lib $MKL_LIB/mkl_sequential.lib $MKL_LIB/mkl_core.lib" \
   COPTFLAGS="-O3" \
   CXXOPTFLAGS="-O3" \
-  FOPTFLAGS="-O3"
+  FOPTFLAGS="-O3 -fpscomp:logicals"
 
 export PETSC_ARCH=nompi-mkl-oneAPI-opt
 ```
 
-This explicit sequential MKL configuration is a recommended template; PETSc's MKL detection and Windows path handling can vary with the installed versions. Check the configuration summary, PETSc's generated library list, and the test results before proceeding.
+The configuration above uses general processor-independent optimization. No MKL Sparse BLAS disabling options were needed for the successful v3.26.2 Windows build.
 
-If the explicit library specification is not accepted by your PETSc version, try `--with-blaslapack-dir` pointing to the MKL installation root (in Cygwin path notation), in place of the entire `--with-blaslapack-lib` option. Inspect the resulting link line to determine which MKL libraries were selected.
+#### Optional: exact configuration used for the Arrow Lake benchmark
 
-The linked MKL libraries in Visual Studio must match the actual PETSc configuration. Do not combine sequential and threaded MKL libraries, or static and DLL import versions of the same implementation.
+For users with a compatible Intel Arrow Lake processor, the following is the exact configuration used in the successful native Windows PETSc 3.26.2 migration. Use the verified `MKL_LIB` from above.
+
+```bash
+cd "$PETSC_DIR"
+
+export PETSC_ARCH=nompi-oneAPI-arrowlake-s-mkl
+
+/usr/bin/python3 ./configure \
+  PETSC_ARCH=nompi-oneAPI-arrowlake-s-mkl \
+  --with-cc=icx \
+  --with-cxx=icx \
+  --with-fc=ifx \
+  --with-mpi=0 \
+  --with-debugging=0 \
+  --with-shared-libraries=0 \
+  --with-scalar-type=real \
+  --with-precision=double \
+  --with-64-bit-indices=0 \
+  --with-blaslapack-lib="$MKL_LIB/mkl_intel_lp64.lib $MKL_LIB/mkl_sequential.lib $MKL_LIB/mkl_core.lib" \
+  COPTFLAGS="-O3 -arch:ARROWLAKE-S" \
+  CXXOPTFLAGS="-O3 -arch:ARROWLAKE-S" \
+  FOPTFLAGS="-O3 -arch:ARROWLAKE-S -fpscomp:logicals"
+```
+
+Use this command **instead of** the general MKL configuration, not in addition to it, unless deliberately building multiple PETSc architectures. Do not use processor-specific flags for executables intended for other CPUs. In the successful CrunchFlow benchmark, the Visual Studio Release compiler options were `/arch:HASWELL /Qfma /Qftz- /fpscomp:logicals`; the PETSc library itself used the Arrow Lake configuration above.
+
+If an MKL library cannot be located, verify its path first. An alternative is PETSc's `--with-blaslapack-dir` option pointing to the MKL installation root, but check the resulting configuration for the selected interface and threading layer. Visual Studio must link the libraries corresponding to that PETSc build.
 
 ### C. Optional PETSc debugging build
 
@@ -241,7 +271,7 @@ Most users should choose an optimized PETSc library. However, developers investi
 ```bash
 cd "$PETSC_DIR"
 
-python3 ./configure \
+/usr/bin/python3 ./configure \
   PETSC_ARCH=nompi-oneAPI-dbg \
   --with-cc=icx \
   --with-cxx=icx \
@@ -249,7 +279,11 @@ python3 ./configure \
   --with-mpi=0 \
   --with-debugging=1 \
   --with-shared-libraries=0 \
-  --download-fblaslapack=1
+  --with-scalar-type=real \
+  --with-precision=double \
+  --with-64-bit-indices=0 \
+  --download-fblaslapack=1 \
+  FOPTFLAGS="-Od -fpscomp:logicals"
 
 export PETSC_ARCH=nompi-oneAPI-dbg
 ```
@@ -266,10 +300,12 @@ A debug CrunchFlow build can also be linked against the matching optimized PETSc
 | `--with-shared-libraries=0` | Native Windows static PETSc library for `ifx`. |
 | `--download-fblaslapack=1` | Download and build Fortran BLAS/LAPACK. |
 | `--with-blaslapack-lib` | Specify an existing BLAS/LAPACK implementation, such as MKL. |
-| `COPTFLAGS`, `CXXOPTFLAGS`, `FOPTFLAGS` | Compiler optimization flags. |
+| `--with-scalar-type=real`, `--with-precision=double`, `--with-64-bit-indices=0` | Real double-precision calculations and 32-bit indices. |
+| `COPTFLAGS`, `CXXOPTFLAGS`, `FOPTFLAGS` | Compiler optimization and other compiler flags. |
+| `-fpscomp:logicals` | Intel Fortran logical-value compatibility with PETSc's C interface on Windows. |
 | `PETSC_ARCH` | Unique name of this PETSc build. |
 
-The default PETSc real, double-precision scalar type and 32-bit PETSc integer indices are appropriate for the conventional CrunchFlow build.
+Use the specified real double-precision scalar type and 32-bit PETSc integer indices for the conventional CrunchFlow build. The MKL LP64 interface is consistent with this choice.
 
 The `-O3` settings are general optimized defaults. Avoid processor-specific optimization flags for binaries intended to run on a range of machines.
 
@@ -284,6 +320,11 @@ echo "$PETSC_DIR"
 echo "$PETSC_ARCH"
 
 make PETSC_DIR="$PETSC_DIR" PETSC_ARCH="$PETSC_ARCH" all
+```
+
+Wait for the build to finish successfully before running:
+
+```bash
 make PETSC_DIR="$PETSC_DIR" PETSC_ARCH="$PETSC_ARCH" check
 ```
 
@@ -313,14 +354,24 @@ Add or update these variables:
 | Variable | Example value |
 | --- | --- |
 | `ONEAPI_ROOT` | `C:\Program Files (x86)\Intel\oneAPI` |
-| `PETSC_DIR` | `C:\software\petsc` |
-| `PETSC_ARCH` | `nompi-oneAPI-opt` |
+| `PETSC_DIR` | `C:\software\petsc-3.26.2` |
+| `PETSC_ARCH` | `nompi-mkl-oneAPI-opt` |
 
-For Configuration B, set `PETSC_ARCH` to `nompi-mkl-oneAPI-opt` instead. For an existing PETSc installation, use its actual architecture name. Do not include quotes or trailing whitespace in these values.
+For Configuration A, use `nompi-oneAPI-opt`. If you used the tested Arrow Lake configuration, use `nompi-oneAPI-arrowlake-s-mkl`. For an existing PETSc installation, use its actual architecture name. Do not include quotes or trailing whitespace in these values.
 
 Make sure the oneAPI installation path and `PETSC_ARCH` match the actual installed directories.
 
 Restart Visual Studio and open a fresh terminal after changing Windows environment variables. A complete Windows restart is normally unnecessary.
+
+Verify the settings from a **new Windows PowerShell window**:
+
+```powershell
+echo $env:PETSC_DIR
+echo $env:PETSC_ARCH
+Test-Path "$env:PETSC_DIR\$env:PETSC_ARCH\lib\libpetsc.lib"
+```
+
+The final command should return `True`. Do not begin building CrunchFlow until these paths point to the intended PETSc version and architecture.
 
 ### Runtime DLLs and PATH
 
@@ -341,17 +392,20 @@ Clone the [CrunchFlow GitHub repository](https://github.com/CISteefel/CrunchTope
 ```powershell
 cd "$HOME\Documents"
 git clone https://github.com/CISteefel/CrunchTope.git
+cd CrunchTope
 ```
 
-If you have already cloned the source, use that checkout.
+If you already have a checkout compatible with PETSc v3.26.2, use that checkout instead. Before updating an existing checkout, commit or otherwise save any local modifications.
 
-Open the solution in:
+Open `Windows\CrunchTope.sln` from the **correct** repository directory. For example, from PowerShell in the repository directory:
 
-```text
-CrunchTope\Windows\CrunchTope.sln
+```powershell
+Start-Process .\Windows\CrunchTope.sln
 ```
 
-The repository includes a Visual Studio Intel Fortran project file, `CrunchTope.vfproj`, with the list of source files and compiler/linker settings. Use this existing project rather than creating a new one from scratch.
+If you maintain more than one checkout, inspect the full path in Visual Studio's recent-solutions list. The solution files can have the same name even though they contain different versions of the code. Opening an older CrunchFlow project against the new PETSc installation can cause incompatibilities; verify the intended solution and library first if a build fails.
+
+The repository includes a Visual Studio Intel Fortran project file, `CrunchTope.vfproj`, with the list of source files and compiler/linker settings. Use the updated project rather than creating a new one from scratch. The Navier–Stokes routines `PressureNS.F90` and `velocalcNS.F90` are not part of this build.
 
 ### Configuration Manager
 
@@ -378,10 +432,10 @@ In **Configuration Properties > Debugging**, the following fields control how Vi
 
 | Field | Recommended setting |
 | --- | --- |
-| Command | The executable built by the selected configuration; use `$(TargetPath)` if supported by the Intel Fortran property page, or browse to the actual executable. |
+| Command | `$(TargetPath)` — launches the executable built by the selected project and configuration. |
 | Command Arguments | Leave blank unless a specific run requires arguments. |
 | Working Directory | Full path to the CrunchFlow exercise or simulation directory. |
-| Environment | Leave blank for the standard or sequential MKL build; set runtime variables here when needed. |
+| Environment | Blank, or `MKL_NUM_THREADS=1` for consistent serial benchmarking if threaded MKL is present. |
 | Merge Environment | Yes, so the launched executable inherits the existing environment. |
 | Attach | No, for normal execution. |
 | Debugger Type | Native Only. |
@@ -401,7 +455,7 @@ Select the directory for your own calculation, rather than the executable's outp
 MKL_NUM_THREADS=1
 ```
 
-This variable is useful only if you have deliberately built PETSc with multithreaded MKL. For the two recommended production configurations in this guide (downloaded BLAS/LAPACK or sequential MKL), leave this field blank unless another runtime variable is needed.
+This variable limits threaded MKL operations when applicable; it is not required by downloaded BLAS/LAPACK or sequential MKL. The working directory determines where files are written: use separate exercise copies if comparing multiple executables so that results are not overwritten.
 
 These debugging settings are local to the Visual Studio launch; they do not automatically apply when the executable is run from an unrelated terminal. Avoid committing personal simulation paths in shared project settings.
 
@@ -433,15 +487,31 @@ These paths locate CrunchFlow's generated module files, PETSc's configuration-sp
 
 The PETSc include roots normally suffice for includes such as `petsc/finclude/petsc.h`. If the compiler reports that a specific PETSc header is missing, check its location and the actual include directives; add `$(PETSC_DIR)\include\petsc\finclude` or `$(PETSC_DIR)\include\petsc\mpiuni` only if required by a direct include. MPIUNI is PETSc's own serial MPI compatibility layer, not an external MPI installation.
 
-Do not add library directories or PETSc build-configuration directories here. MKL and external MPI headers are not needed for the standard standalone CrunchFlow build.
+These entries are a starting point for a clean serial build. Additional library directories belong in the Linker settings, not the Fortran include list. Avoid adding unrelated MKL or external MPI headers unless a source file actually requires them. If the existing project already builds, verify any path simplification with a clean rebuild.
 
 ### Fortran > Preprocessor
 
 Set **Preprocess Source File** to **Yes (/fpp)**. This is necessary for preprocessing the PETSc Fortran include directives in CrunchFlow.
 
+### Fortran > Command Line
+
+In **Configuration Properties > Fortran > Command Line > Additional Options**, verify that both **Debug | x64** and **Release | x64** include:
+
+```text
+/fpscomp:logicals
+```
+
+This option is essential for compatibility with the newer PETSc Fortran logical representation. Retain any other options required by the chosen configuration. For example, the tested Release configuration used:
+
+```text
+/arch:HASWELL /Qfma /Qftz- /fpscomp:logicals
+```
+
+The processor-specific option is optional and must suit the target processor. The Debug configuration need not inherit Release optimization flags. The logical compatibility flag is a Fortran compiler option, not a linker option.
+
 ### Fortran > Floating Point
 
-Use consistent floating-point settings in Debug and Release:
+For numerical consistency, these are recommended settings for both Debug and Release (the tested Release build used the precise model):
 
 | Property | Recommended setting |
 | --- | --- |
@@ -461,7 +531,7 @@ For production simulations, disable expensive runtime checking after verifying c
 
 ### Fortran > Libraries
 
-Set **Use Intel Math Kernel Library** to **No** (disabled) for the configurations in this guide. PETSc is linked to either the downloaded BLAS/LAPACK libraries or the appropriate MKL libraries explicitly through Linker > Input.
+For a clean serial configuration, set **Use Intel Math Kernel Library** to **No** and specify PETSc's actual BLAS/LAPACK dependencies explicitly under Linker > Input. This avoids introducing an additional, conflicting MKL implementation. The existing project may already contain other settings; review them against the actual PETSc link configuration before changing them.
 
 Keep the Intel Fortran runtime-library settings compatible with the PETSc build. Do not change the runtime selection or ignore default libraries merely to suppress a linker error.
 
@@ -511,7 +581,7 @@ Verify the downloaded library filenames under `$(PETSC_DIR)\$(PETSC_ARCH)\lib` a
 libpetsc.lib Advapi32.lib Gdi32.lib User32.lib Kernel32.lib Ws2_32.lib mkl_intel_lp64.lib mkl_sequential.lib mkl_core.lib
 ```
 
-This corresponds to the recommended explicit MKL configuration in Section 4. No external Intel MPI or OpenMP library is required by that sequential BLAS/LAPACK configuration. If another component of your actual build requires a runtime library, follow its documented dependencies.
+This is the intended clean sequential MKL dependency list for the configuration in Section 4. The serial PETSc build does not itself require external Intel MPI or threaded MKL. The project used in the successful native Windows benchmark retained additional existing library entries; the minimal list above has not been independently re-tested on that project. Verify the generated PETSc link line and perform a clean rebuild when simplifying the project. Retain any additional runtime or system library that is actually required.
 
 Use only one BLAS/LAPACK implementation. Do not combine downloaded BLAS/LAPACK and MKL, or sequential and threaded MKL. If PETSc was configured with MKL DLL import libraries instead of static libraries, match that choice and make the required DLLs available at runtime.
 
@@ -569,7 +639,9 @@ CrunchTope - 0 error(s), 0 warning(s)
 
 Repeat **Build Solution** without changes to confirm that the project is up to date. Subsequent ordinary builds should compile or link only when necessary.
 
-The resulting executable is normally located under:
+If Visual Studio itself closes during a build, first verify that the correct solution was opened and that its project and PETSc versions match. A successful native Windows build was obtained after switching from the older project to the upgraded checkout. If an IDE crash persists, inspect Windows Reliability Monitor (`perfmon /rel`) or the Windows Application event log. Do not confuse a crash of Visual Studio's project integration with a stack overflow in the CrunchFlow executable; increasing the application's stack reserve does not enlarge Visual Studio's own stack.
+
+The resulting executable is normally located under the selected repository's `Windows\x64` directory. For example, for a checkout named `CrunchTope`:
 
 ```text
 CrunchTope\Windows\x64\Release\CrunchTope.exe
@@ -638,6 +710,7 @@ This level includes calcite, gibbsite, gypsum, ferrihydrite, and jarosite.
 
 - [PETSc installation on Microsoft Windows](https://petsc.org/release/install/windows/)
 - [PETSc configuration and installation](https://petsc.org/release/install/install/)
+- [PETSc Fortran interface changes in 3.24](https://petsc.org/release/changes/324/)
 - [Intel oneAPI Toolkit](https://www.intel.com/content/www/us/en/developer/tools/oneapi/oneapi-toolkit.html)
 - [Intel oneMKL Windows developer guide](https://www.intel.com/content/www/us/en/docs/onemkl/developer-guide-windows/)
 - [Microsoft Visual Studio](https://visualstudio.microsoft.com/downloads/)
