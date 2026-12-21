@@ -1,5 +1,15 @@
 # Installing PETSc and CrunchFlow on Linux and UNIX (macOS)
 
+> **Recommended installation for Linux and Unix users**
+>
+> CrunchFlow has been updated to support PETSc v3.26.2.
+> New Linux and Ubuntu/WSL users are encouraged to use the
+> [updated Linux and Unix installation instructions](https://github.com/CISteefel/CrunchTope/blob/petsc-upgrade/docs/installation/LinuxUnix_Installation.md)
+> on the `petsc-upgrade` branch.
+>
+> Native Windows users should continue using the `master` branch
+> and the existing Windows installation instructions.
+
 These instructions describe how to build CrunchFlow from source on native Linux (for example, Ubuntu), Ubuntu under Windows Subsystem for Linux (WSL), and macOS. Native Windows installation is covered separately.
 
 CrunchFlow uses PETSc to solve the linear systems arising from reactive-transport calculations. The configurations below build PETSc and CrunchFlow for serial execution, without requiring an external MPI installation.
