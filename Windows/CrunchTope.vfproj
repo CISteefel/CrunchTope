@@ -298,8 +298,8 @@
 			<File RelativePath="..\Source\readFileName.F90"/>
 			<File RelativePath="..\Source\ReadFileNameOnly.F90"/>
 			<File RelativePath="..\Source\ReadFlow.F90"/>
-			<File RelativePath="..\Source\ReadFlowField.F90"/>
-			<File RelativePath="..\Source\readModFlowParameters.F90"/>
+			<File RelativePath="..\Source\readModFlowParameters.F90">
+			</File>
 			<File RelativePath="..\Source\readModFlowStress.F90"/>
 			<File RelativePath="..\Source\ReadPressureCondition.F90"/>
 			<File RelativePath="..\Source\readRecharge.F90"/>
@@ -367,8 +367,8 @@
 			<File RelativePath="..\Source\units_timeOutput.F90"/>
 			<File RelativePath="..\Source\UpdateExchanger.F90"/>
 			<File RelativePath="..\Source\velocalc.F90"/>
-			<File RelativePath="..\Source\velocalcNS.F90"/>
-			<File RelativePath="..\Source\WaterReacted.F90"/>
+			<File RelativePath="..\Source\WaterReacted.F90">
+			</File>
 			<File RelativePath="..\Source\WaterReactedNodeByNode.F90"/>
 			<File RelativePath="..\Source\xmass.F90"/>
 			<File RelativePath="..\Source\xmassNodeByNode.F90"/>

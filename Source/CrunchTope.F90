@@ -1077,11 +1077,11 @@ IF (CalculateFlow) THEN
     END FORALL
   
 
-    IF (NavierStokes) THEN
-      CALL velocalcNS(nx,ny,nz,delt)
-    ELSE
-      CALL velocalc(nx,ny,nz)
-    END IF
+IF (NavierStokes) THEN
+  ERROR STOP "Navier-Stokes option is not supported in this version of CrunchFlow."
+ELSE
+  CALL velocalc(nx,ny,nz)
+END IF
   
   END IF ! Pressure-only equilibration option
 
@@ -1635,11 +1635,11 @@ DO WHILE (nn <= nend)
           pres(jx,jy,jz) = XvecCrunchP((jz-1)*nx*ny + (jy-1)*nx + jx - 1)
         END FORALL
 
-        IF (NavierStokes) THEN
-            CALL velocalcNS(nx,ny,nz,delt)
-        ELSE
-            CALL velocalc(nx,ny,nz)
-        END IF
+IF (NavierStokes) THEN
+  ERROR STOP "Navier-Stokes option is not supported in this version of CrunchFlow."
+ELSE
+  CALL velocalc(nx,ny,nz)
+END IF
         
         END If flow_solver_if_time
           
