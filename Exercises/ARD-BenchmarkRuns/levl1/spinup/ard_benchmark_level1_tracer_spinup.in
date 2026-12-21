@@ -3,7 +3,7 @@ ARD Level 1 Richards flow spinup with passive tracer
 END
 
 DATABASE
-datacom.dbs
+../ard-benchmark-input-database-file-crunchflow.dbs
 END
 
 RUNTIME
@@ -90,7 +90,7 @@ permeability_z          0.0       default
 gravity                 0.0 90.0 90.0 up
 Richards                true
 Richards_steady         false
-read_richards_ic_file ard_benchmark_level1_head.dat SingleColumn
+read_richards_ic_file   ard_benchmark_level1_spinup_10yr_head.dat  SingleColumn
 Richards_print          false
 hydraulic_function      VGM
 psi_is_head             true
