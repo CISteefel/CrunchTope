@@ -21,15 +21,21 @@ CrunchFlow is reactive transport software developed by Carl I. Steefel, Toshiyuk
 
 ### News and Updates
 
-Newly added are capabilities for 1D and 2D fully transient unsaturated flow based on the Richards equation (courtesy Toshi Bandai).  Check out Ex13UnsaturatedFlow, Ex14UnsaturatedFlow_evaporation, Ex15UnsaturatedFlow_transient, and Ex16UnsaturatedFlow2D. The most recent addition is a fully coupled Richards flow and reactive transport exercise on acid rock drainage (ARD) based on Mayer et al (2015). This last exercise also includes a comparison with the analytical solution for gas diffusion PFLOTRAN (lvl0). Then one can find three different treatments of the ARD problem:  lvl1, lvl2, and lvl3.
+#### New release -- CrunchFlow v4.1 
+
+CrunchFlow v4.1 was released on December 21, 2026. The release notes can be found here:  https://github.com/CISteefel/CrunchTope/releases/tag/v4.1. There is now no need to point to legacy branches of PETSC -- the current release of CrunchFlow/CrunchTope is compatible with the latest release of PETSC_3.26.2.
+
+#### Richards flow and reactive transport
+
+Newly added are capabilities for 1D and 2D fully transient unsaturated flow based on the Richards equation (courtesy Toshi Bandai).  Check out Ex13UnsaturatedFlow, Ex14UnsaturatedFlow_evaporation, Ex15UnsaturatedFlow_transient, and Ex16UnsaturatedFlow2D. The most recent addition is a fully coupled Richards flow and reactive transport exercise on acid rock drainage (ARD) based on Mayer et al (2015). This last exercise also includes a comparison with the analytical solution for gas diffusion (lvl0). Also included are three different treatments of the ARD problem:  lvl1, lvl2, and lvl3, with comparisons to the results provided by PFLOTRAN and ToughReact.
 
 ## Tip of the Day
 
-For those wanting to run CrunchFlow directly from Visual Studio, the easiest way to change from one input directory to another is by going to *Configuration Properties/Debugging/Working Directory* and copying and pasting the directory (AKA folder location) from Windows.  This way, Visual Studio will look for your input files there and also write the output files to the same directory.
+For those wanting to run CrunchFlow directly from Visual Studio, the easiest way to change from one input directory to another is by going to *Configuration Properties/Debugging/Working Directory* and copying and pasting the directory from Windows.  This way, Visual Studio will look for your input files there and also write the output files to the same directory.
 
 ### Installation
 
-The recommended PETSc version for building CrunchFlow from source is **v3.26.2**. The updated Fortran interfaces have been tested with GNU and Intel oneAPI on Ubuntu/WSL and with Intel oneAPI/MKL on native Windows. Native macOS validation is still pending.
+The recommended PETSc version for building CrunchFlow from source is **v3.26.2**. The updated Fortran interfaces have been tested with GNU and Intel oneAPI on Ubuntu/WSL and with Intel oneAPI/MKL on native Windows. Preliminary native macOS validation has also been completed, with good performance results using the GNU compilers.
 
 #### Windows
 
