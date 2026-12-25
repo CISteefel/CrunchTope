@@ -42,35 +42,183 @@
 
 MODULE GasMixtureEOS
 
-! Development scaffold: multiphase-thermal branch.
-! No numerical implementation or public interfaces are provided yet.
+  USE crunchtype, ONLY: DP, I4B
+  USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
+  IMPLICIT NONE
+  PRIVATE
 
-! Responsibility:
-!   Evaluate the thermodynamic properties of a single mixed gas or other
-!   non-aqueous fluid phase, independent of the aqueous chemistry.
-!
-! Planned contents:
-!   - General gas species list and mole fractions y_j (sum = 1).
-!   - Start with ideal-mixture molar density eta_g = p_g/(R*T),
-!     fugacity coefficients of unity and f_j = y_j*p_g.
-!   - Extend to a validated nonideal mixture EOS (candidate: Peng-Robinson),
-!     including mixing rules, binary interaction data and root selection.
-!   - Compute compressibility factor Z, eta_g, fugacity coefficients,
-!     mass density using mixture molar mass, and consistent derivatives.
-!   - Expose the EOS evaluations needed for nonideal phase-stability tests.
-!   - Handle H2, CO2, H2S, CH4, H2O and other species through data,
-!     not separate gas-specific flow equations.
-!
-! Use absolute pressure in Pa, temperature in K and SI molar quantities.
-! A second non-aqueous phase (e.g. separate CO2 liquid and vapor) is deferred.
+  ! One gas/non-aqueous phase, with any number of molecular species.
+  ! This module evaluates a specified P,T,y state; it does NOT solve phase
+  ! equilibrium or assign gas saturation. No aqueous activity corrections.
+  ! Pressure: absolute Pa. Temperature: K. Molecular masses: kg/mol.
+  ! Concentrations: mol/m**3 of GAS, not of pore or bulk volume.
+  ! Fugacities: Pa; LnPhi is the natural log of the fugacity coefficient.
+  !
+  ! The ideal gas implementation is a development reference, not a
+  ! high-pressure geothermal EOS. The Peng-Robinson selector is reserved;
+  ! until implemented, requesting it returns GasEOSUnsupported.
 
-! Use the existing CrunchFlow kinds (DP, I4B from crunchtype) when
-! declarations are introduced. Add USE statements as needed.
+  REAL(DP), PARAMETER, PUBLIC :: GasConstantSI = 8.31446261815324_DP
+  REAL(DP), PARAMETER :: CompositionTolerance = 1.0E-10_DP
 
-IMPLICIT NONE
-PRIVATE
+  INTEGER(I4B), PARAMETER, PUBLIC :: GasEOSIdeal = 1
+  INTEGER(I4B), PARAMETER, PUBLIC :: GasEOSPengRobinson = 2
+  INTEGER(I4B), PARAMETER, PUBLIC :: GasEOSOK = 0
+  INTEGER(I4B), PARAMETER, PUBLIC :: GasEOSUnsupported = 1
+  INTEGER(I4B), PARAMETER, PUBLIC :: GasEOSInvalidState = 2
+  INTEGER(I4B), PARAMETER, PUBLIC :: GasEOSInvalidSize = 3
+  INTEGER(I4B), PARAMETER, PUBLIC :: GasEOSInvalidDirection = 4
+  INTEGER(I4B), PARAMETER, PUBLIC :: GasEOSOutOfRange = 5
 
-! TODO: Add types, constants and explicitly PUBLIC interfaces here.
-! TODO: Add CONTAINS and module procedures when implemented.
+  TYPE, PUBLIC :: GasMixtureProperties
+     REAL(DP) :: CompressibilityFactor = 0.0_DP  ! Z, dimensionless
+     REAL(DP) :: MolarDensity = 0.0_DP           ! mol/m**3
+     REAL(DP) :: MassDensity = 0.0_DP            ! kg/m**3
+     REAL(DP) :: MixtureMolarMass = 0.0_DP       ! kg/mol
+  END TYPE GasMixtureProperties
+
+  TYPE, PUBLIC :: GasMixtureDifferential
+     REAL(DP) :: dCompressibilityFactor = 0.0_DP
+     REAL(DP) :: dMolarDensity = 0.0_DP
+     REAL(DP) :: dMassDensity = 0.0_DP
+     REAL(DP) :: dMixtureMolarMass = 0.0_DP
+  END TYPE GasMixtureDifferential
+
+  PUBLIC :: EvaluateGasMixtureEOS
+  PUBLIC :: EvaluateGasEOSDirectionalDerivative
+
+CONTAINS
+
+  PURE SUBROUTINE EvaluateGasMixtureEOS(Model, PressureAbsPa, TemperatureK, &
+      MoleFraction, MolarMassKgMol, Properties, LnPhi, FugacityPa, &
+      SpeciesMolM3, ierr)
+
+    INTEGER(I4B), INTENT(IN) :: Model
+    REAL(DP), INTENT(IN) :: PressureAbsPa, TemperatureK
+    REAL(DP), INTENT(IN) :: MoleFraction(:), MolarMassKgMol(:)
+    TYPE(GasMixtureProperties), INTENT(OUT) :: Properties
+    REAL(DP), INTENT(OUT) :: LnPhi(:), FugacityPa(:), SpeciesMolM3(:)
+    INTEGER(I4B), INTENT(OUT) :: ierr
+
+    INTEGER :: n
+    REAL(DP) :: logEta, eta, mixtureMass, logRho
+
+    Properties = GasMixtureProperties()
+    LnPhi = 0.0_DP
+    FugacityPa = 0.0_DP
+    SpeciesMolM3 = 0.0_DP
+
+    ierr = GasEOSUnsupported
+    IF (Model /= GasEOSIdeal) RETURN
+
+    ierr = GasEOSInvalidSize
+    n = SIZE(MoleFraction)
+    IF (n < 1 .OR. SIZE(MolarMassKgMol) /= n .OR. &
+        SIZE(LnPhi) /= n .OR. SIZE(FugacityPa) /= n .OR. &
+        SIZE(SpeciesMolM3) /= n) RETURN
+
+    ierr = GasEOSInvalidState
+    ! Separate finite checks from comparisons: Fortran does not guarantee
+    ! short-circuit evaluation of logical expressions.
+    IF (.NOT. IEEE_IS_FINITE(PressureAbsPa)) RETURN
+    IF (.NOT. IEEE_IS_FINITE(TemperatureK)) RETURN
+    IF (.NOT. ALL(IEEE_IS_FINITE(MoleFraction))) RETURN
+    IF (.NOT. ALL(IEEE_IS_FINITE(MolarMassKgMol))) RETURN
+    IF (PressureAbsPa <= 0.0_DP .OR. TemperatureK <= 0.0_DP) RETURN
+    IF (ANY(MolarMassKgMol <= 0.0_DP)) RETURN
+    IF (ANY(MoleFraction < 0.0_DP) .OR. ANY(MoleFraction > 1.0_DP)) RETURN
+    ! Do NOT silently normalize the composition: that would change the
+    ! derivative of the EOS. The caller supplies a normalized composition.
+    IF (ABS(SUM(MoleFraction)-1.0_DP) > CompositionTolerance) RETURN
+
+    ! No numerical iteration is needed for the ideal model.
+    ! Use logarithmic range tests before forming densities.
+    ierr = GasEOSOutOfRange
+    logEta = LOG(PressureAbsPa) - LOG(GasConstantSI) - LOG(TemperatureK)
+    IF (logEta <= LOG(TINY(1.0_DP)) .OR. &
+        logEta >= LOG(HUGE(1.0_DP))-1.0E-10_DP) RETURN
+    eta = EXP(logEta)
+    ! Physically relevant molecular masses are far below the upper bound.
+    ! Reject extreme values before forming a weighted sum.
+    IF (MAXVAL(MolarMassKgMol) > HUGE(1.0_DP)/2.0_DP) RETURN
+    mixtureMass = DOT_PRODUCT(MoleFraction,MolarMassKgMol)
+    IF (mixtureMass <= 0.0_DP) RETURN
+    logRho = LOG(eta) + LOG(mixtureMass)
+    IF (logRho <= LOG(TINY(1.0_DP)) .OR. &
+        logRho >= LOG(HUGE(1.0_DP))-1.0E-10_DP) RETURN
+
+    Properties%CompressibilityFactor = 1.0_DP
+    Properties%MolarDensity = eta
+    Properties%MixtureMolarMass = mixtureMass
+    Properties%MassDensity = eta*mixtureMass
+    ! LnPhi(:) = 0, as initialized above; no log(y) at y=0.
+    FugacityPa = PressureAbsPa*MoleFraction
+    SpeciesMolM3 = eta*MoleFraction
+    ierr = GasEOSOK
+
+  END SUBROUTINE EvaluateGasMixtureEOS
+
+  PURE SUBROUTINE EvaluateGasEOSDirectionalDerivative(Model, PressureAbsPa, &
+      TemperatureK, MoleFraction, MolarMassKgMol, dPressurePa, dTemperatureK, &
+      dMoleFraction, Differential, dLnPhi, dFugacityPa, dSpeciesMolM3, ierr)
+
+    ! Analytic first differential: for a scalar perturbation h, use
+    ! P(h)=P+h*dPressurePa, T(h)=T+h*dTemperatureK,
+    ! y(h)=y+h*dMoleFraction, with SUM(dMoleFraction)=0.
+    ! This interface lets PhaseEquilibrium apply the chain rule from
+    ! chemistry primaries without selecting a dependent gas species here.
+    ! At the simplex boundary, only physically feasible directions may
+    ! be used for finite-difference comparisons (one-sided as necessary).
+    ! Directions are intended to be finite, physically scaled perturbations.
+    !
+    ! The EOS composition derivatives are partial state-space derivatives,
+    ! NOT the complete equilibrium/transport Jacobian.
+
+    INTEGER(I4B), INTENT(IN) :: Model
+    REAL(DP), INTENT(IN) :: PressureAbsPa, TemperatureK
+    REAL(DP), INTENT(IN) :: MoleFraction(:), MolarMassKgMol(:)
+    REAL(DP), INTENT(IN) :: dPressurePa, dTemperatureK, dMoleFraction(:)
+    TYPE(GasMixtureDifferential), INTENT(OUT) :: Differential
+    REAL(DP), INTENT(OUT) :: dLnPhi(:), dFugacityPa(:), dSpeciesMolM3(:)
+    INTEGER(I4B), INTENT(OUT) :: ierr
+
+    TYPE(GasMixtureProperties) :: Properties
+    REAL(DP) :: lnPhiWork(SIZE(MoleFraction)), fWork(SIZE(MoleFraction))
+    REAL(DP) :: cWork(SIZE(MoleFraction)), directionScale
+    INTEGER :: n
+
+    Differential = GasMixtureDifferential()
+    dLnPhi = 0.0_DP
+    dFugacityPa = 0.0_DP
+    dSpeciesMolM3 = 0.0_DP
+
+    CALL EvaluateGasMixtureEOS(Model, PressureAbsPa, TemperatureK, &
+        MoleFraction, MolarMassKgMol, Properties, lnPhiWork, fWork, cWork, ierr)
+    IF (ierr /= GasEOSOK) RETURN
+
+    ierr = GasEOSInvalidSize
+    n = SIZE(MoleFraction)
+    IF (SIZE(dMoleFraction) /= n .OR. SIZE(dLnPhi) /= n .OR. &
+        SIZE(dFugacityPa) /= n .OR. SIZE(dSpeciesMolM3) /= n) RETURN
+    ierr = GasEOSInvalidDirection
+    IF (.NOT. IEEE_IS_FINITE(dPressurePa)) RETURN
+    IF (.NOT. IEEE_IS_FINITE(dTemperatureK)) RETURN
+    IF (.NOT. ALL(IEEE_IS_FINITE(dMoleFraction))) RETURN
+    directionScale = MAX(1.0_DP, MAXVAL(ABS(dMoleFraction)))
+    IF (ABS(SUM(dMoleFraction/directionScale)) > CompositionTolerance) RETURN
+
+    Differential%dMolarDensity = Properties%MolarDensity * &
+        (dPressurePa/PressureAbsPa - dTemperatureK/TemperatureK)
+    Differential%dMixtureMolarMass = DOT_PRODUCT(dMoleFraction,MolarMassKgMol)
+    Differential%dMassDensity = Properties%MixtureMolarMass*Differential%dMolarDensity + &
+        Properties%MolarDensity*Differential%dMixtureMolarMass
+    dFugacityPa = dPressurePa*MoleFraction + PressureAbsPa*dMoleFraction
+    dSpeciesMolM3 = Differential%dMolarDensity*MoleFraction + &
+        Properties%MolarDensity*dMoleFraction
+    ! dZ = 0 and dLnPhi = 0 as initialized above.
+
+    ierr = GasEOSOK
+
+  END SUBROUTINE EvaluateGasEOSDirectionalDerivative
 
 END MODULE GasMixtureEOS
