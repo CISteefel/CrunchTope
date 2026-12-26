@@ -70,6 +70,11 @@ USE isotope
 USE Richards_module
 USE hydraulic_function_module
 USE read_richards_module
+#ifndef ALQUIMIA
+USE MultiphaseReaderCapture, ONLY: ResetMultiphaseReaderCapture, CaptureMultiphaseReaderInput, &
+    WriteMultiphaseReaderAudit
+USE MultiphaseLegacyInput, ONLY: LegacyInputDiagnostic, LegacyInputOK
+#endif
 
 IMPLICIT NONE
 
@@ -3136,6 +3141,20 @@ unitsflag = 1
 
 SaturationCond = FixSaturation
 
+#ifndef ALQUIMIA
+! Read the multiphase selection before geochemical conditions are parsed.
+! The original flow block is read again later for the remaining keywords.
+CALL ResetMultiphaseReaderCapture()
+MultiphaseFlow = .FALSE.
+section = 'flow'
+CALL readblock(nin,nout,section,found,ncount)
+IF (found) THEN
+  parchar = 'multiphase_flow'
+  parfind = ' '
+  CALL read_logical(nout,lchar,parchar,parfind,MultiphaseFlow)
+END IF
+#endif
+
 CALL find_condition(nin,nout,found,phfound,ncomp,     &
     nspec,nrct,nkin,ngas,nexchange,nsurf,ndecay,      &
       ph,guessph,constraint,nchem,unitsflag,jpor,     &
@@ -3364,6 +3383,33 @@ END IF
 
 ! skip what follows if alquimia is defined
 #ifndef ALQUIMIA
+
+IF (MultiphaseFlow) THEN
+  BLOCK
+    TYPE(LegacyInputDiagnostic) :: mpDiagnostic
+    INTEGER(I4B) :: mpStatus
+    LOGICAL(LGT) :: mpUnsupported
+    mpUnsupported = nexchange>0 .OR. nexch_sec>0 .OR. nsurf>0 .OR. nsurf_sec>0 .OR. &
+         npot>0 .OR. ndecay>0 .OR. Duan .OR. Duan2006 .OR. SaltCreep .OR. pest .OR. &
+         ANY(IsotopeMineralRare) .OR. ANY(IsotopeMineralCommon) .OR. &
+         ANY(IsotopePrimaryRare) .OR. ANY(IsotopePrimaryCommon)
+    CALL CaptureMultiphaseReaderInput(guess(:ncomp,:nchem),ctot(:ncomp,:nchem), &
+         itype(:ncomp,:nchem),ncon(:ncomp,:nchem),unitsflag(:nchem),gaspp(:ncomp,:nchem), &
+         ph(:nchem),ulab(:ncomp),condlabel(:nchem),mpUnsupported,mpDiagnostic,mpStatus)
+    IF (mpStatus/=LegacyInputOK) THEN
+      WRITE(*,*) 'Multiphase reader status:',mpStatus, ' stage: ',TRIM(mpDiagnostic%FailedStage)
+      WRITE(*,*) 'Condition: ',mpDiagnostic%Condition, ' component: ',mpDiagnostic%Component
+      ERROR STOP 'Multiphase reader capture failed.'
+    END IF
+    CALL WriteMultiphaseReaderAudit('multiphase-conditions.tsv',mpStatus)
+    IF (mpStatus/=LegacyInputOK) ERROR STOP 'Cannot create multiphase-conditions.tsv (use a fresh directory).'
+    WRITE(*,*) 'MULTIPHASE READER CAPTURE COMPLETE'
+    WRITE(*,*) 'Conditions:',nchem,' components:',ncomp,' gas species:',ngas
+    WRITE(*,*) 'Audit: multiphase-conditions.tsv'
+    ! Deliberately nonzero status: no simulation has been performed.
+    ERROR STOP 'Multiphase solver dispatch is not yet enabled.'
+  END BLOCK
+END IF
 
 !     ********SPECIATION OF GEOCHEMICAL CONDITIONS******
 
@@ -6351,11 +6397,13 @@ IF (found) THEN
   WRITE(*,*) ' Flow block found'
 END IF
 
+#ifdef ALQUIMIA
 parchar = 'multiphase_flow'
 parfind = ' '
 MultiphaseFlow = .FALSE.
 
 CALL read_logical(nout,lchar,parchar,parfind,MultiphaseFlow)
+#endif
 
 IF (MultiphaseFlow) THEN
   ERROR STOP "Multiphase solver integration is not yet complete."

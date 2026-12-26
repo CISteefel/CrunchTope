@@ -53,6 +53,9 @@ USE mineral
 USE medium
 USE temperature
 USE Runtime, ONLY: SkipAdjust
+#ifndef ALQUIMIA
+USE flow, ONLY: MultiphaseFlow
+#endif
 
 IMPLICIT NONE
 
@@ -320,6 +323,14 @@ IF (found) THEN
 
    CALL units_concentration(nout,unitsflag,nchem,labeltemp,lcond)
    LegacyConditionInputUnits(nchem) = unitsflag(nchem)
+#ifndef ALQUIMIA
+   ! The legacy molarity path later changes unitsflag to 1. Reject
+   ! unsupported original units before any concentration conversions.
+   IF (MultiphaseFlow .AND. unitsflag(nchem)/=1) THEN
+     WRITE(*,*) 'Multiphase condition requires original mol/kg input: ',TRIM(labeltemp)
+     ERROR STOP 'Unsupported concentration units in multiphase input.'
+   END IF
+#endif
   
   DO i = 1,ncomp     ! Cycle through primary species list
     

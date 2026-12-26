@@ -30,6 +30,45 @@ SOURCEF = \
           NanoCrystal.F90\
           richards.F90\
           read_richards.F90\
+          CapillaryProperties.F90\
+          GasMixtureEOS.F90\
+          MultiphaseAqueousChemistry.F90\
+          MultiphasePETSc.F90\
+          MultiphaseReactionKinetics.F90\
+          MultiphaseResidual.F90\
+          MultiphaseState.F90\
+          MultiphaseThermochemistry.F90\
+          FluidProperties.F90\
+          PhaseEquilibrium.F90\
+          MultiphaseFlux.F90\
+          ThermalProperties.F90\
+          MultiphaseDiffusion.F90\
+          EnergyBalance.F90\
+          MultiphaseJacobian.F90\
+          SolveMultiphase.F90\
+          MultiphaseThermalJacobian.F90\
+          MultiphaseCellChemistry.F90\
+          InitializeMultiphaseChemistry.F90\
+          InitializeMultiphaseMaterials.F90\
+          MulticomponentDiffusion.F90\
+          MultiphaseBoundaryConditions.F90\
+          MultiphaseCellReactions.F90\
+          MultiphaseAqueousKinetics.F90\
+          MultiphaseLegacyInput.F90\
+          MultiphaseReaderCapture.F90\
+          AssembleMultiphase.F90\
+          InitializeMultiphase.F90\
+          MultiphaseGridSolver.F90\
+          MultiphaseLegacyAqueousKinetics.F90\
+          MultiphaseLegacyKinetics.F90\
+          InitializeMultiphaseGrid.F90\
+          MultiphaseLegacyMineralBridge.F90\
+          MultiphaseTimeStepper.F90\
+          MultiphaseDriver.F90\
+          MultiphaseLegacyBoundaries.F90\
+          MultiphaseOutput.F90\
+          MultiphaseRestart.F90\
+          MultiphaseApplication.F90\
           CrunchTopeDriver.F90\
           CrunchTope.F90\
           AllocateALL.F90\
@@ -368,6 +407,45 @@ OBJSF  =  crunchtype.o\
           NanoCrystal.o\
           richards.o\
           read_richards.o\
+          CapillaryProperties.o\
+          GasMixtureEOS.o\
+          MultiphaseAqueousChemistry.o\
+          MultiphasePETSc.o\
+          MultiphaseReactionKinetics.o\
+          MultiphaseResidual.o\
+          MultiphaseState.o\
+          MultiphaseThermochemistry.o\
+          FluidProperties.o\
+          PhaseEquilibrium.o\
+          MultiphaseFlux.o\
+          ThermalProperties.o\
+          MultiphaseDiffusion.o\
+          EnergyBalance.o\
+          MultiphaseJacobian.o\
+          SolveMultiphase.o\
+          MultiphaseThermalJacobian.o\
+          MultiphaseCellChemistry.o\
+          InitializeMultiphaseChemistry.o\
+          InitializeMultiphaseMaterials.o\
+          MulticomponentDiffusion.o\
+          MultiphaseBoundaryConditions.o\
+          MultiphaseCellReactions.o\
+          MultiphaseAqueousKinetics.o\
+          MultiphaseLegacyInput.o\
+          MultiphaseReaderCapture.o\
+          AssembleMultiphase.o\
+          InitializeMultiphase.o\
+          MultiphaseGridSolver.o\
+          MultiphaseLegacyAqueousKinetics.o\
+          MultiphaseLegacyKinetics.o\
+          InitializeMultiphaseGrid.o\
+          MultiphaseLegacyMineralBridge.o\
+          MultiphaseTimeStepper.o\
+          MultiphaseDriver.o\
+          MultiphaseLegacyBoundaries.o\
+          MultiphaseOutput.o\
+          MultiphaseRestart.o\
+          MultiphaseApplication.o\
           CrunchTopeDriver.o\
           CrunchTope.o\
           AllocateOS3D.o\
@@ -689,6 +767,71 @@ include ${PETSC_DIR}/lib/petsc/conf/rules
 
 CrunchMain : ${OBJSF} #chkopts
 	${FLINKER} -o CrunchTope ${OBJSF} ${PETSC_FORTRAN_LIB} ${PETSC_LIB} ${FFLAGS}
+
+# Module prerequisites for the opt-in multiphase-thermal application.
+# Keep legacy module and executable names unchanged.
+# AssembleMultiphase.F90 defines module MultiphaseAssembly.
+CapillaryProperties.o: crunchtype.o params.o hydraulic_function.o
+GasMixtureEOS.o: crunchtype.o
+MultiphaseAqueousChemistry.o: crunchtype.o
+MultiphasePETSc.o: crunchtype.o
+MultiphaseReactionKinetics.o: crunchtype.o
+MultiphaseResidual.o: crunchtype.o
+MultiphaseState.o: crunchtype.o flow.o medium.o temperature.o concentration.o
+MultiphaseThermochemistry.o: crunchtype.o
+FluidProperties.o: crunchtype.o GasMixtureEOS.o
+PhaseEquilibrium.o: crunchtype.o GasMixtureEOS.o
+MultiphaseFlux.o: crunchtype.o FluidProperties.o
+ThermalProperties.o: crunchtype.o FluidProperties.o GasMixtureEOS.o
+MultiphaseDiffusion.o: crunchtype.o MultiphaseFlux.o
+EnergyBalance.o: crunchtype.o ThermalProperties.o MultiphaseFlux.o MultiphaseDiffusion.o
+MultiphaseJacobian.o: crunchtype.o MultiphaseFlux.o MultiphaseDiffusion.o MultiphaseResidual.o
+SolveMultiphase.o: crunchtype.o MultiphaseJacobian.o
+MultiphaseThermalJacobian.o: crunchtype.o MultiphaseJacobian.o MultiphaseResidual.o EnergyBalance.o SolveMultiphase.o
+MultiphaseCellChemistry.o: crunchtype.o MultiphaseThermochemistry.o MultiphaseAqueousChemistry.o CapillaryProperties.o \
+        GasMixtureEOS.o PhaseEquilibrium.o FluidProperties.o ThermalProperties.o MultiphaseResidual.o \
+        MultiphaseJacobian.o MultiphaseThermalJacobian.o EnergyBalance.o
+InitializeMultiphaseChemistry.o: crunchtype.o MultiphaseCellChemistry.o PhaseEquilibrium.o SolveMultiphase.o
+InitializeMultiphaseMaterials.o: crunchtype.o MultiphaseCellChemistry.o CapillaryProperties.o FluidProperties.o \
+        ThermalProperties.o GasMixtureEOS.o
+MulticomponentDiffusion.o: crunchtype.o MultiphaseFlux.o MultiphaseDiffusion.o MultiphaseCellChemistry.o
+MultiphaseBoundaryConditions.o: crunchtype.o MultiphaseCellChemistry.o GasMixtureEOS.o ThermalProperties.o
+MultiphaseCellReactions.o: crunchtype.o MultiphaseCellChemistry.o MultiphaseReactionKinetics.o \
+        MultiphaseThermochemistry.o
+MultiphaseAqueousKinetics.o: crunchtype.o MultiphaseCellChemistry.o MultiphaseCellReactions.o \
+        MultiphaseReactionKinetics.o MultiphaseThermochemistry.o
+MultiphaseLegacyInput.o: crunchtype.o MultiphaseCellChemistry.o MultiphaseThermochemistry.o \
+        InitializeMultiphaseChemistry.o
+AssembleMultiphase.o: crunchtype.o MultiphaseCellChemistry.o MultiphaseCellReactions.o MultiphaseAqueousKinetics.o \
+        MultiphaseBoundaryConditions.o MultiphaseFlux.o MultiphaseDiffusion.o MulticomponentDiffusion.o \
+        MultiphaseJacobian.o MultiphaseThermalJacobian.o MultiphaseResidual.o EnergyBalance.o
+InitializeMultiphase.o: crunchtype.o InitializeMultiphaseChemistry.o MultiphaseCellChemistry.o AssembleMultiphase.o
+MultiphaseGridSolver.o: crunchtype.o AssembleMultiphase.o MultiphasePETSc.o SolveMultiphase.o
+MultiphaseLegacyAqueousKinetics.o: crunchtype.o concentration.o mineral.o MultiphaseAqueousKinetics.o \
+        MultiphaseCellReactions.o AssembleMultiphase.o
+MultiphaseLegacyKinetics.o: crunchtype.o MultiphaseReactionKinetics.o MultiphaseCellReactions.o AssembleMultiphase.o
+InitializeMultiphaseGrid.o: crunchtype.o MultiphaseCellChemistry.o MultiphaseFlux.o AssembleMultiphase.o \
+        InitializeMultiphaseChemistry.o InitializeMultiphase.o MultiphaseLegacyInput.o
+MultiphaseLegacyMineralBridge.o: crunchtype.o mineral.o concentration.o MultiphaseReactionKinetics.o \
+        MultiphaseLegacyKinetics.o
+MultiphaseTimeStepper.o: crunchtype.o AssembleMultiphase.o MultiphaseGridSolver.o MultiphasePETSc.o \
+        InitializeMultiphase.o SolveMultiphase.o
+MultiphaseDriver.o: crunchtype.o AssembleMultiphase.o MultiphaseBoundaryConditions.o MultiphaseCellChemistry.o \
+        InitializeMultiphase.o SolveMultiphase.o MultiphaseTimeStepper.o
+MultiphaseLegacyBoundaries.o: crunchtype.o MultiphaseBoundaryConditions.o MultiphaseCellChemistry.o \
+        AssembleMultiphase.o InitializeMultiphaseGrid.o MultiphaseLegacyInput.o InitializeMultiphaseChemistry.o
+MultiphaseOutput.o: crunchtype.o AssembleMultiphase.o MultiphaseCellChemistry.o InitializeMultiphase.o \
+        MultiphaseTimeStepper.o MultiphaseDriver.o
+MultiphaseRestart.o: crunchtype.o AssembleMultiphase.o MultiphaseCellChemistry.o MultiphaseBoundaryConditions.o \
+        InitializeMultiphase.o MultiphaseTimeStepper.o MultiphaseDriver.o
+MultiphaseApplication.o: crunchtype.o AssembleMultiphase.o InitializeMultiphase.o SolveMultiphase.o \
+        MultiphaseTimeStepper.o MultiphaseDriver.o MultiphaseOutput.o MultiphaseRestart.o
+
+
+# Opt-in reader capture; the legacy path still builds and runs unchanged.
+MultiphaseReaderCapture.o: crunchtype.o MultiphaseLegacyInput.o
+StartTope.o: MultiphaseReaderCapture.o
+find_condition.o: flow.o
 
 # Remove CrunchFlow build products and Intel-generated interfaces.
 clean:: clean-crunchflow

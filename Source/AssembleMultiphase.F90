@@ -46,6 +46,7 @@ MODULE MultiphaseAssembly
   USE MultiphaseCellReactions, ONLY: CellReactionData,CellReactionResult,EvaluateCellReactions,CellReactionsOK
   USE MultiphaseAqueousKinetics, ONLY: AqueousKineticReaction,AqueousKineticsResult,CombinedCellReactionSources, &
        EvaluateAqueousKinetics,CombineCellReactionSources,AqueousKineticsOK,AqueousRateBiomass
+  USE MultiphaseBoundaryConditions, ONLY: PrescribedMultiphaseBoundary,EvaluateMultiphaseBoundary,BoundaryOK
   USE MultiphaseFlux, ONLY: DarcyFaceGeometry,EvaluatePhaseDarcyFluxDifferential,MultiphaseFluxOK
   USE MultiphaseDiffusion, ONLY: BulkDiffusionProperties,EvaluateDiffusiveRates, &
        EvaluateDiffusiveRatesDifferential,MultiphaseDiffusionOK
@@ -73,7 +74,9 @@ MODULE MultiphaseAssembly
   ! prescribed reservoir state; only the left row is assembled. A sealed
   ! boundary has no face. Prescribed integrated external component rates
   ! [mol/s into cell] and heat power [W into cell] are independent of X.
-  ! Nonlinear wells, other BC types and the legacy input mapper come later.
+  ! Rate-controlled phase boundaries and conductive/heat-power walls are
+  ! evaluated per cell; injection uses fixed feed, extraction current state.
+  ! Well-index/BHP controls and the legacy reader mapping come later.
   !
   ! Sparse CSR of CELL blocks: diagonal plus unique neighbors. Duplicate
   ! geometric faces accumulate into the same block. No dense nDof**2
@@ -100,6 +103,7 @@ MODULE MultiphaseAssembly
     TYPE(AqueousKineticReaction), ALLOCATABLE :: Aqueous(:)
     REAL(DP), ALLOCATABLE :: ExternalComponent(:) ! unallocated means zero
     REAL(DP) :: ExternalPower=0.0_DP
+    TYPE(PrescribedMultiphaseBoundary), ALLOCATABLE :: Boundary(:) ! unallocated = none
   END TYPE
 
   TYPE, PUBLIC :: MultiphaseReservoir
@@ -142,11 +146,12 @@ MODULE MultiphaseAssembly
   TYPE, PUBLIC :: MultiphaseAssemblyResult
     LOGICAL :: Ready=.FALSE.,HasJacobian=.FALSE.
     CHARACTER(96) :: FailedKernel=''
-    INTEGER(I4B) :: KernelError=0,FailedCell=0,FailedFace=0,FailedReservoir=0
+    INTEGER(I4B) :: KernelError=0,FailedCell=0,FailedFace=0,FailedReservoir=0,FailedBoundary=0
     REAL(DP), ALLOCATABLE :: Residual(:),Block(:,:,:) ! (equation,variable,CSR block slot)
     TYPE(MultiphaseAcceptedInventory) :: Current
     TYPE(MultiphaseTrialMinerals), ALLOCATABLE :: Minerals(:)
     REAL(DP), ALLOCATABLE :: Transfer(:,:),ReactionHeat(:),FaceComponent(:,:),FaceEnergy(:)
+    REAL(DP), ALLOCATABLE :: BoundaryComponent(:,:),BoundaryPower(:) ! integrated INWARD rates per cell
   END TYPE
 
   TYPE :: FaceEnergyWork
@@ -523,7 +528,9 @@ CONTAINS
     TYPE(JacobianFaceCache) :: cache
     TYPE(FaceEnergyWork) :: ew
     REAL(DP), ALLOCATABLE :: flux(:),dFlux(:),empty(:),external(:)
-    INTEGER :: n,nc,ng,neq,nf,nb,i,j,f,l,rr,off,ol,orr,allocError
+    REAL(DP), ALLOCATABLE :: boundaryRate(:),dBoundaryRate(:,:),dBoundaryPower(:)
+    REAL(DP) :: boundaryPower
+    INTEGER :: n,nc,ng,neq,nf,nb,i,j,f,l,rr,off,ol,orr,allocError,b
     ierr=AssemblyInvalidInput
     r%FailedKernel='grid, graph, or accepted inventory'
     IF (.NOT.ValidGraph(g,graph) .OR. .NOT.old%Ready) RETURN
@@ -554,7 +561,8 @@ CONTAINS
     ierr=AssemblyAllocationFailure
     ALLOCATE(c(n),boundary(nb),r%Residual(n*neq),r%Current%Mobile(nc,n),r%Current%Energy(n),r%Minerals(n), &
          r%Transfer(nc,n),r%ReactionHeat(n),r%FaceComponent(nc,nf),r%FaceEnergy(nf), &
-         flux(neq),dFlux(neq),empty(nc),external(nc),STAT=allocError)
+         r%BoundaryComponent(nc,n),r%BoundaryPower(n),boundaryRate(nc),dBoundaryRate(nc,neq), &
+         dBoundaryPower(neq),flux(neq),dFlux(neq),empty(nc),external(nc),STAT=allocError)
     IF (allocError/=0) RETURN
     IF (buildJacobian) THEN
       ALLOCATE(r%Block(neq,neq,graph%nBlock),STAT=allocError)
@@ -565,6 +573,8 @@ CONTAINS
     END IF
     eZero=EnergyCellDirection()
     r%Residual=0.0_DP
+    r%BoundaryComponent=0.0_DP
+    r%BoundaryPower=0.0_DP
     empty=0.0_DP
     DO i=1,n
       r%FailedCell=i
@@ -632,6 +642,26 @@ CONTAINS
              g%Cell(i)%Volume,dtSec,r%Block(:,:,graph%Diagonal(i)),r%KernelError)
         IF (r%KernelError/=ThermalJacobianOK) RETURN
       END IF
+      IF (ALLOCATED(g%Cell(i)%Boundary)) THEN
+        r%FailedKernel='rate or thermal boundary'
+        DO b=1,SIZE(g%Cell(i)%Boundary)
+          r%FailedBoundary=b
+          CALL EvaluateMultiphaseBoundary(g%Cell(i)%Boundary(b),c(i),buildJacobian,boundaryRate, &
+               boundaryPower,dBoundaryRate,dBoundaryPower,r%KernelError)
+          IF (r%KernelError/=BoundaryOK) RETURN
+          r%BoundaryComponent(:,i)=r%BoundaryComponent(:,i)+boundaryRate
+          r%BoundaryPower(i)=r%BoundaryPower(i)+boundaryPower
+          ! Source is inward; conservative residual contains minus source.
+          ! Only component balances and energy change, not chemical closures.
+          r%Residual(off+1:off+nc)=r%Residual(off+1:off+nc)-boundaryRate
+          r%Residual(off+neq)=r%Residual(off+neq)-boundaryPower
+          IF (buildJacobian) THEN
+            r%Block(:nc,:,graph%Diagonal(i))=r%Block(:nc,:,graph%Diagonal(i))-dBoundaryRate
+            r%Block(neq,:,graph%Diagonal(i))=r%Block(neq,:,graph%Diagonal(i))-dBoundaryPower
+          END IF
+        END DO
+      END IF
+      r%FailedBoundary=0
     END DO
     r%FailedCell=0
     DO i=1,nb
