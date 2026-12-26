@@ -197,6 +197,14 @@ INTEGER(I4B)                                                  :: lchar
 
 REWIND nin
 
+! Keep provenance and prescribed values before the legacy reader
+! scales guesses or resets the molarity units flag.
+IF (ALLOCATED(LegacyConditionInputUnits)) DEALLOCATE(LegacyConditionInputUnits)
+IF (ALLOCATED(LegacyFixedConstraintTarget)) DEALLOCATE(LegacyFixedConstraintTarget)
+ALLOCATE(LegacyConditionInputUnits(mchem),LegacyFixedConstraintTarget(ncomp,mchem))
+LegacyConditionInputUnits = 0
+LegacyFixedConstraintTarget = 0.0_DP
+
 nchem = 0
 
 endoffile = .false.
@@ -311,6 +319,7 @@ IF (found) THEN
 !  Look for concentration units
 
    CALL units_concentration(nout,unitsflag,nchem,labeltemp,lcond)
+   LegacyConditionInputUnits(nchem) = unitsflag(nchem)
   
   DO i = 1,ncomp     ! Cycle through primary species list
     
@@ -349,6 +358,9 @@ IF (found) THEN
           guessph(nchem) = ph(nchem)
           guess(i,nchem) = 10**(-ph(nchem))
         END IF
+        ! Numeric pH follows the legacy activity target; do not scale it.
+        IF (itype(i,nchem) == 7 .AND. ph(nchem) /= -500.0_DP) &
+          LegacyFixedConstraintTarget(i,nchem) = guess(i,nchem)
         
       ELSE
         
@@ -356,6 +368,10 @@ IF (found) THEN
         
         CALL read_concentration(nout,i,nchem,constraint,  &
             ncomp,nspec,nrct,ngas,speciesfound)
+        IF (speciesfound) THEN
+          IF (itype(i,nchem) == 7 .OR. itype(i,nchem) == 8) &
+            LegacyFixedConstraintTarget(i,nchem) = ctot(i,nchem)
+        END IF
 
         IF (unitsflag(nchem) == 2) THEN                   !  Units in PPM
           IF (wtaq(i) /= 0.0) THEN
@@ -410,6 +426,10 @@ IF (found) THEN
       
       CALL read_concentration(nout,i,nchem,constraint,  &
           ncomp,nspec,nrct,ngas,speciesfound)
+      IF (speciesfound) THEN
+        IF (itype(i,nchem) == 7 .OR. itype(i,nchem) == 8) &
+          LegacyFixedConstraintTarget(i,nchem) = ctot(i,nchem)
+      END IF
 
       IF (unitsflag(nchem) == 2) THEN                   !  Units in PPM
         IF (wtaq(i) /= 0.0) THEN

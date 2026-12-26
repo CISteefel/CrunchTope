@@ -6351,6 +6351,16 @@ IF (found) THEN
   WRITE(*,*) ' Flow block found'
 END IF
 
+parchar = 'multiphase_flow'
+parfind = ' '
+MultiphaseFlow = .FALSE.
+
+CALL read_logical(nout,lchar,parchar,parfind,MultiphaseFlow)
+
+IF (MultiphaseFlow) THEN
+  ERROR STOP "Multiphase solver integration is not yet complete."
+END IF
+
 velocityfile = ' '
 gasvelocityfile = ' '
 

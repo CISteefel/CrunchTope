@@ -292,6 +292,10 @@ n0 = ndim
 
 ALLOCATE(min_found(nm))
 ALLOCATE(gas_found(ng))
+! Retain the raw gas molecular weights in the selected gas order.
+IF (ALLOCATED(GasMolecularWeight)) DEALLOCATE(GasMolecularWeight)
+ALLOCATE(GasMolecularWeight(ng))
+GasMolecularWeight = 0.0_DP
 ALLOCATE(aq_found(mcmplx+nc))
 ALLOCATE(namprnt(nc)) 
 ALLOCATE(namsec(ndim+1))
@@ -1221,6 +1225,11 @@ IF (nct /= n+1) GO TO 41
 nreac = nreac + 1
 nreacgas = nreacgas + 1
 gas_found(nreacgas) = nam(1)
+! Database record order need not be the order of namg in the input.
+! wtt is the gas molecular weight in g/mol, not kg/mol.
+DO ngs = 1,ngas
+  IF (nam(1) == namg(ngs)) GasMolecularWeight(ngs) = wtt
+END DO
 
 namsec(nreac) = nam(1)
 

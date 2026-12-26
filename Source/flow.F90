@@ -168,6 +168,8 @@ MODULE flow
     INTEGER(I4B), DIMENSION(:), ALLOCATABLE         :: jyy_VG_params_hi ! array to store the location of VG parameters when reading input file
     INTEGER(I4B), DIMENSION(:), ALLOCATABLE         :: jzz_VG_params_lo ! array to store the location of VG parameters when reading input file
     INTEGER(I4B), DIMENSION(:), ALLOCATABLE         :: jzz_VG_params_hi ! array to store the location of VG parameters when reading input file
+
+    LOGICAL(LGT) :: MultiphaseFlow = .FALSE.
         
     ! End of edits by Toshiyuki Bandai Oct, 2024
     ! *************************************************

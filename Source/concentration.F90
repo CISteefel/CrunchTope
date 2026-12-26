@@ -194,6 +194,8 @@ MODULE  concentration
   REAL(DP), DIMENSION(:), ALLOCATABLE              :: bdotParameter
   REAL(DP), DIMENSION(:), ALLOCATABLE              :: alogkp
   REAL(DP), DIMENSION(:), ALLOCATABLE              :: wtaq
+  ! Gas database molecular weights in g/mol, indexed by namg.
+  REAL(DP), DIMENSION(:), ALLOCATABLE              :: GasMolecularWeight
   REAL(DP), DIMENSION(:), ALLOCATABLE              :: zsurf
   REAL(DP), DIMENSION(:), ALLOCATABLE              :: satkin
   REAL(DP), DIMENSION(:,:), ALLOCATABLE            :: spexb
@@ -235,6 +237,10 @@ MODULE  concentration
   REAL(DP), DIMENSION(:,:), ALLOCATABLE            :: LogPotentialInit
   REAL(DP), DIMENSION(:,:), ALLOCATABLE            :: ctot
   REAL(DP), DIMENSION(:,:), ALLOCATABLE            :: guess
+  ! Preserve original input units and fixed targets for the multiphase bridge.
+  ! The legacy speciation arrays and their semantics remain unchanged.
+  INTEGER(I4B), ALLOCATABLE                        :: LegacyConditionInputUnits(:)
+  REAL(DP), ALLOCATABLE                            :: LegacyFixedConstraintTarget(:,:)
   REAL(DP), DIMENSION(:,:), ALLOCATABLE            :: c_surf
   REAL(DP), DIMENSION(:,:), ALLOCATABLE            :: guess_surf
   REAL(DP), DIMENSION(:,:), ALLOCATABLE            :: gaspp
