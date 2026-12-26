@@ -601,6 +601,15 @@ CALL StartTope(ncomp,nspec,nkin,nrct,ngas,npot,nx,ny,nz,data1,ipath,igamma,     
     corrmax,nseries,minseries,nexchange,nexch_sec,nsurf,nsurf_sec,ndecay,str_mon,         &
     str_day,str_hr,str_min,str_sec,NumInputFiles,InputFileCounter,nBoundaryConditionZone)
 
+#ifndef ALQUIMIA
+! The opt-in multiphase application completes and finalizes its own PETSc
+! solve in StartTope. Diagnostic-only multiphase requests never return.
+IF (MultiphaseFlow) THEN
+  NewInput=.FALSE.
+  RETURN
+END IF
+#endif
+
 str_mon = 0
 str_day = 0
 str_hr  = 0

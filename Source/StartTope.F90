@@ -72,7 +72,24 @@ USE hydraulic_function_module
 USE read_richards_module
 #ifndef ALQUIMIA
 USE MultiphaseReaderCapture, ONLY: ResetMultiphaseReaderCapture, CaptureMultiphaseReaderInput, &
-    WriteMultiphaseReaderAudit
+    WriteMultiphaseReaderAudit, InitializeCapturedReaderChemistry, WriteCapturedChemistryAudit, &
+    MapCapturedChemistryToGrid, WriteCapturedGridAudit, ApplyCapturedMaterialZone, &
+    MapCapturedGridMaterials, WriteCapturedMaterialAudit, InitializeCapturedPhaseStateFromFile, WriteCapturedPhaseAudits, &
+    CapturedMultiphaseInput
+USE InitializeMultiphaseGrid, ONLY: InitializePreparedCartesianGrid, AuditPreparedGridAssembly, &
+    AuditPreparedReactionAssembly, CheckPreparedHydraulicRecords, ReadPreparedExteriorRecords, &
+    AttachPreparedExterior, AuditPreparedOpenAssembly, &
+    ReadPreparedBoundaryZones, AttachPreparedBoundaryZones, PreparedBoundaryZoneFace, &
+    LegacyGridDiagnostic, LegacyGridOK
+USE MultiphaseLegacyMineralBridge, ONLY: CaptureResolvedLegacyMineralKinetics
+USE MultiphaseLegacyKinetics, ONLY: LegacyMineralKinetics, LegacyKineticsDiagnostic, LegacyKineticsOK, MapLegacyGridMinerals
+USE MultiphaseLegacyAqueousKinetics, ONLY: LegacyAqueousKinetics, LegacyAqueousDiagnostic, LegacyAqueousOK, &
+    CaptureResolvedLegacyAqueousKinetics, MapLegacyGridAqueousKinetics
+USE InitializeMultiphase, ONLY: MultiphaseInitialState
+USE MultiphaseAssembly, ONLY: MultiphaseGrid
+USE MultiphaseApplication, ONLY: RunPreparedMultiphaseInput, ApplicationOK
+USE MultiphaseOutput, ONLY: MultiphaseOutputMetadata
+USE MultiphaseDriver, ONLY: MultiphaseDriverReport
 USE MultiphaseLegacyInput, ONLY: LegacyInputDiagnostic, LegacyInputOK
 #endif
 
@@ -692,6 +709,9 @@ INTEGER(I4B)                                 :: nBoundaryConditionZone_Richards 
 
 CHARACTER (LEN=mls)                                           :: SerpentineFile_Mesh
 REAL(DP), DIMENSION(290,1,1)          :: xPrint
+#ifndef ALQUIMIA
+LOGICAL(LGT) :: mpLiveReactionTest,mpTransient
+#endif
 
 #if defined(ALQUIMIA)
 
@@ -3389,8 +3409,9 @@ IF (MultiphaseFlow) THEN
     TYPE(LegacyInputDiagnostic) :: mpDiagnostic
     INTEGER(I4B) :: mpStatus
     LOGICAL(LGT) :: mpUnsupported
+    REAL(DP) :: mpDHFit(3,5)
     mpUnsupported = nexchange>0 .OR. nexch_sec>0 .OR. nsurf>0 .OR. nsurf_sec>0 .OR. &
-         npot>0 .OR. ndecay>0 .OR. Duan .OR. Duan2006 .OR. SaltCreep .OR. pest .OR. &
+         npot>0 .OR. ndecay>0 .OR. Duan .OR. Duan2006 .OR. SaltCreep .OR. CalciteCreep .OR. pest .OR. &
          ANY(IsotopeMineralRare) .OR. ANY(IsotopeMineralCommon) .OR. &
          ANY(IsotopePrimaryRare) .OR. ANY(IsotopePrimaryCommon)
     CALL CaptureMultiphaseReaderInput(guess(:ncomp,:nchem),ctot(:ncomp,:nchem), &
@@ -3406,9 +3427,48 @@ IF (MultiphaseFlow) THEN
     WRITE(*,*) 'MULTIPHASE READER CAPTURE COMPLETE'
     WRITE(*,*) 'Conditions:',nchem,' components:',ncomp,' gas species:',ngas
     WRITE(*,*) 'Audit: multiphase-conditions.tsv'
-    ! Deliberately nonzero status: no simulation has been performed.
-    ERROR STOP 'Multiphase solver dispatch is not yet enabled.'
+    mpDHFit=0.0_DP
+    IF (ntemp>1) THEN
+      mpDHFit(1,:)=adhcoeff
+      mpDHFit(2,:)=bdhcoeff
+      mpDHFit(3,:)=bdtcoeff
+    END IF
+    CALL InitializeCapturedReaderChemistry(ikH2O,igamma,IncludeBdot, &
+         ntemp>1 .AND. .NOT.RunIsothermal,ntemp>1,ulab(:ncomp+nspec), &
+         muaq(:nspec,:ncomp),mugas(:ngas,:ncomp),eqhom(:nspec),eqgas(:ngas),as1, &
+         wtaq(:ncomp+nspec),chg(:ncomp+nspec),azero(:ncomp+nspec),bdotParameter(:ncomp+nspec), &
+         [adh(1),bdh(1),bdot(1)],mpDHFit,namg(:ngas),tempcond(:nchem), &
+         umin(:nrct),nreactmin(:nrct),mumin(:,:nrct,:ncomp),alnk,mpDiagnostic,mpStatus)
+    IF (mpStatus/=LegacyInputOK) THEN
+      WRITE(*,*) 'Multiphase initialization status:',mpStatus,' stage: ',TRIM(mpDiagnostic%FailedStage)
+      WRITE(*,*) 'Condition:',mpDiagnostic%Condition,' component:',mpDiagnostic%Component, &
+           ' kernel:',mpDiagnostic%KernelError
+      ERROR STOP 'Multiphase chemical initialization failed.'
+    END IF
+    CALL WriteCapturedChemistryAudit('multiphase-initial-chemistry.tsv','multiphase-initial-gases.tsv',mpStatus)
+    IF (mpStatus/=LegacyInputOK) ERROR STOP 'Cannot create multiphase chemical initialization audits.'
+    WRITE(*,*) 'MULTIPHASE CHEMICAL INITIALIZATION COMPLETE'
+    WRITE(*,*) 'Audits: multiphase-initial-chemistry.tsv, multiphase-initial-gases.tsv'
   END BLOCK
+  ! Bypass legacy speciation and bulk inventory conversions. If requested,
+  ! resume at the existing aqueous kinetics reader before discretization.
+  ! Keep the earlier diagnostic-only path unchanged otherwise.
+  section='flow'
+  CALL readblock(nin,nout,section,found,ncount)
+  parchar='multiphase_reaction_test'
+  parfind=' '
+  mpLiveReactionTest=.FALSE.
+  IF (found) CALL read_logical(nout,lchar,parchar,parfind,mpLiveReactionTest)
+  parchar='multiphase_transient'
+  parfind=' '
+  mpTransient=.FALSE.
+  IF (found) CALL read_logical(nout,lchar,parchar,parfind,mpTransient)
+  IF (mpTransient) THEN
+    IF (NumInputFiles/=1 .OR. InputFileCounter/=1) ERROR STOP 'Multiphase transient requires a single input file.'
+    mpLiveReactionTest=.TRUE.
+  END IF
+  IF (mpLiveReactionTest) GO TO 9875
+  GO TO 9876
 END IF
 
 !     ********SPECIATION OF GEOCHEMICAL CONDITIONS******
@@ -3588,6 +3648,9 @@ IF (ispeciate == 1) STOP
 
 !  ***************STOP HERE WHEN DATABASE SWEEP IS DONE***************
 
+#ifndef ALQUIMIA
+9875 CONTINUE
+#endif
 !  Check dimensions for transport (beyond database sweep)
 
 IF (ncomp > mcomp) THEN
@@ -3923,8 +3986,11 @@ END IF
 !  If absent, assume a reaction path calculation
 !******************************************************
 
+9876 CONTINUE
 section = 'discretization'
 CALL readblock(nin,nout,section,found,ncount)
+
+IF (MultiphaseFlow .AND. .NOT.found) ERROR STOP 'Multiphase spatial capture requires DISCRETIZATION.'
 
 OutputDistanceScale = 1.0
 
@@ -4442,6 +4508,551 @@ END IF
 #endif
 
 nxyz = nx*ny*nz
+
+#ifndef ALQUIMIA
+IF (MultiphaseFlow) THEN
+  BLOCK
+    TYPE(LegacyInputDiagnostic) :: mpDiagnostic
+    INTEGER(I4B) :: mpStatus,mpCapacity,mpAlloc
+    INTEGER(I4B), ALLOCATABLE :: mpLo(:,:),mpHi(:,:)
+
+    IF (Cylindrical .OR. Spherical .OR. CylindricalDivideVolume) &
+         ERROR STOP 'Multiphase spatial capture requires Cartesian geometry.'
+    IF (jtemp/=0) ERROR STOP 'Multiphase spatial capture does not yet import temperature gradients/files/series.'
+    IF (nxyz<1) ERROR STOP 'Invalid multiphase grid extent.'
+    section = 'initial_conditions'
+    CALL readblock(nin,nout,section,found,ncount)
+    IF (.NOT.found) ERROR STOP 'Multiphase spatial capture requires INITIAL_CONDITIONS.'
+    ! read_het uses these legacy region arrays (not the full grid arrays).
+    ! Allow several overlapping regions even on a small grid.
+    mpCapacity=MAX(nxyz,ncount+1)
+    IF (ALLOCATED(ndist)) DEALLOCATE(ndist)
+    IF (ALLOCATED(jxxlo)) DEALLOCATE(jxxlo)
+    IF (ALLOCATED(jxxhi)) DEALLOCATE(jxxhi)
+    IF (ALLOCATED(jyylo)) DEALLOCATE(jyylo)
+    IF (ALLOCATED(jyyhi)) DEALLOCATE(jyyhi)
+    IF (ALLOCATED(jzzlo)) DEALLOCATE(jzzlo)
+    IF (ALLOCATED(jzzhi)) DEALLOCATE(jzzhi)
+    IF (ALLOCATED(jjfix)) DEALLOCATE(jjfix)
+    ALLOCATE(ndist(mpCapacity),jxxlo(mpCapacity),jxxhi(mpCapacity), &
+         jyylo(mpCapacity),jyyhi(mpCapacity),jzzlo(mpCapacity),jzzhi(mpCapacity), &
+         jjfix(mpCapacity),STAT=mpAlloc)
+    IF (mpAlloc/=0) ERROR STOP 'Cannot allocate multiphase initial condition regions.'
+    ndist=0
+    jxxlo=1
+    jxxhi=1
+    jyylo=1
+    jyyhi=1
+    jzzlo=1
+    jzzhi=1
+    jjfix=0
+    CALL read_het(nout,nchem,nhet,nx,ny,nz)
+    IF (ReadInitialConditions) ERROR STOP 'Multiphase spatial capture does not yet support condition files.'
+    IF (nhet<1 .OR. nhet>mpCapacity) ERROR STOP 'Invalid multiphase condition region count.'
+    ALLOCATE(mpLo(3,nhet),mpHi(3,nhet),STAT=mpAlloc)
+    IF (mpAlloc/=0) ERROR STOP 'Cannot allocate multiphase region bounds.'
+    mpLo(1,:)=jxxlo(:nhet)
+    mpLo(2,:)=jyylo(:nhet)
+    mpLo(3,:)=jzzlo(:nhet)
+    mpHi(1,:)=jxxhi(:nhet)
+    mpHi(2,:)=jyyhi(:nhet)
+    mpHi(3,:)=jzzhi(:nhet)
+    CALL MapCapturedChemistryToGrid(dxx(1:nx),dyy(1:ny),dzz(1:nx,1:ny,1:nz), &
+         ndist(:nhet),mpLo,mpHi,jjfix(:nhet),mpDiagnostic,mpStatus)
+    IF (mpStatus/=LegacyInputOK) THEN
+      WRITE(*,*) 'Multiphase grid map status:',mpStatus,' stage: ',TRIM(mpDiagnostic%FailedStage)
+      WRITE(*,*) 'Cell:',mpDiagnostic%CellXYZ,' condition:',mpDiagnostic%Condition
+      ERROR STOP 'Multiphase grid chemistry mapping failed.'
+    END IF
+    CALL WriteCapturedGridAudit('multiphase-grid-chemistry.tsv',mpStatus)
+    IF (mpStatus/=LegacyInputOK) ERROR STOP 'Cannot create multiphase grid chemistry audit.'
+    WRITE(*,*) 'MULTIPHASE SPATIAL CHEMISTRY MAPPING COMPLETE'
+    WRITE(*,*) 'Grid:',nx,ny,nz,' cells:',nxyz,' regions:',nhet
+  END BLOCK
+
+  ! Material initialization uses raw interior cell fields and the
+  ! legacy keyword readers, before any Richards or Darcy calculation.
+  BLOCK
+    TYPE(LegacyInputDiagnostic) :: mpDiagnostic
+    TYPE(LegacyGridDiagnostic) :: mpGridDiagnostic
+    TYPE(MultiphaseGrid) :: mpGrid
+    TYPE(MultiphaseInitialState) :: mpState
+    LOGICAL(LGT) :: mpAssemblyTest,mpBoundaryTest,mpSealedFlux,mpOldRichards
+    INTEGER(I4B) :: mpBoundaryCodes(6),mpBoundaryConditions(6)
+    REAL(DP) :: mpGravity(3)
+    TYPE(PreparedBoundaryZoneFace), ALLOCATABLE :: mpZoneFaces(:)
+    INTEGER(I4B) :: mpStatus,mpAlloc,mpField,mpZone,mpZoneLo(3),mpZoneHi(3)
+    REAL(DP), ALLOCATABLE :: mpK(:,:,:,:),mpVG(:,:,:,:)
+    LOGICAL(LGT) :: mpThetaSIsPorosity,mpThetaRIsSaturation,mpPsiIsHead,mpVGIsN
+    CHARACTER(LEN=mls), PARAMETER :: mpVGName(4)=[CHARACTER(LEN=mls) :: &
+         'vg_theta_s','vg_theta_r','vg_alpha','vg_n']
+
+    IF (jpor==2 .OR. jpor==3) ERROR STOP 'Multiphase material capture does not yet import porosity files.'
+    IF (MeterScaleFracture_Veins .OR. SerpentineFracture .OR. nmmLogical .OR. ContactPressureLogical .OR. &
+         modflow .OR. ReadNuft) ERROR STOP 'Multiphase material capture does not yet support special geology or external flow.'
+    IF (ReadMineralFile .AND. jpor/=-1) ERROR STOP 'Mineral-file-derived porosity is not yet imported.'
+    section='flow'
+    CALL readblock(nin,nout,section,found,ncount)
+    IF (.NOT.found) ERROR STOP 'Multiphase material capture requires FLOW.'
+    dist_scale=1.0_DP
+    CALL units_distance(nout,section,dist_scale)
+
+    ! Mirror the legacy reader's work arrays before calling any
+    ! permeability parser. They are not the published material fields.
+    IF (ALLOCATED(permx)) DEALLOCATE(permx)
+    IF (ALLOCATED(perminx)) DEALLOCATE(perminx)
+    ALLOCATE(permx(0:nx+1,1:ny,1:nz),perminx(0:nx+1,1:ny,1:nz),STAT=mpAlloc)
+    IF (mpAlloc/=0) ERROR STOP 'Cannot allocate permeability reader workspace.'
+    permx=0.0_DP
+    perminx=0.0_DP
+    IF (ALLOCATED(permy)) DEALLOCATE(permy)
+    IF (ALLOCATED(perminy)) DEALLOCATE(perminy)
+    ALLOCATE(permy(1:nx,0:ny+1,1:nz),perminy(1:nx,0:ny+1,1:nz),STAT=mpAlloc)
+    IF (mpAlloc/=0) ERROR STOP 'Cannot allocate permeability reader workspace.'
+    permy=0.0_DP
+    perminy=0.0_DP
+    IF (ALLOCATED(permz)) DEALLOCATE(permz)
+    IF (ALLOCATED(perminz)) DEALLOCATE(perminz)
+    ALLOCATE(permz(1:nx,1:ny,0:nz+1),perminz(1:nx,1:ny,0:nz+1),STAT=mpAlloc)
+    IF (mpAlloc/=0) ERROR STOP 'Cannot allocate permeability reader workspace.'
+    permz=0.0_DP
+    perminz=0.0_DP
+    ! Use the same keyword parser as the existing legacy permeability
+    ! branch. File formats and special geological overrides are deferred.
+    readperm=.FALSE.
+    CALL read_permfile(nout,nx,ny,nz,permfile,lfile,readperm,PermFileFormat)
+    IF (readperm) ERROR STOP 'Multiphase material capture does not yet import permeability files.'
+    ALLOCATE(mpK(nx,ny,nz,3),mpVG(nx,ny,nz,4),STAT=mpAlloc)
+    IF (mpAlloc/=0) ERROR STOP 'Cannot allocate multiphase material fields.'
+    mpK=0.0_DP
+    mpVG=0.0_DP
+
+    BLOCK
+      IF (ALLOCATED(permzonex)) DEALLOCATE(permzonex)
+      IF (ALLOCATED(jxxpermx_lo)) DEALLOCATE(jxxpermx_lo)
+      IF (ALLOCATED(jxxpermx_hi)) DEALLOCATE(jxxpermx_hi)
+      IF (ALLOCATED(jyypermx_lo)) DEALLOCATE(jyypermx_lo)
+      IF (ALLOCATED(jyypermx_hi)) DEALLOCATE(jyypermx_hi)
+      IF (ALLOCATED(jzzpermx_lo)) DEALLOCATE(jzzpermx_lo)
+      IF (ALLOCATED(jzzpermx_hi)) DEALLOCATE(jzzpermx_hi)
+      ALLOCATE(permzonex(0:mperm),jxxpermx_lo(mperm),jxxpermx_hi(mperm), &
+           jyypermx_lo(mperm),jyypermx_hi(mperm),jzzpermx_lo(mperm),jzzpermx_hi(mperm),STAT=mpAlloc)
+      IF (mpAlloc/=0) ERROR STOP 'Cannot allocate permeability zone data.'
+      permzonex=-1.0_DP
+      npermx=0
+      CALL read_permx(nout,nx,ny,nz,npermx)
+      IF (npermx<0 .OR. npermx>mperm) ERROR STOP 'Invalid permeability zone count.'
+      IF (permzonex(0)<=0.0_DP) ERROR STOP 'Missing positive X default permeability.'
+      mpK(:,:,:,1)=permzonex(0)
+      DO mpZone=1,npermx
+        mpZoneLo=[jxxpermx_lo(mpZone),jyypermx_lo(mpZone),jzzpermx_lo(mpZone)]
+        mpZoneHi=[jxxpermx_hi(mpZone),jyypermx_hi(mpZone),jzzpermx_hi(mpZone)]
+        CALL ApplyCapturedMaterialZone(mpK(:,:,:,1),permzonex(mpZone),mpZoneLo,mpZoneHi,1,mpStatus)
+        IF (mpStatus/=LegacyInputOK) ERROR STOP 'Invalid X permeability zone.'
+      END DO
+      DEALLOCATE(permzonex,jxxpermx_lo,jxxpermx_hi, &
+           jyypermx_lo,jyypermx_hi,jzzpermx_lo,jzzpermx_hi)
+    END BLOCK
+
+    IF (ny>1) THEN
+      IF (ALLOCATED(permzoney)) DEALLOCATE(permzoney)
+      IF (ALLOCATED(jxxpermy_lo)) DEALLOCATE(jxxpermy_lo)
+      IF (ALLOCATED(jxxpermy_hi)) DEALLOCATE(jxxpermy_hi)
+      IF (ALLOCATED(jyypermy_lo)) DEALLOCATE(jyypermy_lo)
+      IF (ALLOCATED(jyypermy_hi)) DEALLOCATE(jyypermy_hi)
+      IF (ALLOCATED(jzzpermy_lo)) DEALLOCATE(jzzpermy_lo)
+      IF (ALLOCATED(jzzpermy_hi)) DEALLOCATE(jzzpermy_hi)
+      ALLOCATE(permzoney(0:mperm),jxxpermy_lo(mperm),jxxpermy_hi(mperm), &
+           jyypermy_lo(mperm),jyypermy_hi(mperm),jzzpermy_lo(mperm),jzzpermy_hi(mperm),STAT=mpAlloc)
+      IF (mpAlloc/=0) ERROR STOP 'Cannot allocate permeability zone data.'
+      permzoney=-1.0_DP
+      npermy=0
+      CALL read_permy(nout,nx,ny,nz,npermy)
+      IF (npermy<0 .OR. npermy>mperm) ERROR STOP 'Invalid permeability zone count.'
+      IF (permzoney(0)<=0.0_DP) ERROR STOP 'Missing positive Y default permeability.'
+      mpK(:,:,:,2)=permzoney(0)
+      DO mpZone=1,npermy
+        mpZoneLo=[jxxpermy_lo(mpZone),jyypermy_lo(mpZone),jzzpermy_lo(mpZone)]
+        mpZoneHi=[jxxpermy_hi(mpZone),jyypermy_hi(mpZone),jzzpermy_hi(mpZone)]
+        CALL ApplyCapturedMaterialZone(mpK(:,:,:,2),permzoney(mpZone),mpZoneLo,mpZoneHi,2,mpStatus)
+        IF (mpStatus/=LegacyInputOK) ERROR STOP 'Invalid Y permeability zone.'
+      END DO
+      DEALLOCATE(permzoney,jxxpermy_lo,jxxpermy_hi, &
+           jyypermy_lo,jyypermy_hi,jzzpermy_lo,jzzpermy_hi)
+    END IF
+
+    IF (nz>1) THEN
+      IF (ALLOCATED(permzonez)) DEALLOCATE(permzonez)
+      IF (ALLOCATED(jxxpermz_lo)) DEALLOCATE(jxxpermz_lo)
+      IF (ALLOCATED(jxxpermz_hi)) DEALLOCATE(jxxpermz_hi)
+      IF (ALLOCATED(jyypermz_lo)) DEALLOCATE(jyypermz_lo)
+      IF (ALLOCATED(jyypermz_hi)) DEALLOCATE(jyypermz_hi)
+      IF (ALLOCATED(jzzpermz_lo)) DEALLOCATE(jzzpermz_lo)
+      IF (ALLOCATED(jzzpermz_hi)) DEALLOCATE(jzzpermz_hi)
+      ALLOCATE(permzonez(0:mperm),jxxpermz_lo(mperm),jxxpermz_hi(mperm), &
+           jyypermz_lo(mperm),jyypermz_hi(mperm),jzzpermz_lo(mperm),jzzpermz_hi(mperm),STAT=mpAlloc)
+      IF (mpAlloc/=0) ERROR STOP 'Cannot allocate permeability zone data.'
+      permzonez=-1.0_DP
+      npermz=0
+      CALL read_permz(nout,nx,ny,nz,npermz)
+      IF (npermz<0 .OR. npermz>mperm) ERROR STOP 'Invalid permeability zone count.'
+      IF (permzonez(0)<=0.0_DP) ERROR STOP 'Missing positive Z default permeability.'
+      mpK(:,:,:,3)=permzonez(0)
+      DO mpZone=1,npermz
+        mpZoneLo=[jxxpermz_lo(mpZone),jyypermz_lo(mpZone),jzzpermz_lo(mpZone)]
+        mpZoneHi=[jxxpermz_hi(mpZone),jyypermz_hi(mpZone),jzzpermz_hi(mpZone)]
+        CALL ApplyCapturedMaterialZone(mpK(:,:,:,3),permzonez(mpZone),mpZoneLo,mpZoneHi,3,mpStatus)
+        IF (mpStatus/=LegacyInputOK) ERROR STOP 'Invalid Z permeability zone.'
+      END DO
+      DEALLOCATE(permzonez,jxxpermz_lo,jxxpermz_hi, &
+           jyypermz_lo,jyypermz_hi,jzzpermz_lo,jzzpermz_hi)
+    END IF
+
+    DEALLOCATE(permx,permy,permz,perminx,perminy,perminz)
+
+    parchar='hydraulic_function'
+    parfind=' '
+    CALL read_string(nout,lchar,parchar,parfind,dumstring,section)
+    IF (parfind/=' ' .AND. TRIM(dumstring)/='VGM' .AND. TRIM(dumstring)/='vgm') &
+         ERROR STOP 'Multiphase material capture currently supports only VGM.'
+    mpThetaSIsPorosity=.TRUE.
+    mpThetaRIsSaturation=.FALSE.
+    mpPsiIsHead=.TRUE.
+    mpVGIsN=.TRUE.
+    parchar='theta_s_is_porosity'
+    parfind=' '
+    CALL read_logical(nout,lchar,parchar,parfind,mpThetaSIsPorosity)
+    parchar='theta_r_is_S_r'
+    parfind=' '
+    CALL read_logical(nout,lchar,parchar,parfind,mpThetaRIsSaturation)
+    parchar='psi_is_head'
+    parfind=' '
+    CALL read_logical(nout,lchar,parchar,parfind,mpPsiIsHead)
+    parchar='vg_is_n'
+    parfind=' '
+    CALL read_logical(nout,lchar,parchar,parfind,mpVGIsN)
+
+    ! The VGM reader is the same one used by the legacy Richards path.
+    ! Use its zone table, not VGM_parameters or ghost-cell state.
+    IF (ALLOCATED(VG_params_zone)) DEALLOCATE(VG_params_zone)
+    IF (ALLOCATED(jxx_VG_params_lo)) DEALLOCATE(jxx_VG_params_lo)
+    IF (ALLOCATED(jxx_VG_params_hi)) DEALLOCATE(jxx_VG_params_hi)
+    IF (ALLOCATED(jyy_VG_params_lo)) DEALLOCATE(jyy_VG_params_lo)
+    IF (ALLOCATED(jyy_VG_params_hi)) DEALLOCATE(jyy_VG_params_hi)
+    IF (ALLOCATED(jzz_VG_params_lo)) DEALLOCATE(jzz_VG_params_lo)
+    IF (ALLOCATED(jzz_VG_params_hi)) DEALLOCATE(jzz_VG_params_hi)
+
+    ALLOCATE(VG_params_zone(0:mperm),jxx_VG_params_lo(mperm),jxx_VG_params_hi(mperm), &
+         jyy_VG_params_lo(mperm),jyy_VG_params_hi(mperm),jzz_VG_params_lo(mperm), &
+         jzz_VG_params_hi(mperm),STAT=mpAlloc)
+    IF (mpAlloc/=0) ERROR STOP 'Cannot allocate VGM zone data.'
+    DO mpField=1,4
+      IF (mpField==1 .AND. mpThetaSIsPorosity) CYCLE
+      parchar='read_'//TRIM(mpVGName(mpField))//'_file'
+      parfind=' '
+      CALL readFileName(nout,lchar,parchar,parfind,dumstring,section,Richards_FileFormat)
+      IF (parfind/=' ') ERROR STOP 'Multiphase material capture does not yet import VGM files.'
+      parchar=mpVGName(mpField)
+      parfind=' '
+      VG_params_zone=-1.0_DP
+      nzones_VG_params=0
+      VG_error=0
+      CALL read_vanGenuchten_parameters(nout,parchar,parfind,nx,ny,nz,nzones_VG_params,VG_error)
+      IF (parfind==' ' .OR. VG_error/=0) THEN
+        WRITE(*,*) 'Invalid or missing VGM keyword: ',TRIM(parchar)
+        ERROR STOP 'Multiphase VGM parameter read failure.'
+      END IF
+      IF (nzones_VG_params<0 .OR. nzones_VG_params>mperm) ERROR STOP 'Invalid VGM zone count.'
+      mpVG(:,:,:,mpField)=VG_params_zone(0)
+      DO mpZone=1,nzones_VG_params
+        mpZoneLo=[jxx_VG_params_lo(mpZone),jyy_VG_params_lo(mpZone),jzz_VG_params_lo(mpZone)]
+        mpZoneHi=[jxx_VG_params_hi(mpZone),jyy_VG_params_hi(mpZone),jzz_VG_params_hi(mpZone)]
+        CALL ApplyCapturedMaterialZone(mpVG(:,:,:,mpField),VG_params_zone(mpZone),mpZoneLo,mpZoneHi,0,mpStatus)
+        IF (mpStatus/=LegacyInputOK) ERROR STOP 'Invalid VGM parameter zone.'
+      END DO
+    END DO
+    DEALLOCATE(VG_params_zone,jxx_VG_params_lo,jxx_VG_params_hi,jyy_VG_params_lo,jyy_VG_params_hi, &
+         jzz_VG_params_lo,jzz_VG_params_hi)
+
+    CALL MapCapturedGridMaterials(porcond(:nchem),mpK(:,:,:,1),mpK(:,:,:,2),mpK(:,:,:,3), &
+         mpVG(:,:,:,1),mpVG(:,:,:,2),mpVG(:,:,:,3),mpVG(:,:,:,4), &
+         mpThetaSIsPorosity,mpThetaRIsSaturation,mpPsiIsHead,mpVGIsN,dist_scale,rho_water,mpDiagnostic,mpStatus)
+    IF (mpStatus/=LegacyInputOK) THEN
+      WRITE(*,*) 'Multiphase material status:',mpStatus,' stage: ',TRIM(mpDiagnostic%FailedStage)
+      WRITE(*,*) 'Cell:',mpDiagnostic%CellXYZ,' condition:',mpDiagnostic%Condition,' kernel:',mpDiagnostic%KernelError
+      ERROR STOP 'Multiphase material mapping failed.'
+    END IF
+    CALL WriteCapturedMaterialAudit('multiphase-grid-materials.tsv',mpStatus)
+    IF (mpStatus/=LegacyInputOK) ERROR STOP 'Cannot create multiphase material audit.'
+    WRITE(*,*) 'MULTIPHASE HYDRAULIC MATERIAL MAPPING COMPLETE'
+    ! Optional explicit phase/property reference input. Without this
+    ! keyword preserve the existing intentional post-material stop.
+    section='flow'
+    CALL readblock(nin,nout,section,found,ncount)
+    IF (.NOT.found) ERROR STOP 'Multiphase initialization requires FLOW.'
+    parchar='multiphase_initialization_file'
+    parfind=' '
+    dumstring=' '
+    CALL readCaseSensitive(nout,lchar,parchar,parfind,dumstring,section)
+    IF (parfind/=' ') THEN
+      CALL InitializeCapturedPhaseStateFromFile(TRIM(dumstring),rho_water,mpDiagnostic,mpStatus)
+      IF (mpStatus/=LegacyInputOK) THEN
+        WRITE(*,*) 'Multiphase phase initialization status:',mpStatus,' stage: ',TRIM(mpDiagnostic%FailedStage)
+        WRITE(*,*) 'Cell:',mpDiagnostic%CellXYZ,' condition:',mpDiagnostic%Condition,' kernel:',mpDiagnostic%KernelError
+        ERROR STOP 'Multiphase initial phase state failed.'
+      END IF
+      CALL WriteCapturedPhaseAudits('multiphase-initial-phase.tsv','multiphase-initial-inventory.tsv', &
+           'multiphase-initial-gas-phase.tsv',mpStatus)
+      IF (mpStatus/=LegacyInputOK) ERROR STOP 'Cannot create multiphase phase-state audits.'
+      WRITE(*,*) 'MULTIPHASE INITIAL PHASE STATE COMPLETE'
+    END IF
+    ! Opt-in closed/internal-face assembly evaluation ONLY. Do not
+    ! infer real gravity, ignore a fixed-cell constraint during a step,
+    ! or advance a deck whose boundary/kinetic models are not imported.
+    section='flow'
+    CALL readblock(nin,nout,section,found,ncount)
+    IF (.NOT.found) ERROR STOP 'Multiphase assembly test requires FLOW.'
+    parchar='multiphase_assembly_test'
+    parfind=' '
+    mpAssemblyTest=.FALSE.
+    CALL read_logical(nout,lchar,parchar,parfind,mpAssemblyTest)
+    IF (mpTransient) mpAssemblyTest=.TRUE.
+    IF (mpLiveReactionTest .AND. .NOT.mpAssemblyTest) ERROR STOP 'Reaction test requires multiphase_assembly_test.'
+    parchar='multiphase_boundary_test'
+    parfind=' '
+    mpBoundaryTest=.FALSE.
+    CALL read_logical(nout,lchar,parchar,parfind,mpBoundaryTest)
+    IF (mpTransient) mpBoundaryTest=.TRUE.
+    IF (mpBoundaryTest .AND. .NOT.mpLiveReactionTest) ERROR STOP 'Boundary test requires live reaction test.'
+    IF (mpAssemblyTest) THEN
+      IF (.NOT.CapturedMultiphaseInput%InitialPhase%Ready) ERROR STOP 'Multiphase assembly test requires initial phase state.'
+      ASSOCIATE(s=>CapturedMultiphaseInput,sp=>CapturedMultiphaseInput%Spatial, &
+           hy=>CapturedMultiphaseInput%Hydraulic,p=>CapturedMultiphaseInput%InitialPhase)
+        CALL InitializePreparedCartesianGrid(sp%Dx,sp%Dy,sp%Dz,sp%BulkVolumeM3,hy%Porosity, &
+             hy%Kx,hy%Ky,hy%Kz,hy%Capillary,p%Reference,p%X,p%MobileInventory,p%Cell%EnergyDensity, &
+             [0.0_DP,0.0_DP,0.0_DP],mpGrid,mpState,mpGridDiagnostic,mpStatus)
+        IF (mpStatus/=LegacyGridOK) THEN
+          WRITE(*,*) 'Multiphase grid status:',mpStatus,' stage: ',TRIM(mpGridDiagnostic%FailedStage)
+          WRITE(*,*) 'Cell:',mpGridDiagnostic%CellXYZ,' kernel:',mpGridDiagnostic%KernelError
+          ERROR STOP 'Multiphase finite-volume grid creation failed.'
+        END IF
+        WRITE(*,*) 'MULTIPHASE FINITE-VOLUME GRID COMPLETE'
+        WRITE(*,*) 'Cells:',mpState%Graph%nCell,' faces:',mpState%Graph%nFace,' blocks:',mpState%Graph%nBlock
+        WRITE(*,*) 'Internal assembly diagnostic only: no gravity, exterior boundaries, fixed-cell constraints, or reactions.'
+        CALL AuditPreparedGridAssembly(mpGrid,mpState,s%ComponentName,mpGridDiagnostic,mpStatus)
+        IF (mpStatus/=LegacyGridOK) THEN
+          WRITE(*,*) 'Multiphase assembly status:',mpStatus,' stage: ',TRIM(mpGridDiagnostic%FailedStage)
+          WRITE(*,*) 'Cell:',mpGridDiagnostic%FailedCell,' face:',mpGridDiagnostic%FailedFace,' kernel:',mpGridDiagnostic%KernelError
+          ERROR STOP 'Multiphase initial finite-volume assembly failed.'
+        END IF
+        WRITE(*,*) 'MULTIPHASE INITIAL FINITE-VOLUME ASSEMBLY COMPLETE'
+        IF (mpLiveReactionTest) THEN
+          BLOCK
+            TYPE(LegacyMineralKinetics) :: mpMinerals
+            TYPE(LegacyKineticsDiagnostic) :: mpKinDiagnostic
+            TYPE(LegacyAqueousKinetics) :: mpAqueous
+            TYPE(LegacyAqueousDiagnostic) :: mpAqDiagnostic
+            REAL(DP), ALLOCATABLE :: mpVolume(:,:,:,:),mpArea(:,:,:,:),mpPorFactor(:,:,:)
+            INTEGER :: ix,iy,iz,icond
+            INTRINSIC :: SUM
+            ! Only condition-based mineral inventories and initial bulk
+            ! areas are supported here. No feedback to permeability,
+            ! porosity, mineral distribution files, or precipitation supply.
+            IF (ReadMineralFile .OR. UseDiffusionLimit .OR. PseudomorphicLogical .OR. &
+                PorosityDamp/=1.0_DP .OR. nrct/=nkin) &
+                ERROR STOP 'Unsupported mineral distribution or kinetic option for live reaction test.'
+            IF (ANY(MineralMoles(:nrct,:nchem)/=0.0_DP)) &
+                ERROR STOP 'Mineral inventory specified per fluid mass is not yet supported.'
+            IF (ALLOCATED(SumMineralSurfaceArea)) THEN
+              IF (ANY(SumMineralSurfaceArea)) ERROR STOP 'Summed mineral reactive areas are not yet supported.'
+            END IF
+            IF (ANY(distrib/=0.0_DP)) ERROR STOP 'Retardation is not yet supported by live reaction test.'
+            CALL CaptureResolvedLegacyMineralKinetics(ncomp,nspec,ngas,nrct,REAL(secyr,DP), &
+                 ntemp>1 .AND. .NOT.RunIsothermal,.FALSE.,mpMinerals,mpKinDiagnostic,mpStatus)
+            IF (mpStatus/=LegacyKineticsOK) THEN
+              WRITE(*,*) 'Mineral capture:',mpStatus,' stage: ',TRIM(mpKinDiagnostic%FailedStage), &
+                   ' mineral:',mpKinDiagnostic%Mineral,' path:',mpKinDiagnostic%Path
+              ERROR STOP 'Live mineral kinetics capture failed.'
+            END IF
+            ALLOCATE(mpVolume(nrct,nx,ny,nz),mpArea(nrct,nx,ny,nz),mpPorFactor(nx,ny,nz),STAT=mpAlloc)
+            IF (mpAlloc/=0) ERROR STOP 'Cannot allocate live mineral mapping work arrays.'
+            mpPorFactor=1.0_DP
+            DO iz=1,nz
+              DO iy=1,ny
+                DO ix=1,nx
+                  icond=sp%ConditionIndex(ix,iy,iz)
+                  mpVolume(:,ix,iy,iz)=volin(:nrct,icond)
+                  mpArea(:,ix,iy,iz)=areain(:nrct,icond)
+                  IF (SUM(mpVolume(:,ix,iy,iz))>1.0_DP-hy%Porosity(ix,iy,iz)+1.0E-10_DP) &
+                       ERROR STOP 'Initial mineral volume exceeds available solid volume.'
+                END DO
+              END DO
+            END DO
+            CALL MapLegacyGridMinerals(mpMinerals,sp%ConditionIndex,mpVolume,mpArea,mpArea,mpVolume, &
+                 volin(:nrct,:nchem),iarea(:nrct,:nchem),mpPorFactor,.FALSE.,mpGrid,mpKinDiagnostic,mpStatus)
+            IF (mpStatus/=LegacyKineticsOK) THEN
+              WRITE(*,*) 'Mineral mapping:',mpStatus,' stage: ',TRIM(mpKinDiagnostic%FailedStage), &
+                   ' cell:',mpKinDiagnostic%CellXYZ
+              ERROR STOP 'Live mineral grid mapping failed.'
+            END IF
+            CALL CaptureResolvedLegacyAqueousKinetics(ncomp,nspec,nrct,ikin,REAL(secyr,DP), &
+                 .FALSE.,mpAqueous,mpAqDiagnostic,mpStatus)
+            IF (mpStatus/=LegacyAqueousOK) THEN
+              WRITE(*,*) 'Aqueous capture:',mpStatus,' stage: ',TRIM(mpAqDiagnostic%FailedStage), &
+                   ' reaction:',mpAqDiagnostic%Reaction
+              ERROR STOP 'Live aqueous kinetics capture failed.'
+            END IF
+            CALL MapLegacyGridAqueousKinetics(mpAqueous,mpGrid,mpAqDiagnostic,mpStatus)
+            IF (mpStatus/=LegacyAqueousOK) THEN
+              WRITE(*,*) 'Aqueous mapping:',mpStatus,' stage: ',TRIM(mpAqDiagnostic%FailedStage), &
+                   ' cell:',mpAqDiagnostic%Cell
+              ERROR STOP 'Live aqueous grid mapping failed.'
+            END IF
+            WRITE(*,*) 'MULTIPHASE LIVE REACTION MAPPING COMPLETE'
+            WRITE(*,*) 'Minerals:',nrct,' mineral paths:',mpMinerals%nPath,' aqueous reactions:',ikin
+            CALL AuditPreparedReactionAssembly(mpGrid,mpState,s%ComponentName,umin(:nrct),mpGridDiagnostic,mpStatus)
+            IF (mpStatus/=LegacyGridOK) THEN
+              WRITE(*,*) 'Reactive assembly:',mpStatus,' stage: ',TRIM(mpGridDiagnostic%FailedStage), &
+                   ' cell:',mpGridDiagnostic%FailedCell,' kernel:',mpGridDiagnostic%KernelError
+              ERROR STOP 'Multiphase initial reactive assembly failed.'
+            END IF
+            WRITE(*,*) 'MULTIPHASE INITIAL REACTIVE ASSEMBLY COMPLETE'
+          END BLOCK
+        END IF
+        IF (mpBoundaryTest) THEN
+          ! Explicit diagnostic controls for the new solver. Never turn
+          ! an existing Richards hydraulic flux/head into a reservoir.
+          section='flow'
+          CALL readblock(nin,nout,section,found,ncount)
+          IF (.NOT.found) ERROR STOP 'Multiphase boundary test requires FLOW.'
+          parchar='richards'
+          parfind=' '
+          mpOldRichards=.FALSE.
+          CALL read_logical(nout,lchar,parchar,parfind,mpOldRichards)
+          IF (mpOldRichards) ERROR STOP 'Richards hydraulic boundary controls are not yet imported.'
+          parchar='multiphase_sealed_flux'
+          parfind=' '
+          mpSealedFlux=.FALSE.
+          CALL read_logical(nout,lchar,parchar,parfind,mpSealedFlux)
+          CALL CheckPreparedHydraulicRecords(nout,mpGridDiagnostic,mpStatus)
+          IF (mpStatus/=LegacyGridOK) THEN
+            WRITE(*,*) TRIM(mpGridDiagnostic%FailedStage)
+            ERROR STOP 'Conflicting or missing live hydraulic controls.'
+          END IF
+          ! Use the legacy Darcy gravity direction and magnitude.
+          ! velocalc adds +SignGravity*g*cos(angle) in the positive
+          ! coordinate direction. This is acceleration, NOT head slope.
+          REWIND nout
+          CALL read_gravity(nout)
+          mpGravity=9.806_DP*SignGravity*[COSD(x_angle),COSD(y_angle),COSD(z_angle)]
+          WRITE(*,*) 'Multiphase gravity acceleration (m/s2):',mpGravity
+          BLOCK
+            LOGICAL :: zoneFound
+            CALL ReadPreparedBoundaryZones(nin,sp%N,s%ConditionName,mpZoneFaces,zoneFound,mpGridDiagnostic,mpStatus)
+            IF (mpStatus/=LegacyGridOK) THEN
+              WRITE(*,*) 'Boundary zone:',mpGridDiagnostic%BoundaryIndex,' stage: ',TRIM(mpGridDiagnostic%FailedStage)
+              ERROR STOP 'Multiphase boundary zone capture failed.'
+            END IF
+            found=zoneFound
+          END BLOCK
+          IF (mpTransient .AND. .NOT.found) ERROR STOP 'Multiphase transient requires explicit MULTIPHASE_BOUNDARIES.'
+          IF (found) THEN
+            WRITE(*,*) 'Explicit MULTIPHASE_BOUNDARIES replaces legacy chemical boundary records for multiphase flow.'
+            CALL AttachPreparedBoundaryZones(sp%Dx,sp%Dy,sp%Dz,hy%Kx,hy%Ky,hy%Kz,mpGravity, &
+                 mpZoneFaces,p%Seed,sp%FixedCell,mpGrid,mpState,mpGridDiagnostic,mpStatus)
+            IF (mpStatus==LegacyGridOK) THEN
+              WRITE(*,*) 'MULTIPHASE LIVE ZONE BOUNDARIES COMPLETE: ',SIZE(mpZoneFaces),' faces'
+            END IF
+          ELSE
+            section='boundary_conditions'
+            CALL readblock(nin,nout,section,found,ncount)
+            IF (.NOT.found) ERROR STOP 'Multiphase boundary test requires BOUNDARY_CONDITIONS.'
+            CALL ReadPreparedExteriorRecords(nout,sp%N,s%ConditionName,mpSealedFlux, &
+                 mpBoundaryCodes,mpBoundaryConditions,mpGridDiagnostic,mpStatus)
+            IF (mpStatus/=LegacyGridOK) THEN
+              WRITE(*,*) 'Boundary record:',mpGridDiagnostic%BoundaryIndex,' stage: ',TRIM(mpGridDiagnostic%FailedStage)
+              ERROR STOP 'Multiphase exterior condition capture failed.'
+            END IF
+            CALL AttachPreparedExterior(sp%Dx,sp%Dy,sp%Dz,hy%Kx,hy%Ky,hy%Kz,mpGravity, &
+                 mpBoundaryCodes,mpBoundaryConditions,p%Seed,sp%FixedCell,mpGrid,mpState,mpGridDiagnostic,mpStatus)
+          END IF
+          IF (mpStatus/=LegacyGridOK) THEN
+            WRITE(*,*) 'Boundary mapping:',mpStatus,' stage: ',TRIM(mpGridDiagnostic%FailedStage), &
+                 ' cell:',mpGridDiagnostic%CellXYZ,' kernel:',mpGridDiagnostic%KernelError
+            ERROR STOP 'Multiphase exterior mapping failed.'
+          END IF
+          WRITE(*,*) 'MULTIPHASE LIVE BOUNDARIES AND GRAVITY COMPLETE'
+          WRITE(*,*) 'Faces:',mpState%Graph%nFace,' reservoirs:',SIZE(mpGrid%Reservoir),' blocks:',mpState%Graph%nBlock
+          CALL AuditPreparedOpenAssembly(mpGrid,mpState,s%ComponentName,mpGridDiagnostic,mpStatus)
+          IF (mpStatus/=LegacyGridOK) THEN
+            WRITE(*,*) 'Open assembly:',mpStatus,' stage: ',TRIM(mpGridDiagnostic%FailedStage), &
+                 ' cell:',mpGridDiagnostic%FailedCell,' face:',mpGridDiagnostic%FailedFace,' kernel:',mpGridDiagnostic%KernelError
+            ERROR STOP 'Multiphase open reactive assembly failed.'
+          END IF
+          WRITE(*,*) 'MULTIPHASE OPEN REACTIVE ASSEMBLY COMPLETE'
+          IF (mpTransient) THEN
+            BLOCK
+              TYPE(MultiphaseOutputMetadata) :: mpMetadata
+              TYPE(MultiphaseDriverReport) :: mpReport
+              INTEGER(I4B) :: ixm,iym,izm,icm
+              REAL(DP) :: xm,ym,zm
+              CHARACTER(LEN=mls) :: mpRunFile
+              section='flow'
+              CALL readblock(nin,nout,section,found,ncount)
+              IF (.NOT.found) ERROR STOP 'Multiphase transient requires FLOW.'
+              parchar='multiphase_run_file'
+              parfind=' '
+              mpRunFile=' '
+              CALL readCaseSensitive(nout,lchar,parchar,parfind,mpRunFile,section)
+              IF (parfind==' ' .OR. LEN_TRIM(mpRunFile)==0) ERROR STOP 'Specify multiphase_run_file in FLOW.'
+              mpMetadata%ComponentName=s%ComponentName
+              mpMetadata%AqueousName=ulab(:ncomp+nspec)
+              mpMetadata%GasName=namg(:ngas)
+              mpMetadata%HydrogenIndex=ikph
+              ALLOCATE(mpMetadata%MineralName(nrct,nxyz),mpMetadata%CellCenterM(3,nxyz))
+              ! Compute cell centers in linear time, including nonuniform
+              ! vertical cell thicknesses, with the grid's cell numbering.
+              ym=0.0_DP
+              DO iym=1,ny
+                xm=0.0_DP
+                DO ixm=1,nx
+                  zm=0.0_DP
+                  DO izm=1,nz
+                    icm=ixm+(iym-1)*nx+(izm-1)*nx*ny
+                    mpMetadata%MineralName(:,icm)=umin(:nrct)
+                    mpMetadata%CellCenterM(:,icm)=[xm+0.5_DP*sp%Dx(ixm), &
+                         ym+0.5_DP*sp%Dy(iym),zm+0.5_DP*sp%Dz(ixm,iym,izm)]
+                    zm=zm+sp%Dz(ixm,iym,izm)
+                  END DO
+                  xm=xm+sp%Dx(ixm)
+                END DO
+                ym=ym+sp%Dy(iym)
+              END DO
+              WRITE(*,*) 'MULTIPHASE TRANSIENT SIMULATION START'
+              CALL RunPreparedMultiphaseInput(TRIM(mpRunFile),mpGrid,mpState,mpMetadata,mpReport,mpStatus)
+              WRITE(*,*) 'Multiphase status:',mpStatus,' ',TRIM(mpReport%Message)
+              WRITE(*,*) 'Last accepted time (s):',mpReport%LastAcceptedSec
+              WRITE(*,*) 'Accepted steps:',mpReport%AcceptedSteps,' rejected attempts:',mpReport%RejectedAttempts
+              IF (mpReport%Balance%Ready) WRITE(*,*) 'Maximum relative conservation defect:', &
+                   MAXVAL(mpReport%Balance%RelativeDefect)
+              IF (mpStatus/=ApplicationOK .OR. .NOT.mpReport%Completed) THEN
+                WRITE(*,*) 'Last timestep status:',mpReport%LastTimeStepStatus
+                WRITE(*,*) 'Last timestep rejection: ',TRIM(mpReport%LastStep%LastRejection)
+                ERROR STOP 'Multiphase transient simulation failed.'
+              END IF
+              WRITE(*,*) 'MULTIPHASE TRANSIENT SIMULATION COMPLETE'
+              WRITE(*,*) '*** RUN SUCCESSFULLY COMPLETED ***'
+            END BLOCK
+            RETURN
+          END IF
+        END IF
+      END ASSOCIATE
+    END IF
+    ! Diagnostic modes still stop before legacy flow or time integration.
+    ERROR STOP 'Multiphase solver dispatch is not yet enabled.'
+  END BLOCK
+END IF
+#endif
 
 IF (nx == 3 .and. ny == 1 .and. nz == 1) THEN
   ihindmarsh = 0

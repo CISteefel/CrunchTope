@@ -795,7 +795,8 @@ InitializeMultiphaseChemistry.o: crunchtype.o MultiphaseCellChemistry.o PhaseEqu
 InitializeMultiphaseMaterials.o: crunchtype.o MultiphaseCellChemistry.o CapillaryProperties.o FluidProperties.o \
         ThermalProperties.o GasMixtureEOS.o
 MulticomponentDiffusion.o: crunchtype.o MultiphaseFlux.o MultiphaseDiffusion.o MultiphaseCellChemistry.o
-MultiphaseBoundaryConditions.o: crunchtype.o MultiphaseCellChemistry.o GasMixtureEOS.o ThermalProperties.o
+MultiphaseBoundaryConditions.o: crunchtype.o MultiphaseCellChemistry.o GasMixtureEOS.o ThermalProperties.o \
+        MultiphaseDiffusion.o MulticomponentDiffusion.o
 MultiphaseCellReactions.o: crunchtype.o MultiphaseCellChemistry.o MultiphaseReactionKinetics.o \
         MultiphaseThermochemistry.o
 MultiphaseAqueousKinetics.o: crunchtype.o MultiphaseCellChemistry.o MultiphaseCellReactions.o \
@@ -839,3 +840,6 @@ clean:: clean-crunchflow
 clean-crunchflow:
 	rm -f *.o *.mod *.smod *__genmod.f90 CrunchTope
 
+
+MultiphaseApplication.o: MultiphaseThermalJacobian.o
+StartTope.o: MultiphaseApplication.o MultiphaseOutput.o MultiphaseDriver.o

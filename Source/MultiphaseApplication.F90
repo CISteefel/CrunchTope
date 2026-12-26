@@ -40,18 +40,21 @@
 !!! modify, prepare derivative works, incorporate into other computer software, distribute, and sublicense such enhancements or
 !!! derivative works thereof, in binary and source code form.
 
+#include <petsc/finclude/petscksp.h>
 MODULE MultiphaseApplication
   USE crunchtype, ONLY: DP,I4B
-  USE MultiphaseAssembly, ONLY: MultiphaseGrid,MultiphaseAssemblyResult
+  USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
+  USE MultiphaseAssembly, ONLY: MultiphaseGrid,MultiphaseAssemblyResult,AssembleMultiphase,AssemblyOK
   USE InitializeMultiphase, ONLY: MultiphaseInitialState
-  USE SolveMultiphase, ONLY: MultiphaseNewtonOptions
-  USE MultiphaseTimeStepper, ONLY: MultiphaseClock,MultiphaseTimeOptions
+  USE SolveMultiphase, ONLY: MultiphaseNewtonOptions,MultiphaseNewtonOK
+  USE MultiphaseThermalJacobian, ONLY: InitializeThermalNewtonControls
+  USE MultiphaseTimeStepper, ONLY: MultiphaseClock,MultiphaseTimeOptions,InitializeMultiphaseClock,TimeStepOK
   USE MultiphaseDriver, ONLY: RunMultiphaseSimulation,MultiphaseForcingEvent, &
        MultiphaseDriverOptions,MultiphaseDriverReport,MultiphaseBalance,DriverOK
   USE MultiphaseOutput, ONLY: MultiphaseOutputMetadata,WriteMultiphaseSnapshot, &
        WriteMultiphaseProbeRows,MPOutputOK
   USE MultiphaseRestart, ONLY: MultiphaseRestartHistory,WriteMultiphaseRestart, &
-       MergeMultiphaseRestartBalance,MPRestartOK
+       MergeMultiphaseRestartBalance,MPRestartOK,ReadMultiphaseRestart
   IMPLICIT NONE
   PRIVATE
 
@@ -73,9 +76,194 @@ MODULE MultiphaseApplication
     INTEGER(I4B), ALLOCATABLE :: ProbeCells(:)
   END TYPE
 
-  PUBLIC :: RunMultiphaseApplication
+  PUBLIC :: RunMultiphaseApplication,RunPreparedMultiphaseInput
 
 CONTAINS
+
+  ! Standalone live input adapter. The legacy reader supplies an already
+  ! initialized model with explicit exterior boundaries. This entry owns
+  ! PETSc exactly once, and does not invoke legacy Richards/Darcy stepping.
+  ! The separate namelist uses absolute seconds, never legacy time units.
+  SUBROUTINE RunPreparedMultiphaseInput(runFile,g,state,metadata,report,ierr)
+    USE petscksp
+    CHARACTER(*), INTENT(IN) :: runFile
+    TYPE(MultiphaseGrid), INTENT(INOUT) :: g
+    TYPE(MultiphaseInitialState), INTENT(INOUT) :: state
+    TYPE(MultiphaseOutputMetadata), INTENT(IN) :: metadata
+    TYPE(MultiphaseDriverReport), INTENT(OUT) :: report
+    INTEGER(I4B), INTENT(OUT) :: ierr
+    TYPE(MultiphaseClock) :: clock
+    TYPE(MultiphaseTimeOptions) :: policy
+    TYPE(MultiphaseNewtonOptions) :: newton
+    TYPE(MultiphaseDriverOptions) :: options
+    TYPE(MultiphaseApplicationFiles) :: files
+    TYPE(MultiphaseRestartHistory) :: history
+    TYPE(MultiphaseAssemblyResult) :: ref
+    TYPE(MultiphaseForcingEvent) :: events(0)
+    REAL(DP), ALLOCATABLE :: rowScale(:),columnScale(:),lower(:),upper(:),maxCorrection(:),sgUpper(:),outputs(:)
+    REAL(DP) :: end_sec,initial_dt_sec,minimum_dt_sec,maximum_dt_sec,output_interval_sec
+    REAL(DP) :: pressure_scale_pa,minimum_pressure_pa,temperature_scale_k,minimum_temperature_k
+    REAL(DP) :: maximum_temperature_k,temperature_step_k,residual_tolerance,t,dt
+    INTEGER(I4B) :: max_newton_iterations,max_accepted_steps,code
+    INTEGER :: unit,ios,n,neq,nd,i,j,k,o,off,nout,nschedule
+    CHARACTER(1024) :: output_prefix,restart_file
+    CHARACTER(128) :: model_id
+    CHARACTER(256) :: message
+    LOGICAL :: write_checkpoints
+    PetscErrorCode :: petscstatus,finalStatus
+    PetscMPIInt :: commSize
+    NAMELIST /multiphase_run/ end_sec,initial_dt_sec,minimum_dt_sec,maximum_dt_sec, &
+         output_interval_sec,output_prefix,write_checkpoints,model_id,restart_file, &
+         pressure_scale_pa,minimum_pressure_pa,temperature_scale_k,minimum_temperature_k, &
+         maximum_temperature_k,temperature_step_k,residual_tolerance,max_newton_iterations,max_accepted_steps
+
+    ierr=ApplicationInvalid
+    report%Message='invalid prepared live model'
+    IF (.NOT.state%Ready .OR. .NOT.state%Graph%Ready .OR. .NOT.ALLOCATED(g%Cell) .OR. &
+         .NOT.ALLOCATED(state%X)) RETURN
+    n=state%Graph%nCell
+    neq=state%Graph%Layout%nEquation
+    IF (n<1 .OR. neq<1) RETURN
+    IF (n>HUGE(n)/neq) RETURN
+    nd=n*neq
+    IF (SIZE(g%Cell)/=n .OR. SIZE(state%X)/=nd) RETURN
+
+    end_sec=-1.0_DP
+    initial_dt_sec=1.0_DP
+    minimum_dt_sec=1.0E-12_DP
+    maximum_dt_sec=86400.0_DP
+    output_interval_sec=0.0_DP
+    output_prefix='multiphase'
+    restart_file=''
+    model_id=''
+    write_checkpoints=.FALSE.
+    pressure_scale_pa=1.0E5_DP
+    minimum_pressure_pa=1.0_DP
+    temperature_scale_k=100.0_DP
+    minimum_temperature_k=250.0_DP
+    maximum_temperature_k=1000.0_DP
+    temperature_step_k=25.0_DP
+    residual_tolerance=1.0E-9_DP
+    max_newton_iterations=50
+    max_accepted_steps=1000000
+    report%Message='cannot read multiphase run namelist'
+    OPEN(NEWUNIT=unit,FILE=runFile,STATUS='OLD',ACTION='READ',IOSTAT=ios)
+    IF (ios/=0) RETURN
+    READ(unit,NML=multiphase_run,IOSTAT=ios,IOMSG=message)
+    CLOSE(unit)
+    IF (ios/=0) THEN
+      report%Message='run namelist: '//TRIM(message)
+      RETURN
+    END IF
+    report%Message='invalid multiphase run controls'
+    IF (.NOT.ALL(IEEE_IS_FINITE([end_sec,initial_dt_sec,minimum_dt_sec,maximum_dt_sec,output_interval_sec, &
+         pressure_scale_pa,minimum_pressure_pa,temperature_scale_k,minimum_temperature_k, &
+         maximum_temperature_k,temperature_step_k,residual_tolerance]))) RETURN
+    IF (end_sec<=0.0_DP .OR. end_sec>1.0E100_DP .OR. output_interval_sec<0.0_DP) RETURN
+    IF (residual_tolerance<=0.0_DP .OR. residual_tolerance>=1.0_DP .OR. max_newton_iterations<1 .OR. &
+         max_accepted_steps<1 .OR. LEN_TRIM(output_prefix)==0) RETURN
+    IF ((write_checkpoints .OR. LEN_TRIM(restart_file)>0) .AND. LEN_TRIM(model_id)==0) RETURN
+    files%Prefix=TRIM(output_prefix)
+    files%ModelID=TRIM(model_id)
+    files%WriteCheckpoints=write_checkpoints
+    policy%InitialDtSec=initial_dt_sec
+    policy%MinimumDtSec=minimum_dt_sec
+    policy%MaximumDtSec=maximum_dt_sec
+    options%MaxAcceptedSteps=max_accepted_steps
+    newton%ResidualTolerance=residual_tolerance
+    newton%MaxIterations=max_newton_iterations
+    CALL InitializeMultiphaseClock(0.0_DP,policy,clock,code)
+    IF (code/=TimeStepOK) RETURN
+    IF (LEN_TRIM(restart_file)>0) THEN
+      report%Message='checkpoint incompatible or unreadable'
+      CALL ReadMultiphaseRestart(TRIM(restart_file),files%ModelID,g,state,clock,history,code)
+      IF (code/=MPRestartOK) RETURN
+      WRITE(*,*) 'Restored multiphase checkpoint at (s):',clock%TimeSec
+    END IF
+    report%LastAcceptedSec=clock%TimeSec
+    report%Message='end_sec must exceed the initial/checkpoint time'
+    IF (end_sec<=clock%TimeSec) RETURN
+
+    ! Output at positive multiples of the interval, strictly after the
+    ! initial/checkpoint time and strictly before the absolute end time.
+    ! The application driver emits the initial and final outputs itself.
+    nschedule=0
+    IF (output_interval_sec>0.0_DP) THEN
+      report%Message='output schedule exceeds 100000 intervals'
+      IF (end_sec/100000.0_DP>output_interval_sec) RETURN
+      nschedule=INT(end_sec/output_interval_sec)
+    END IF
+    ALLOCATE(outputs(nschedule))
+    nout=0
+    DO j=1,nschedule
+      t=REAL(j,DP)*output_interval_sec
+      IF (t<=clock%TimeSec .OR. t>=end_sec) CYCLE
+      ! Avoid a duplicate event separated by only floating-point roundoff.
+      IF (ABS(t-clock%TimeSec)<=16.0_DP*SPACING(MAX(t,clock%TimeSec))) CYCLE
+      IF (ABS(t-end_sec)<=16.0_DP*SPACING(end_sec)) CYCLE
+      nout=nout+1
+      outputs(nout)=t
+    END DO
+    ALLOCATE(rowScale(nd),columnScale(nd),lower(nd),upper(nd),maxCorrection(nd),sgUpper(n))
+    DO i=1,n
+      ! Keep a finite capillary pressure at the residual liquid endpoint.
+      sgUpper(i)=(1.0_DP-g%Cell(i)%Chemistry%Capillary%ResidualLiquidSaturation)*(1.0_DP-1.0E-10_DP)
+    END DO
+    report%Message='invalid Newton bounds or initialized state outside bounds'
+    CALL InitializeThermalNewtonControls(state%Graph%Layout,sgUpper,pressure_scale_pa,minimum_pressure_pa, &
+         temperature_scale_k,minimum_temperature_k,maximum_temperature_k,temperature_step_k, &
+         columnScale,lower,upper,maxCorrection,code)
+    IF (code/=MultiphaseNewtonOK) RETURN
+    IF (ANY(state%X<lower) .OR. ANY(state%X>upper)) RETURN
+
+    ! Initial equilibrated Jacobian sets row units and magnitude; keep
+    ! scales fixed throughout this first live driver implementation.
+    dt=MIN(clock%NextDtSec,maximum_dt_sec,end_sec-clock%TimeSec)
+    IF (nout>0) dt=MIN(dt,outputs(1)-clock%TimeSec)
+    report%Message='cannot assemble initial live Jacobian for scaling'
+    CALL AssembleMultiphase(g,state%Graph,state%Old,state%X,dt,.TRUE.,ref,code)
+    IF (code/=AssemblyOK) RETURN
+    DO i=1,n
+      o=(i-1)*neq
+      DO j=1,neq
+        rowScale(o+j)=1.0E-12_DP
+        DO k=state%Graph%RowPointer(i),state%Graph%RowPointer(i+1)-1
+          off=(state%Graph%ColumnCell(k)-1)*neq
+          rowScale(o+j)=MAX(rowScale(o+j),MAXVAL(ABS(ref%Block(j,:,k)*columnScale(off+1:off+neq))))
+        END DO
+      END DO
+    END DO
+    IF (.NOT.ALL(IEEE_IS_FINITE(rowScale))) RETURN
+    ! Avoid holding a second full block Jacobian during the simulation.
+    BLOCK
+      TYPE(MultiphaseAssemblyResult) :: emptyResult
+      ref=emptyResult
+    END BLOCK
+
+    report%Message='PETSc initialization failed'
+    CALL PetscInitialize(petscstatus)
+    IF (petscstatus/=0) RETURN
+    CALL MPI_Comm_size(PETSC_COMM_WORLD,commSize,petscstatus)
+    IF (petscstatus/=0 .OR. commSize/=1) THEN
+      report%Message='live multiphase driver currently requires one process'
+      CALL PetscFinalize(finalStatus)
+      RETURN
+    END IF
+    WRITE(*,*) 'Multiphase absolute end time (s):',end_sec
+    IF (history%Ready) THEN
+      CALL RunMultiphaseApplication(g,state,clock,end_sec,outputs(:nout),events,policy,newton, &
+           rowScale,columnScale,lower,upper,maxCorrection,options,files,metadata,report,ierr,history)
+    ELSE
+      CALL RunMultiphaseApplication(g,state,clock,end_sec,outputs(:nout),events,policy,newton, &
+           rowScale,columnScale,lower,upper,maxCorrection,options,files,metadata,report,ierr)
+    END IF
+    CALL PetscFinalize(finalStatus)
+    IF (finalStatus/=0 .AND. ierr==ApplicationOK) THEN
+      ierr=ApplicationInvalid
+      report%Completed=.FALSE.
+      report%Message='PETSc finalization failed'
+    END IF
+  END SUBROUTINE RunPreparedMultiphaseInput
 
   SUBROUTINE RunMultiphaseApplication(g,state,clock,endSec,outputs,events,policy,newton, &
        rowScale,columnScale,lower,upper,maxCorrection,driverOptions,files,metadata,report,ierr,history)
