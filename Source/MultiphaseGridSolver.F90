@@ -345,7 +345,7 @@ CONTAINS
     ok=IEEE_IS_FINITE(worst) .AND. worst<=1.0_DP
   END SUBROUTINE CheckGridStepBalance
 
-  SUBROUTINE SolveAssembledPETScStep(context,graph,r,rowScale,columnScale,dScaled,stats,ierr)
+  SUBROUTINE SolveAssembledPETScStep(context,graph,r,rowScale,columnScale,dScaled,stats,ierr,allowReuse)
     TYPE(MultiphasePETScContext), INTENT(INOUT) :: context
     TYPE(MultiphaseAssemblyGraph), INTENT(IN) :: graph
     TYPE(MultiphaseAssemblyResult), INTENT(IN) :: r
@@ -353,7 +353,9 @@ CONTAINS
     REAL(DP), INTENT(OUT) :: dScaled(:)
     TYPE(MultiphasePETScStatistics), INTENT(OUT) :: stats
     INTEGER(I4B), INTENT(OUT) :: ierr
+    LOGICAL, OPTIONAL, INTENT(IN) :: allowReuse
     INTEGER :: n,neq,i,k
+    REAL(DP) :: perfT
     dScaled=0.0_DP
     stats=MultiphasePETScStatistics()
     ierr=MultiphasePETScInvalidInput
@@ -369,15 +371,37 @@ CONTAINS
         ANY(rowScale>1.0E100_DP) .OR. ANY(columnScale>1.0E100_DP)) RETURN
     IF (.NOT.ALL(IEEE_IS_FINITE(r%Residual))) RETURN
     IF (MAXVAL(ABS(r%Residual))>1.0E100_DP) RETURN
+    perfT=MPPerfStart()
     CALL BeginMultiphasePETScAssembly(context,rowScale,columnScale,ierr)
-    IF (ierr/=MultiphasePETScOK) RETURN
+    IF (ierr/=MultiphasePETScOK) THEN
+      CALL MPPerfStop(MPPerfInsertion,perfT)
+      RETURN
+    END IF
     DO i=1,graph%nCell
       DO k=graph%RowPointer(i),graph%RowPointer(i+1)-1
         CALL AddMultiphasePETScBlock(context,INT(i,I4B),graph%ColumnCell(k),r%Block(:,:,k),ierr)
-        IF (ierr/=MultiphasePETScOK) RETURN
+        IF (ierr/=MultiphasePETScOK) THEN
+          CALL MPPerfStop(MPPerfInsertion,perfT)
+          RETURN
+        END IF
       END DO
     END DO
-    CALL SolveMultiphasePETScStep(context,r%Residual/rowScale,dScaled,stats,ierr)
+    CALL MPPerfStop(MPPerfInsertion,perfT)
+    perfT=MPPerfStart()
+    CALL SolveMultiphasePETScStep(context,r%Residual/rowScale,dScaled,stats,ierr,MPPerfOn(),allowReuse)
+    CALL MPPerfStop(MPPerfPETScStep,perfT)
+    IF (stats%ProfileMatFinal) CALL MPPerfRecord(MPPerfMatFinal,stats%MatFinalSeconds)
+    IF (stats%ProfileKSP) THEN
+      IF (stats%FreshCalls>0) THEN
+        CALL MPPerfRecord(MPPerfKSP,stats%FreshSeconds)
+        CALL MPPerfRecord(MPPerfPCFresh,stats%FreshSeconds)
+      END IF
+      IF (stats%ReuseCalls>0) THEN
+        CALL MPPerfRecord(MPPerfKSP,stats%ReuseSeconds)
+        CALL MPPerfRecord(MPPerfPCReuse,stats%ReuseSeconds)
+      END IF
+      IF (stats%FreshCalls>0 .AND. stats%ReuseCalls>0) CALL MPPerfRecord(MPPerfPCRetry,0.0_DP)
+    END IF
   END SUBROUTINE
 
   SUBROUTINE SolveMultiphaseGrid(g,graph,old,x,dtSec,rowScale,columnScale,lower,upper,maxCorrection, &
@@ -393,10 +417,17 @@ CONTAINS
     INTEGER(I4B), INTENT(OUT) :: ierr
     TYPE(MultiphasePETScContext) :: context
     TYPE(MultiphaseAssemblyResult) :: trial
+    ! Allocate once per attempt and retain across its callbacks. Separate
+    ! modes avoid reallocating the derivative buffers on every line search.
+    TYPE(MultiphaseAssemblyWorkspace) :: residualWorkspace,jacobianWorkspace
     REAL(DP), ALLOCATABLE :: work(:),attemptScale(:),attemptRoundoff(:)
     INTEGER(I4B) :: code,cleanup
     INTEGER :: allocError
-    LOGICAL :: initialAssembly,firstResidual,firstLinear,balanced
+    LOGICAL :: initialAssembly,firstResidual,firstLinear,balanced,reuseEnabled
+    LOGICAL, ALLOCATABLE :: priorGas(:),currentGas(:)
+    CHARACTER(16) :: reuseEnvironment
+    INTEGER :: envStatus,sgIndex,stride
+    REAL(DP) :: perfT
 
     stats=MultiphaseGridSolveStatistics()
     ierr=GridSolveInvalid
@@ -409,18 +440,33 @@ CONTAINS
     ALLOCATE(work(SIZE(x)),attemptScale(SIZE(x)),attemptRoundoff(SIZE(x)),STAT=allocError)
     IF (allocError/=0) RETURN
     work=x
+    CALL GET_ENVIRONMENT_VARIABLE('CRUNCHFLOW_MP_PC_REUSE',reuseEnvironment,STATUS=envStatus)
+    reuseEnabled=.FALSE.
+    IF (envStatus==0) reuseEnabled=TRIM(reuseEnvironment)=='1'
+    sgIndex=graph%Layout%Isothermal%GasSaturation
+    stride=graph%Layout%nEquation
+    IF (reuseEnabled) THEN
+      IF (sgIndex<1 .OR. sgIndex>stride) RETURN
+      ALLOCATE(priorGas(graph%nCell),currentGas(graph%nCell),STAT=allocError)
+      IF (allocError/=0) RETURN
+      priorGas=x(sgIndex:SIZE(x):stride)>0.0_DP
+    END IF
     attemptScale=rowScale
     attemptRoundoff=0.0_DP
     initialAssembly=.FALSE.
     IF (options%AdaptiveRowScaling .OR. options%BalanceTolerance>0.0_DP) THEN
       ! This assembly is valid ONLY for this old state and actual dt.
       ! Reuse its residual and first Jacobian without a second assembly.
-      CALL AssembleMultiphase(g,graph,old,work,dtSec,.TRUE.,trial,code)
+      perfT=MPPerfStart()
+      CALL AssembleMultiphase(g,graph,old,work,dtSec,.TRUE.,trial,code,jacobianWorkspace)
+      CALL MPPerfStop(MPPerfInitial,perfT)
       CALL RecordAssembly(trial,code)
       ierr=GridSolveAssemblyFailure
       IF (code/=AssemblyOK) RETURN
       IF (options%AdaptiveRowScaling) THEN
+        perfT=MPPerfStart()
         CALL BuildAttemptRowScale(graph,trial,columnScale,attemptScale,code)
+        CALL MPPerfStop(MPPerfScale,perfT)
         IF (code/=AssemblyOK) THEN
           stats%LastAssemblyStatus=code
           stats%FailedKernel='attempt row scale'
@@ -428,7 +474,9 @@ CONTAINS
         END IF
       END IF
       IF (options%BalanceTolerance>0.0_DP) THEN
+        perfT=MPPerfStart()
         CALL BuildAttemptRoundoff(graph,trial,work,dtSec,attemptRoundoff,code)
+        CALL MPPerfStop(MPPerfRoundoff,perfT)
         IF (code/=AssemblyOK) THEN
           stats%LastAssemblyStatus=code
           stats%FailedKernel='attempt representability allowance'
@@ -439,10 +487,14 @@ CONTAINS
     END IF
     firstResidual=.TRUE.
     firstLinear=.TRUE.
+    perfT=MPPerfStart()
     CALL InitializeMultiphasePETSc(context,graph%Layout%nEquation,graph%RowPointer,graph%ColumnCell,code)
+    CALL MPPerfStop(MPPerfPETScCreate,perfT)
     stats%LastPETScStatus=code
     IF (code/=MultiphasePETScOK) THEN
+      perfT=MPPerfStart()
       CALL DestroyMultiphasePETSc(context,cleanup)
+      CALL MPPerfStop(MPPerfPETScDestroy,perfT)
       ierr=GridSolvePETScFailure
       RETURN
     END IF
@@ -451,7 +503,9 @@ CONTAINS
     stats%LastNewtonStatus=code
     ierr=GridSolveNonlinearFailure
     IF (code==MultiphaseNewtonOK) THEN
-      CALL AssembleMultiphase(g,graph,old,work,dtSec,.FALSE.,final,code)
+      perfT=MPPerfStart()
+      CALL AssembleMultiphase(g,graph,old,work,dtSec,.FALSE.,final,code,residualWorkspace)
+      CALL MPPerfStop(MPPerfFinal,perfT)
       CALL RecordAssembly(final,code)
       ierr=GridSolveAssemblyFailure
       IF (code==AssemblyOK) THEN
@@ -469,7 +523,9 @@ CONTAINS
         END IF
       END IF
     END IF
+    perfT=MPPerfStart()
     CALL DestroyMultiphasePETSc(context,cleanup)
+    CALL MPPerfStop(MPPerfPETScDestroy,perfT)
     IF (cleanup/=MultiphasePETScOK) THEN
       stats%LastPETScStatus=cleanup
       ierr=GridSolvePETScFailure
@@ -486,9 +542,12 @@ CONTAINS
     SUBROUTINE EvaluateBalance(r,ok)
       TYPE(MultiphaseAssemblyResult), INTENT(IN) :: r
       LOGICAL, INTENT(OUT) :: ok
+      REAL(DP) :: balanceT
+      balanceT=MPPerfStart()
       CALL CheckGridStepBalance(g,graph,old,r,dtSec,options%BalanceTolerance,ok, &
            stats%BalanceRatio,stats%BalanceCell,stats%BalanceQuantity,attemptRoundoff, &
            stats%BalanceDefect,stats%BalanceAllowance,stats%BalanceRoundoff)
+      CALL MPPerfStop(MPPerfBalance,balanceT)
       stats%BalanceChecked=.TRUE.
       stats%BalancePassed=ok
     END SUBROUTINE
@@ -513,11 +572,14 @@ CONTAINS
       REAL(DP), INTENT(IN) :: v(:)
       REAL(DP), INTENT(OUT) :: R(:)
       INTEGER(I4B), INTENT(OUT) :: status
+      REAL(DP) :: residualT
       R=0.0_DP
       IF (initialAssembly .AND. firstResidual) THEN
         status=AssemblyOK
       ELSE
-        CALL AssembleMultiphase(g,graph,old,v,dtSec,.FALSE.,trial,status)
+        residualT=MPPerfStart()
+        CALL AssembleMultiphase(g,graph,old,v,dtSec,.FALSE.,trial,status,residualWorkspace)
+        CALL MPPerfStop(MPPerfResidualCallback,residualT)
       END IF
       firstResidual=.FALSE.
       CALL RecordAssembly(trial,status)
@@ -529,11 +591,15 @@ CONTAINS
       REAL(DP), INTENT(OUT) :: dScaled(:)
       INTEGER(I4B), INTENT(OUT) :: status
       TYPE(MultiphasePETScStatistics) :: ksp
+      REAL(DP) :: jacT
+      LOGICAL :: reuseThis
       dScaled=0.0_DP
       IF (initialAssembly .AND. firstLinear) THEN
         status=AssemblyOK
       ELSE
-        CALL AssembleMultiphase(g,graph,old,v,dtSec,.TRUE.,trial,status)
+        jacT=MPPerfStart()
+        CALL AssembleMultiphase(g,graph,old,v,dtSec,.TRUE.,trial,status,jacobianWorkspace)
+        CALL MPPerfStop(MPPerfJacobianCallback,jacT)
       END IF
       firstLinear=.FALSE.
       CALL RecordAssembly(trial,status)
@@ -545,11 +611,18 @@ CONTAINS
         stats%FailedKernel='residual mismatch between residual and Jacobian callback'
         RETURN
       END IF
-      CALL SolveAssembledPETScStep(context,graph,trial,rs,cs,dScaled,ksp,status)
+      reuseThis=.FALSE.
+      IF (reuseEnabled) THEN
+        currentGas=v(sgIndex:SIZE(v):stride)>0.0_DP
+        ! Never reuse across a change in which cells contain gas.
+        reuseThis=.NOT.ANY(currentGas .NEQV. priorGas)
+      END IF
+      CALL SolveAssembledPETScStep(context,graph,trial,rs,cs,dScaled,ksp,status,reuseThis)
       stats%LastPETScStatus=status
-      IF (status/=MultiphasePETScOK) RETURN
-      stats%KSPSolves=stats%KSPSolves+1
+      stats%KSPSolves=stats%KSPSolves+ksp%FreshCalls+ksp%ReuseCalls
       stats%KSPIterations=stats%KSPIterations+ksp%Iterations
+      IF (status/=MultiphasePETScOK) RETURN
+      IF (reuseEnabled) priorGas=currentGas
       stats%MaxLinearResidual=MAX(stats%MaxLinearResidual,ksp%TrueResidualNorm)
     END SUBROUTINE
   END SUBROUTINE SolveMultiphaseGrid

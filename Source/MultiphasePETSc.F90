@@ -43,6 +43,7 @@
 #include <petsc/finclude/petscksp.h>
 MODULE MultiphasePETSc
   USE crunchtype, ONLY: DP,I4B
+  USE, INTRINSIC :: ISO_FORTRAN_ENV, ONLY: int64
   USE petscksp
   USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
   IMPLICIT NONE
@@ -87,6 +88,9 @@ MODULE MultiphasePETSc
     LOGICAL :: HasA=.FALSE.,HasKSP=.FALSE.,HasX=.FALSE.,HasB=.FALSE.,HasResidual=.FALSE.
     LOGICAL :: Ready=.FALSE.,Building=.FALSE.,Poisoned=.FALSE.
     INTEGER(I4B) :: BlockSize=0,nCell=0,nUnknown=0
+    ! Only a successful solve establishes a reusable preconditioner.
+    LOGICAL :: PCReady=.FALSE.
+    INTEGER(I4B) :: PCReuses=0,LastFreshIterations=0
     INTEGER(I4B), ALLOCATABLE :: RowPointer(:),ColumnCell(:)
     PetscInt, ALLOCATABLE :: Indices(:)
     PetscScalar, ALLOCATABLE :: Values(:),Packed(:)
@@ -95,7 +99,12 @@ MODULE MultiphasePETSc
 
   TYPE, PUBLIC :: MultiphasePETScStatistics
     INTEGER(I4B) :: ConvergenceReason=0,Iterations=0
+    INTEGER(I4B) :: FreshCalls=0,ReuseCalls=0
+    REAL(DP) :: FreshSeconds=0.0_DP,ReuseSeconds=0.0_DP
     REAL(DP) :: RHSNorm=0.0_DP,TrueResidualNorm=HUGE(1.0_DP)
+    ! Diagnostic values populated only when the optional profile flag is set.
+    LOGICAL :: ProfileMatFinal=.FALSE.,ProfileKSP=.FALSE.
+    REAL(DP) :: MatFinalSeconds=0.0_DP,KSPSolveSeconds=0.0_DP
   END TYPE
 
   PUBLIC :: InitializeMultiphasePETSc,DestroyMultiphasePETSc
@@ -197,6 +206,13 @@ CONTAINS
     IF (code/=0) GOTO 900
     CALL PCSetType(preconditioner,PCILU,code)
     IF (code/=0) GOTO 900
+    ! Use right-preconditioned GMRES with an unpreconditioned
+! residual convergence criterion.
+CALL KSPSetPCSide(C%Krylov,PC_RIGHT,code)
+IF (code/=0) GOTO 900
+
+CALL KSPSetNormType(C%Krylov,KSP_NORM_UNPRECONDITIONED,code)
+IF (code/=0) GOTO 900
     CALL KSPSetTolerances(C%Krylov,1.0E-12_DP,1.0E-14_DP,1.0E5_DP,1000_PETSC_INT_KIND,code)
     IF (code/=0) GOTO 900
     CALL KSPSetFromOptions(C%Krylov,code)
@@ -227,6 +243,9 @@ CONTAINS
     IF (ierr/=0) THEN
       C%Poisoned=.TRUE.
       RETURN
+    END IF
+    IF (C%PCReady) THEN
+      IF (ANY(C%RowScale/=RowScale) .OR. ANY(C%ColumnScale/=ColumnScale)) C%PCReady=.FALSE.
     END IF
     C%RowScale=RowScale
     C%ColumnScale=ColumnScale
@@ -273,7 +292,7 @@ CONTAINS
     IF (ierr==0) C%Poisoned=.FALSE.
   END SUBROUTINE
 
-  SUBROUTINE SolveMultiphasePETScStep(C,ScaledResidual,dScaled,Stats,ierr)
+  SUBROUTINE SolveMultiphasePETScStep(C,ScaledResidual,dScaled,Stats,ierr,profile,allowReuse)
     TYPE(MultiphasePETScContext), INTENT(INOUT) :: C
     REAL(DP), INTENT(IN) :: ScaledResidual(:)
     REAL(DP), INTENT(OUT) :: dScaled(:)
@@ -282,7 +301,17 @@ CONTAINS
     KSPConvergedReason :: reason
     PetscInt :: n,its
     PetscReal :: normB,normR
+    LOGICAL, OPTIONAL, INTENT(IN) :: profile,allowReuse
+    LOGICAL :: timing,reuse,valid
+    REAL(DP) :: elapsed
+    INTEGER(int64) :: t0,t1,rate
     Stats=MultiphasePETScStatistics()
+    timing=.FALSE.
+    IF (PRESENT(profile)) timing=profile
+    IF (timing) THEN
+      CALL SYSTEM_CLOCK(COUNT_RATE=rate)
+      timing=rate>0_int64
+    END IF
     dScaled=0.0_DP
     ierr=MultiphasePETScInvalidState
     IF (.NOT.C%Ready .OR. C%Poisoned .OR. .NOT.C%Building) RETURN
@@ -292,9 +321,15 @@ CONTAINS
     IF (MAXVAL(ABS(ScaledResidual))>Wide) RETURN
     n=INT(C%nUnknown,PETSC_INT_KIND)
     C%Poisoned=.TRUE.
+    IF (timing) CALL SYSTEM_CLOCK(COUNT=t0)
     CALL MatAssemblyBegin(C%A,MAT_FINAL_ASSEMBLY,ierr)
     IF (ierr/=0) RETURN
     CALL MatAssemblyEnd(C%A,MAT_FINAL_ASSEMBLY,ierr)
+    IF (timing) THEN
+      CALL SYSTEM_CLOCK(COUNT=t1)
+      Stats%MatFinalSeconds=REAL(t1-t0,DP)/REAL(rate,DP)
+      Stats%ProfileMatFinal=.TRUE.
+    END IF
     IF (ierr/=0) RETURN
     C%Building=.FALSE.
     C%Values=-ScaledResidual
@@ -304,54 +339,99 @@ CONTAINS
     IF (ierr/=0) RETURN
     CALL VecAssemblyEnd(C%B,ierr)
     IF (ierr/=0) RETURN
-    CALL VecSet(C%X,0.0_DP,ierr)
-    IF (ierr/=0) RETURN
-    CALL KSPSetOperators(C%Krylov,C%A,C%A,ierr)
-    IF (ierr/=0) RETURN
-    ! Rebuild the numerical preconditioner when the matrix changes.
-    CALL KSPSetReusePreconditioner(C%Krylov,PETSC_FALSE,ierr)
-    IF (ierr/=0) RETURN
-    CALL KSPSetInitialGuessNonzero(C%Krylov,PETSC_FALSE,ierr)
-    IF (ierr/=0) RETURN
-    CALL KSPSolve(C%Krylov,C%B,C%X,ierr)
-    IF (ierr/=0) RETURN
-    CALL KSPGetConvergedReason(C%Krylov,reason,ierr)
-    IF (ierr/=0) RETURN
-    CALL KSPGetIterationNumber(C%Krylov,its,ierr)
-    IF (ierr/=0) RETURN
-    ! PETSc 3.26 Fortran enum wrapper: use %v, not comparison of
-    ! the derived-type object with an integer.
-    Stats%ConvergenceReason=reason%v
-    Stats%Iterations=INT(its,I4B)
-    IF (reason%v<=0) THEN
-      C%Poisoned=.FALSE.
-      ierr=MultiphasePETScNotConverged
-      RETURN
+    reuse=.FALSE.
+    IF (PRESENT(allowReuse)) THEN
+      reuse=allowReuse .AND. C%PCReady .AND. C%PCReuses<2
     END IF
-
-    ! KSP may report a preconditioned or estimated residual. Independently
-    ! check the actual scaled linear equation A*dz-b in infinity norm.
-    CALL MatMult(C%A,C%X,C%Residual,ierr)
-    IF (ierr/=0) RETURN
-    CALL VecAXPY(C%Residual,-1.0_DP,C%B,ierr)
-    IF (ierr/=0) RETURN
-    CALL VecNorm(C%Residual,NORM_INFINITY,normR,ierr)
-    IF (ierr/=0) RETURN
-    CALL VecNorm(C%B,NORM_INFINITY,normB,ierr)
-    IF (ierr/=0) RETURN
-    Stats%RHSNorm=normB
-    Stats%TrueResidualNorm=normR
+    ! Always solve with the CURRENT assembled A. Only the numerical PC
+    ! may be lagged. Retry a failed reused solve once with a fresh PC.
+    DO
+      ! Re-register the current operator on a fresh retry as well, so
+      ! PETSc performs matrix setup again rather than a new-RHS-only solve.
+      CALL KSPSetOperators(C%Krylov,C%A,C%A,ierr)
+      IF (ierr/=0) RETURN
+      CALL VecSet(C%X,0.0_DP,ierr)
+      IF (ierr/=0) RETURN
+      IF (reuse) THEN
+        CALL KSPSetReusePreconditioner(C%Krylov,PETSC_TRUE,ierr)
+      ELSE
+        CALL KSPSetReusePreconditioner(C%Krylov,PETSC_FALSE,ierr)
+      END IF
+      IF (ierr/=0) RETURN
+      CALL KSPSetInitialGuessNonzero(C%Krylov,PETSC_FALSE,ierr)
+      IF (ierr/=0) RETURN
+      C%PCReady=.FALSE.
+      IF (timing) CALL SYSTEM_CLOCK(COUNT=t0)
+      CALL KSPSolve(C%Krylov,C%B,C%X,ierr)
+      elapsed=0.0_DP
+      IF (timing) THEN
+        CALL SYSTEM_CLOCK(COUNT=t1)
+        elapsed=REAL(t1-t0,DP)/REAL(rate,DP)
+        Stats%KSPSolveSeconds=Stats%KSPSolveSeconds+elapsed
+        Stats%ProfileKSP=.TRUE.
+      END IF
+      IF (reuse) THEN
+        Stats%ReuseCalls=Stats%ReuseCalls+1
+        Stats%ReuseSeconds=Stats%ReuseSeconds+elapsed
+      ELSE
+        Stats%FreshCalls=Stats%FreshCalls+1
+        Stats%FreshSeconds=Stats%FreshSeconds+elapsed
+      END IF
+      IF (ierr/=0) RETURN ! PETSc API errors poison the context.
+      CALL KSPGetConvergedReason(C%Krylov,reason,ierr)
+      IF (ierr/=0) RETURN
+      CALL KSPGetIterationNumber(C%Krylov,its,ierr)
+      IF (ierr/=0) RETURN
+      Stats%ConvergenceReason=reason%v
+      Stats%Iterations=Stats%Iterations+INT(its,I4B)
+      Stats%RHSNorm=0.0_DP
+      Stats%TrueResidualNorm=HUGE(1.0_DP)
+      ierr=MultiphasePETScNotConverged
+      valid=reason%v>0
+      IF (valid) THEN
+        ! Independently check the current scaled equation, not a residual
+        ! for the matrix used to build the old preconditioner.
+        CALL MatMult(C%A,C%X,C%Residual,ierr)
+        IF (ierr/=0) RETURN
+        CALL VecAXPY(C%Residual,-1.0_DP,C%B,ierr)
+        IF (ierr/=0) RETURN
+        CALL VecNorm(C%Residual,NORM_INFINITY,normR,ierr)
+        IF (ierr/=0) RETURN
+        CALL VecNorm(C%B,NORM_INFINITY,normB,ierr)
+        IF (ierr/=0) RETURN
+        Stats%RHSNorm=normB
+        Stats%TrueResidualNorm=normR
+        ierr=MultiphasePETScResidualFailure
+        valid=ALL(IEEE_IS_FINITE([Stats%RHSNorm,Stats%TrueResidualNorm]))
+        IF (valid) valid=normR<=MAX(LinearATol,LinearRTol*normB)
+        IF (valid) THEN
+          CALL VecGetValues(C%X,n,C%Indices,C%Values,ierr)
+          IF (ierr/=0) RETURN
+          valid=ALL(IEEE_IS_FINITE(C%Values))
+          IF (valid) valid=MAXVAL(ABS(C%Values))<=Wide
+          ierr=MultiphasePETScResidualFailure
+        END IF
+      END IF
+      IF (valid) EXIT
+      IF (.NOT.reuse) THEN
+        C%Poisoned=.FALSE.
+        RETURN
+      END IF
+      reuse=.FALSE.
+    END DO
     C%Poisoned=.FALSE.
-    ierr=MultiphasePETScResidualFailure
-    IF (.NOT.ALL(IEEE_IS_FINITE([Stats%RHSNorm,Stats%TrueResidualNorm]))) RETURN
-    IF (normR>MAX(LinearATol,LinearRTol*normB)) RETURN
-    C%Poisoned=.TRUE.
-    CALL VecGetValues(C%X,n,C%Indices,C%Values,ierr)
-    IF (ierr/=0) RETURN
-    C%Poisoned=.FALSE.
-    ierr=MultiphasePETScResidualFailure
-    IF (.NOT.ALL(IEEE_IS_FINITE(C%Values))) RETURN
-    IF (MAXVAL(ABS(C%Values))>Wide) RETURN
+    C%PCReady=.TRUE.
+    IF (reuse) THEN
+      C%PCReuses=C%PCReuses+1
+      ! A successful but expensive reused solve triggers a fresh PC at
+      ! the next Newton iteration. These are deliberately conservative
+      ! initial tuning parameters, not changes to convergence tolerances.
+      IF (REAL(its,DP)>MAX(2.0_DP*REAL(C%LastFreshIterations,DP), &
+           REAL(C%LastFreshIterations,DP)+10.0_DP)) C%PCReady=.FALSE.
+    ELSE
+      C%PCReuses=0
+      C%LastFreshIterations=INT(its,I4B)
+    END IF
     dScaled=C%Values
     ierr=MultiphasePETScOK
   END SUBROUTINE
@@ -363,6 +443,9 @@ CONTAINS
     ierr=0
     C%Ready=.FALSE.
     C%Building=.FALSE.
+    C%PCReady=.FALSE.
+    C%PCReuses=0
+    C%LastFreshIterations=0
     ! Destroy KSP first, since it retains references to the operators.
     IF (C%HasKSP) THEN
       CALL KSPDestroy(C%Krylov,code)
