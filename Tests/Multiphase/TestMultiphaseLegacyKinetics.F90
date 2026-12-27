@@ -221,6 +221,18 @@ PROGRAM TestMultiphaseLegacyKinetics
   WRITE(*,'(A,ES12.4)') 'Maximum scaled mineral-source Jacobian discrepancy: ',err
   CALL require(err<=1.0_DP,'legacy area and kinetics Jacobian')
 
+  ! Simulate the live timestepper: update only the accepted inventory,
+  ! without rebuilding the mechanisms or changing the initial guard.
+  b%Mineral(2)%OldVolumeFraction=0.01_DP
+  CALL checkRates(b,rp)
+  CALL close(rp%ReactiveArea(4),7.0_DP,7.0_DP,'live secondary mineral dissolves after precipitation')
+  CALL require(rp%RawRates(4)<0.0_DP,'live undersaturated secondary dissolution')
+  ! Following full depletion, the same guard suppresses dissolution again.
+  b%Mineral(2)%OldVolumeFraction=0.0_DP
+  CALL checkRates(b,rp)
+  CALL require(rp%ReactiveArea(4)==0.0_DP .AND. rp%RawRates(4)==0.0_DP,'depleted secondary guard')
+  CALL require(rp%Rates(3)>0.0_DP,'depleted secondary may nucleate again')
+
   ! Initially absent mineral has precipitated. The same input BSA remains
   ! its kinetic area, even if separately updated area is much smaller.
   vol(2)=0.01_DP
@@ -231,7 +243,7 @@ PROGRAM TestMultiphaseLegacyKinetics
   CALL close(r%ReactiveArea(4),7.0_DP,7.0_DP,'formerly absent mineral retains input BSA')
   CALL require(r%RawRates(4)<0.0_DP,'dissolution now possible')
   CALL close(r%Prefactor(4),0.05_DP/(0.05_DP+vol(1)),1.0_DP,'lagged mineral passivation')
-  CALL require(.NOT.b%Mechanism(4)%ZeroAreaUnlessSupersaturated,'area guard lifted on accepted step')
+  CALL require(b%Mechanism(4)%ZeroAreaUnlessSupersaturated,'persistent secondary inventory guard')
 
   ! Recompute BSA and SSA only after acceptance, not within Newton.
   volnew=[0.025_DP,0.0025_DP,0.02_DP]

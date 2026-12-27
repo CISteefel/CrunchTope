@@ -342,7 +342,12 @@ CONTAINS
         IF (Mech%UseUndersaturatedArea .AND. R%LnOmega(k)<0.0_DP) THEN
           R%ReactiveArea(k)=Mech%UndersaturatedArea*Sw**Mech%WettingExponent
         END IF
-        IF (Mech%ZeroAreaUnlessSupersaturated .AND. R%LnOmega(k)<=0.0_DP) R%ReactiveArea(k)=0.0_DP
+        ! Originally absent secondary minerals may dissolve after an
+        ! accepted precipitation step. Test the accepted inventory, not
+        ! an initialization-time Boolean alone; keep this branch fixed
+        ! during Newton/line search and allow re-nucleation after depletion.
+        IF (Mech%ZeroAreaUnlessSupersaturated .AND. R%LnOmega(k)<=0.0_DP .AND. &
+            A%Mineral(Mech%MineralIndex)%OldVolumeFraction<=0.0_DP) R%ReactiveArea(k)=0.0_DP
         R%ReactionEnthalpy(k)=Mech%DeltaHRef+Mech%DeltaCp*(T-HeatReferenceTemperature)
         ! Legacy reactionTope skips the kinetic prefactor when surf=0.
         ! Inactive rates and derivatives are exactly zero, including at

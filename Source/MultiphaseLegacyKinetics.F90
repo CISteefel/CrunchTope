@@ -365,7 +365,9 @@ CONTAINS
           IF (iarea(m)==0 .AND. volinByGrid(m)==0.0_DP) THEN
             p%BaseArea=areainByGrid(m)
             p%UndersaturatedArea=areainByGrid(m)
-            p%ZeroAreaUnlessSupersaturated=(volfx(m)==0.0_DP)
+            ! Store the policy for this initially absent BSA mineral.
+            ! EvaluateCellReactions checks the current accepted inventory.
+            p%ZeroAreaUnlessSupersaturated=.TRUE.
           ELSE
             under=area(m)*damp
             p%UndersaturatedArea=under
