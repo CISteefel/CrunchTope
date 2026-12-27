@@ -44,11 +44,12 @@
 MODULE MultiphaseApplication
   USE crunchtype, ONLY: DP,I4B
   USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
-  USE MultiphaseAssembly, ONLY: MultiphaseGrid,MultiphaseAssemblyResult,AssembleMultiphase,AssemblyOK
+  USE MultiphaseAssembly, ONLY: MultiphaseGrid,MultiphaseAssemblyResult
   USE InitializeMultiphase, ONLY: MultiphaseInitialState
   USE SolveMultiphase, ONLY: MultiphaseNewtonOptions,MultiphaseNewtonOK
   USE MultiphaseThermalJacobian, ONLY: InitializeThermalNewtonControls
-  USE MultiphaseTimeStepper, ONLY: MultiphaseClock,MultiphaseTimeOptions,InitializeMultiphaseClock,TimeStepOK
+  USE MultiphaseTimeStepper, ONLY: MultiphaseClock,MultiphaseTimeOptions,InitializeMultiphaseClock,TimeStepOK, &
+       TemporalControlsEnabled
   USE MultiphaseDriver, ONLY: RunMultiphaseSimulation,MultiphaseForcingEvent, &
        MultiphaseDriverOptions,MultiphaseDriverReport,MultiphaseBalance,DriverOK
   USE MultiphaseOutput, ONLY: MultiphaseOutputMetadata,WriteMultiphaseSnapshot, &
@@ -98,14 +99,15 @@ CONTAINS
     TYPE(MultiphaseDriverOptions) :: options
     TYPE(MultiphaseApplicationFiles) :: files
     TYPE(MultiphaseRestartHistory) :: history
-    TYPE(MultiphaseAssemblyResult) :: ref
     TYPE(MultiphaseForcingEvent) :: events(0)
     REAL(DP), ALLOCATABLE :: rowScale(:),columnScale(:),lower(:),upper(:),maxCorrection(:),sgUpper(:),outputs(:)
     REAL(DP) :: end_sec,initial_dt_sec,minimum_dt_sec,maximum_dt_sec,output_interval_sec
+    REAL(DP) :: ttol,ttol_concentration_floor,ttol_pressure,ttol_saturation,ttol_temperature,growth_factor
+    CHARACTER(64) :: master_component
     REAL(DP) :: pressure_scale_pa,minimum_pressure_pa,temperature_scale_k,minimum_temperature_k
-    REAL(DP) :: maximum_temperature_k,temperature_step_k,residual_tolerance,t,dt
+    REAL(DP) :: maximum_temperature_k,temperature_step_k,residual_tolerance,balance_tolerance,t
     INTEGER(I4B) :: max_newton_iterations,max_accepted_steps,code
-    INTEGER :: unit,ios,n,neq,nd,i,j,k,o,off,nout,nschedule
+    INTEGER :: unit,ios,n,neq,nd,i,j,nout,nschedule
     CHARACTER(1024) :: output_prefix,restart_file
     CHARACTER(128) :: model_id
     CHARACTER(256) :: message
@@ -113,9 +115,10 @@ CONTAINS
     PetscErrorCode :: petscstatus,finalStatus
     PetscMPIInt :: commSize
     NAMELIST /multiphase_run/ end_sec,initial_dt_sec,minimum_dt_sec,maximum_dt_sec, &
+         ttol,master_component,ttol_concentration_floor,ttol_pressure,ttol_saturation,ttol_temperature,growth_factor, &
          output_interval_sec,output_prefix,write_checkpoints,model_id,restart_file, &
          pressure_scale_pa,minimum_pressure_pa,temperature_scale_k,minimum_temperature_k, &
-         maximum_temperature_k,temperature_step_k,residual_tolerance,max_newton_iterations,max_accepted_steps
+         maximum_temperature_k,temperature_step_k,residual_tolerance,balance_tolerance,max_newton_iterations,max_accepted_steps
 
     ierr=ApplicationInvalid
     report%Message='invalid prepared live model'
@@ -132,6 +135,13 @@ CONTAINS
     initial_dt_sec=1.0_DP
     minimum_dt_sec=1.0E-12_DP
     maximum_dt_sec=86400.0_DP
+    ttol=0.0_DP
+    master_component=''
+    ttol_concentration_floor=1.0E-12_DP
+    ttol_pressure=0.0_DP
+    ttol_saturation=0.0_DP
+    ttol_temperature=0.0_DP
+    growth_factor=2.0_DP
     output_interval_sec=0.0_DP
     output_prefix='multiphase'
     restart_file=''
@@ -144,6 +154,7 @@ CONTAINS
     maximum_temperature_k=1000.0_DP
     temperature_step_k=25.0_DP
     residual_tolerance=1.0E-9_DP
+    balance_tolerance=1.0E-6_DP
     max_newton_iterations=50
     max_accepted_steps=1000000
     report%Message='cannot read multiphase run namelist'
@@ -158,19 +169,51 @@ CONTAINS
     report%Message='invalid multiphase run controls'
     IF (.NOT.ALL(IEEE_IS_FINITE([end_sec,initial_dt_sec,minimum_dt_sec,maximum_dt_sec,output_interval_sec, &
          pressure_scale_pa,minimum_pressure_pa,temperature_scale_k,minimum_temperature_k, &
-         maximum_temperature_k,temperature_step_k,residual_tolerance]))) RETURN
+         maximum_temperature_k,temperature_step_k,residual_tolerance,ttol,ttol_concentration_floor, &
+         ttol_pressure,ttol_saturation,ttol_temperature,growth_factor,balance_tolerance]))) RETURN
     IF (end_sec<=0.0_DP .OR. end_sec>1.0E100_DP .OR. output_interval_sec<0.0_DP) RETURN
+    IF (balance_tolerance<=0.0_DP .OR. balance_tolerance>=1.0_DP) RETURN
     IF (residual_tolerance<=0.0_DP .OR. residual_tolerance>=1.0_DP .OR. max_newton_iterations<1 .OR. &
          max_accepted_steps<1 .OR. LEN_TRIM(output_prefix)==0) RETURN
     IF ((write_checkpoints .OR. LEN_TRIM(restart_file)>0) .AND. LEN_TRIM(model_id)==0) RETURN
     files%Prefix=TRIM(output_prefix)
     files%ModelID=TRIM(model_id)
     files%WriteCheckpoints=write_checkpoints
+    policy%ProgressOutput=.TRUE.
     policy%InitialDtSec=initial_dt_sec
     policy%MinimumDtSec=minimum_dt_sec
     policy%MaximumDtSec=maximum_dt_sec
+    policy%GrowthFactor=growth_factor
+    policy%TTol=ttol
+    policy%TTolConcentrationFloor=ttol_concentration_floor
+    policy%TTolPressure=ttol_pressure
+    policy%TTolSaturation=ttol_saturation
+    policy%TTolTemperature=ttol_temperature
+    IF (ttol>0.0_DP) THEN
+      report%Message='ttol requires a named aqueous primary (master_component), not H2O'
+      IF (.NOT.ALLOCATED(metadata%ComponentName)) RETURN
+      IF (SIZE(metadata%ComponentName)/=state%Graph%Layout%Isothermal%nComponent) RETURN
+      IF (LEN_TRIM(master_component)==0) THEN
+        ! Default to the hydrogen primary if it exists, otherwise require
+        ! an explicit name. Names are case-sensitive database identifiers.
+        IF (metadata%HydrogenIndex<1 .OR. metadata%HydrogenIndex>SIZE(metadata%ComponentName)) RETURN
+        master_component=metadata%ComponentName(metadata%HydrogenIndex)
+      END IF
+      DO i=1,SIZE(metadata%ComponentName)
+        IF (TRIM(metadata%ComponentName(i))/=TRIM(master_component)) CYCLE
+        IF (policy%TTolMasterComponent/=0) RETURN
+        policy%TTolMasterComponent=i
+      END DO
+      IF (policy%TTolMasterComponent==0 .OR. &
+          policy%TTolMasterComponent==state%Graph%Layout%Isothermal%Pressure) RETURN
+    END IF
+    report%Message='invalid multiphase time controls (including ttol/growth_factor)'
     options%MaxAcceptedSteps=max_accepted_steps
     newton%ResidualTolerance=residual_tolerance
+    newton%AdaptiveRowScaling=.TRUE.
+    newton%BalanceTolerance=balance_tolerance
+    WRITE(*,*) 'Multiphase adaptive residual scaling enabled at each attempted timestep.'
+    WRITE(*,*) 'Multiphase local/global step balance tolerance:',balance_tolerance
     newton%MaxIterations=max_newton_iterations
     CALL InitializeMultiphaseClock(0.0_DP,policy,clock,code)
     IF (code/=TimeStepOK) RETURN
@@ -179,7 +222,18 @@ CONTAINS
       CALL ReadMultiphaseRestart(TRIM(restart_file),files%ModelID,g,state,clock,history,code)
       IF (code/=MPRestartOK) RETURN
       WRITE(*,*) 'Restored multiphase checkpoint at (s):',clock%TimeSec
+      IF (TemporalControlsEnabled(policy) .AND. .NOT.ALLOCATED(clock%PreviousX)) THEN
+        clock%NextDtSec=MIN(clock%NextDtSec,policy%InitialDtSec)
+        WRITE(*,*) 'Temporal controller: no saved history; bootstrap with initial timestep cap.'
+      END IF
     END IF
+    IF (TemporalControlsEnabled(policy)) THEN
+      WRITE(*,*) 'Multiphase temporal tolerances (master, pressure, Sg, temperature):', &
+           policy%TTol,policy%TTolPressure,policy%TTolSaturation,policy%TTolTemperature
+      IF (policy%TTol>0.0_DP) WRITE(*,*) 'Multiphase master component: ',TRIM(master_component), &
+           ' (slot ',policy%TTolMasterComponent,')'
+    END IF
+    WRITE(*,*) 'Multiphase timestep growth factor:',policy%GrowthFactor
     report%LastAcceptedSec=clock%TimeSec
     report%Message='end_sec must exceed the initial/checkpoint time'
     IF (end_sec<=clock%TimeSec) RETURN
@@ -216,29 +270,10 @@ CONTAINS
     IF (code/=MultiphaseNewtonOK) RETURN
     IF (ANY(state%X<lower) .OR. ANY(state%X>upper)) RETURN
 
-    ! Initial equilibrated Jacobian sets row units and magnitude; keep
-    ! scales fixed throughout this first live driver implementation.
-    dt=MIN(clock%NextDtSec,maximum_dt_sec,end_sec-clock%TimeSec)
-    IF (nout>0) dt=MIN(dt,outputs(1)-clock%TimeSec)
-    report%Message='cannot assemble initial live Jacobian for scaling'
-    CALL AssembleMultiphase(g,state%Graph,state%Old,state%X,dt,.TRUE.,ref,code)
-    IF (code/=AssemblyOK) RETURN
-    DO i=1,n
-      o=(i-1)*neq
-      DO j=1,neq
-        rowScale(o+j)=1.0E-12_DP
-        DO k=state%Graph%RowPointer(i),state%Graph%RowPointer(i+1)-1
-          off=(state%Graph%ColumnCell(k)-1)*neq
-          rowScale(o+j)=MAX(rowScale(o+j),MAXVAL(ABS(ref%Block(j,:,k)*columnScale(off+1:off+neq))))
-        END DO
-      END DO
-    END DO
-    IF (.NOT.ALL(IEEE_IS_FINITE(rowScale))) RETURN
-    ! Avoid holding a second full block Jacobian during the simulation.
-    BLOCK
-      TYPE(MultiphaseAssemblyResult) :: emptyResult
-      ref=emptyResult
-    END BLOCK
+    ! The grid solver builds a fresh row scale from the actual attempted
+    ! dt and accepted state (including retries and exact event clips).
+    ! Keep a valid placeholder for the existing fixed-scale public API.
+    rowScale=1.0_DP
 
     report%Message='PETSc initialization failed'
     CALL PetscInitialize(petscstatus)

@@ -48,6 +48,7 @@ MODULE MultiphaseTimeStepper
   USE InitializeMultiphase, ONLY: MultiphaseInitialState
   USE SolveMultiphase, ONLY: MultiphaseNewtonOptions,MultiphaseNewtonInvalidInput,MultiphaseNewtonAllocationFailure
   USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
+  USE, INTRINSIC :: ISO_FORTRAN_ENV, ONLY: MP_OUTPUT_UNIT=>OUTPUT_UNIT
   IMPLICIT NONE
   PRIVATE
 
@@ -57,8 +58,9 @@ MODULE MultiphaseTimeStepper
   ! During retries the grid, sources and material data remain frozen.
   ! Only accepted steps update X, mobile/energy storage, mineral inventory
   ! and clock. Porosity, permeability and reactive area are still lagged.
-  ! Iteration-count and optional state-change controls are heuristics,
-  ! NOT a local truncation error estimator. PETSc ownership stays with caller.
+  ! Iteration counts and optional second-difference controls predict the
+  ! NEXT step, as in legacy timestep.F90. They are not an embedded LTE
+  ! estimator and do not replace convergence or conservation checks.
 
   INTEGER(I4B), PARAMETER, PUBLIC :: TimeStepOK=0,TimeStepAtEvent=1,TimeStepInvalid=2
   INTEGER(I4B), PARAMETER, PUBLIC :: TimeStepMinimum=3,TimeStepRetryLimit=4,TimeStepFatal=5
@@ -66,21 +68,33 @@ MODULE MultiphaseTimeStepper
   TYPE, PUBLIC :: MultiphaseTimeOptions
     REAL(DP) :: InitialDtSec=1.0_DP,MinimumDtSec=1.0E-12_DP,MaximumDtSec=86400.0_DP
     REAL(DP) :: GrowthFactor=2.0_DP,ReductionFactor=0.5_DP
-    INTEGER(I4B) :: FastIterations=4,SlowIterations=12,MaxRetries=12
+    INTEGER(I4B) :: FastIterations=6,SlowIterations=12,MaxRetries=12
     ! Zero disables each optional accepted-state change limit.
     REAL(DP) :: MaxGasSaturationChange=0.0_DP,MaxTemperatureChangeK=0.0_DP
     REAL(DP) :: MaxRelativePressureChange=0.0_DP,MaxLogComponentChange=0.0_DP
+    LOGICAL :: ProgressOutput=.FALSE.
+    ! Zero disables a criterion. The master is an aqueous PRIMARY index
+    ! (not a total, secondary species, or the water/pressure slot).
+    REAL(DP) :: TTol=0.0_DP,TTolConcentrationFloor=1.0E-12_DP
+    REAL(DP) :: TTolPressure=0.0_DP,TTolSaturation=0.0_DP,TTolTemperature=0.0_DP
+    INTEGER(I4B) :: TTolMasterComponent=0
   END TYPE
 
   TYPE, PUBLIC :: MultiphaseClock
     LOGICAL :: Ready=.FALSE.
     REAL(DP) :: TimeSec=0.0_DP,NextDtSec=0.0_DP,LastDtSec=0.0_DP
     INTEGER(I4B) :: AcceptedSteps=0,RejectedAttempts=0
+    ! Exactly one older accepted vector; LastDtSec is the interval
+    ! from PreviousX to the current accepted state. No trial history.
+    REAL(DP), ALLOCATABLE :: PreviousX(:)
   END TYPE
 
   TYPE, PUBLIC :: MultiphaseTimeStatistics
     INTEGER(I4B) :: Attempts=0,RejectedAttempts=0,LastGridStatus=0
     REAL(DP) :: TriedDtSec=0.0_DP,AcceptedDtSec=0.0_DP
+    REAL(DP) :: TemporalDtSec=0.0_DP
+    INTEGER(I4B) :: TemporalCell=0,TemporalVariable=0
+    LOGICAL :: TemporalHistoryUsed=.FALSE.
     REAL(DP) :: GasSaturationChange=0.0_DP,TemperatureChangeK=0.0_DP
     REAL(DP) :: RelativePressureChange=0.0_DP,LogComponentChange=0.0_DP
     LOGICAL :: ReachedEvent=.FALSE.
@@ -89,6 +103,7 @@ MODULE MultiphaseTimeStepper
   END TYPE
 
   PUBLIC :: InitializeMultiphaseClock,AdvanceMultiphaseTimeStep
+  PUBLIC :: TemporalControlsEnabled,TemporalStepLimit,ResetTemporalHistory,NextStepProposal
 
 CONTAINS
 
@@ -97,7 +112,12 @@ CONTAINS
     ok=.FALSE.
     IF (.NOT.ALL(IEEE_IS_FINITE([o%InitialDtSec,o%MinimumDtSec,o%MaximumDtSec, &
          o%GrowthFactor,o%ReductionFactor,o%MaxGasSaturationChange,o%MaxTemperatureChangeK, &
-         o%MaxRelativePressureChange,o%MaxLogComponentChange]))) RETURN
+         o%MaxRelativePressureChange,o%MaxLogComponentChange,o%TTol,o%TTolConcentrationFloor, &
+         o%TTolPressure,o%TTolSaturation,o%TTolTemperature]))) RETURN
+    IF (MIN(o%TTol,o%TTolPressure,o%TTolSaturation,o%TTolTemperature)<0.0_DP) RETURN
+    IF (MAX(o%TTol,o%TTolPressure,o%TTolSaturation,o%TTolTemperature)>=1.0_DP) RETURN
+    IF (o%TTolConcentrationFloor<1.0E-100_DP .OR. o%TTolConcentrationFloor>1.0E100_DP) RETURN
+    IF (o%TTolMasterComponent<0 .OR. (o%TTol>0.0_DP .AND. o%TTolMasterComponent==0)) RETURN
     IF (o%MinimumDtSec<1.0E-100_DP .OR. o%MaximumDtSec>1.0E100_DP) RETURN
     IF (o%InitialDtSec<o%MinimumDtSec .OR. o%InitialDtSec>o%MaximumDtSec) RETURN
     IF (o%GrowthFactor<1.0_DP .OR. o%GrowthFactor>2.0_DP) RETURN
@@ -107,6 +127,102 @@ CONTAINS
          o%MaxRelativePressureChange,o%MaxLogComponentChange)<0.0_DP) RETURN
     ok=.TRUE.
   END FUNCTION
+
+  PURE LOGICAL FUNCTION TemporalControlsEnabled(o) RESULT(enabled)
+    TYPE(MultiphaseTimeOptions), INTENT(IN) :: o
+    enabled=MAX(o%TTol,o%TTolPressure,o%TTolSaturation,o%TTolTemperature)>0.0_DP
+  END FUNCTION
+
+  SUBROUTINE ResetTemporalHistory(clock)
+    TYPE(MultiphaseClock), INTENT(INOUT) :: clock
+    IF (ALLOCATED(clock%PreviousX)) DEALLOCATE(clock%PreviousX)
+  END SUBROUTINE
+
+  PURE REAL(DP) FUNCTION TemporalStepLimit(yOld,yMid,yNew,dtOld,dtNew,tol,scaleFloor,cap) RESULT(limit)
+    ! Legacy criterion: sqrt(2*theta*tol*(yNew+yMid)/abs(y'')).
+    ! Use nonuniform accepted intervals and a scale floor; for Sg use
+    ! scaleFloor=1 (absolute saturation tolerance). Normalization, rather
+    ! than explicit division by dt**2, avoids overflow for small steps.
+    REAL(DP), INTENT(IN) :: yOld,yMid,yNew,dtOld,dtNew,tol,scaleFloor,cap
+    REAL(DP), PARAMETER :: theta=0.8_DP
+    REAL(DP) :: scale,old,mid,new,h,rOld,rNew,diff,curv,allow
+    limit=cap
+    IF (.NOT.ALL(IEEE_IS_FINITE([yOld,yMid,yNew,dtOld,dtNew,tol,scaleFloor,cap]))) RETURN
+    IF (MIN(dtOld,dtNew,tol,scaleFloor,cap)<=0.0_DP) RETURN
+    scale=MAX(ABS(yOld),ABS(yMid),ABS(yNew),scaleFloor)
+    old=yOld/scale
+    mid=yMid/scale
+    new=yNew/scale
+    h=MIN(dtOld,dtNew)
+    rOld=h/dtOld
+    rNew=h/dtNew
+    diff=ABS((new-mid)*rNew-(mid-old)*rOld)
+    ! Differences at roundoff precision are not reliable curvature.
+    IF (diff<=8.0_DP*EPSILON(1.0_DP)*(rNew+rOld)) RETURN
+    curv=diff*(2.0_DP*h/(dtOld+dtNew))
+    IF (curv<=0.0_DP) RETURN
+    allow=4.0_DP*theta*tol*MAX(scaleFloor/scale,0.5_DP*(ABS(mid)+ABS(new)))
+    limit=MIN(cap,h*(SQRT(allow)/SQRT(curv)))
+  END FUNCTION
+
+  PURE REAL(DP) FUNCTION MasterStepLimit(xOld,xMid,xNew,dtOld,dtNew,tol,floor,cap) RESULT(limit)
+    ! Reconstruct PRIMARY molality from ln(C), not from pH or total
+    ! component inventory. Common log scaling prevents EXP overflow.
+    REAL(DP), INTENT(IN) :: xOld,xMid,xNew,dtOld,dtNew,tol,floor,cap
+    REAL(DP) :: base,lf
+    lf=LOG(floor)
+    base=MAX(xOld,xMid,xNew,lf)
+    limit=TemporalStepLimit(EXP(xOld-base),EXP(xMid-base),EXP(xNew-base),dtOld,dtNew,tol, &
+         MAX(TINY(1.0_DP),EXP(lf-base)),cap)
+  END FUNCTION
+
+  SUBROUTINE MeasureTemporalLimit(graph,older,previous,current,dtOld,dtNew,o,s)
+    TYPE(MultiphaseAssemblyGraph), INTENT(IN) :: graph
+    REAL(DP), INTENT(IN) :: older(:),previous(:),current(:),dtOld,dtNew
+    TYPE(MultiphaseTimeOptions), INTENT(IN) :: o
+    TYPE(MultiphaseTimeStatistics), INTENT(INOUT) :: s
+    INTEGER :: i,off,j,p,sg,t,m
+    REAL(DP) :: candidate
+    s%TemporalHistoryUsed=.TRUE.
+    s%TemporalDtSec=o%MaximumDtSec
+    p=graph%Layout%Isothermal%Pressure
+    sg=graph%Layout%Isothermal%GasSaturation
+    t=graph%Layout%Temperature
+    m=o%TTolMasterComponent
+    DO i=1,graph%nCell
+      off=(i-1)*graph%Layout%nEquation
+      IF (o%TTol>0.0_DP) THEN
+        j=off+m
+        candidate=MasterStepLimit(older(j),previous(j),current(j),dtOld,dtNew,o%TTol, &
+             o%TTolConcentrationFloor,s%TemporalDtSec)
+        CALL Limit(candidate,i,m)
+      END IF
+      IF (o%TTolPressure>0.0_DP) THEN
+        j=off+p
+        candidate=TemporalStepLimit(older(j),previous(j),current(j),dtOld,dtNew,o%TTolPressure,1.0_DP,s%TemporalDtSec)
+        CALL Limit(candidate,i,p)
+      END IF
+      IF (o%TTolSaturation>0.0_DP) THEN
+        j=off+sg
+        candidate=TemporalStepLimit(older(j),previous(j),current(j),dtOld,dtNew,o%TTolSaturation,1.0_DP,s%TemporalDtSec)
+        CALL Limit(candidate,i,sg)
+      END IF
+      IF (o%TTolTemperature>0.0_DP) THEN
+        j=off+t
+        candidate=TemporalStepLimit(older(j),previous(j),current(j),dtOld,dtNew,o%TTolTemperature,1.0_DP,s%TemporalDtSec)
+        CALL Limit(candidate,i,t)
+      END IF
+    END DO
+  CONTAINS
+    SUBROUTINE Limit(candidate,cell,var)
+      REAL(DP), INTENT(IN) :: candidate
+      INTEGER, INTENT(IN) :: cell,var
+      IF (candidate>=s%TemporalDtSec) RETURN
+      s%TemporalDtSec=candidate
+      s%TemporalCell=cell
+      s%TemporalVariable=var
+    END SUBROUTINE
+  END SUBROUTINE MeasureTemporalLimit
 
   SUBROUTINE InitializeMultiphaseClock(StartSec,options,clock,ierr)
     REAL(DP), INTENT(IN) :: StartSec
@@ -194,8 +310,34 @@ CONTAINS
     fatal=.FALSE.
   END FUNCTION
 
+  PURE REAL(DP) FUNCTION NextStepProposal(o,nominalDt,acceptedDt,recoverEvent,s) RESULT(nextDt)
+    ! The nominal step was proposed by the adaptive controller BEFORE the
+    ! scheduler shortened it to a reporting event. A successful short
+    ! step is not evidence that the previous proposal was too large.
+    ! Never restore it after a genuine rejected trial or a slow solve.
+    TYPE(MultiphaseTimeOptions), INTENT(IN) :: o
+    REAL(DP), INTENT(IN) :: nominalDt,acceptedDt
+    LOGICAL, INTENT(IN) :: recoverEvent
+    TYPE(MultiphaseTimeStatistics), INTENT(IN) :: s
+    REAL(DP) :: growth
+    growth=1.0_DP
+    IF (s%LastSolve%Newton%Iterations>=o%SlowIterations) THEN
+      growth=o%ReductionFactor
+    ELSE IF (s%LastSolve%Newton%Iterations<=o%FastIterations .AND. s%RejectedAttempts==0) THEN
+      growth=o%GrowthFactor
+    END IF
+    nextDt=acceptedDt*growth
+    IF (recoverEvent .AND. acceptedDt<nominalDt .AND. s%RejectedAttempts==0 .AND. &
+         s%LastSolve%Newton%Iterations<=o%FastIterations) THEN
+      nextDt=MAX(nextDt,nominalDt)
+    END IF
+    nextDt=MIN(o%MaximumDtSec,nextDt)
+    IF (s%TemporalHistoryUsed) nextDt=MIN(nextDt,s%TemporalDtSec)
+    nextDt=MAX(o%MinimumDtSec,nextDt)
+  END FUNCTION NextStepProposal
+
   SUBROUTINE AdvanceMultiphaseTimeStep(g,state,clock,EventSec,options,newton,rowScale,columnScale, &
-       lower,upper,maxCorrection,final,stats,ierr)
+       lower,upper,maxCorrection,final,stats,ierr,PreserveEventProposal)
     TYPE(MultiphaseGrid), INTENT(INOUT) :: g
     TYPE(MultiphaseInitialState), INTENT(INOUT) :: state
     TYPE(MultiphaseClock), INTENT(INOUT) :: clock
@@ -206,9 +348,11 @@ CONTAINS
     TYPE(MultiphaseAssemblyResult), INTENT(OUT) :: final
     TYPE(MultiphaseTimeStatistics), INTENT(OUT) :: stats
     INTEGER(I4B), INTENT(OUT) :: ierr
-    REAL(DP), ALLOCATABLE :: trialX(:)
-    REAL(DP) :: remaining,dtSec,dtFloor,reduced,growth,newTime
-    INTEGER :: n,neq,allocStatus,i
+    LOGICAL, INTENT(IN), OPTIONAL :: PreserveEventProposal
+    REAL(DP), ALLOCATABLE :: trialX(:),historyX(:)
+    REAL(DP) :: remaining,dtSec,dtFloor,reduced,nominalDt,newTime
+    INTEGER :: n,neq,allocStatus,i,sg
+    LOGICAL :: useTemporal,recoverEvent
 
     ierr=TimeStepInvalid
     IF (.NOT.clock%Ready .OR. .NOT.state%Ready .OR. .NOT.state%Graph%Ready .OR. .NOT.state%Old%Ready) RETURN
@@ -227,6 +371,18 @@ CONTAINS
          state%Graph%Layout%Isothermal%nComponent>neq .OR. &
          state%Graph%Layout%Isothermal%GasSaturation<1 .OR. state%Graph%Layout%Isothermal%GasSaturation>neq .OR. &
          state%Graph%Layout%Temperature<1 .OR. state%Graph%Layout%Temperature>neq) RETURN
+    useTemporal=TemporalControlsEnabled(options)
+    IF (options%TTol>0.0_DP) THEN
+      IF (options%TTolMasterComponent>state%Graph%Layout%Isothermal%nComponent .OR. &
+          options%TTolMasterComponent==state%Graph%Layout%Isothermal%Pressure) RETURN
+    END IF
+    IF (useTemporal .AND. ALLOCATED(clock%PreviousX)) THEN
+      IF (SIZE(clock%PreviousX)/=SIZE(state%X) .OR. clock%AcceptedSteps<1) RETURN
+      IF (.NOT.IEEE_IS_FINITE(clock%LastDtSec)) RETURN
+      IF (clock%LastDtSec<=0.0_DP .OR. clock%LastDtSec>1.0E100_DP) RETURN
+      IF (.NOT.ALL(IEEE_IS_FINITE(clock%PreviousX))) RETURN
+      IF (ANY(clock%PreviousX<lower) .OR. ANY(clock%PreviousX>upper)) RETURN
+    END IF
     IF (EventSec==clock%TimeSec) THEN
       ierr=TimeStepAtEvent
       stats%ReachedEvent=.TRUE.
@@ -234,15 +390,33 @@ CONTAINS
     END IF
     remaining=EventSec-clock%TimeSec
     dtFloor=MIN(options%MinimumDtSec,remaining)
-    dtSec=MIN(remaining,options%MaximumDtSec,MAX(dtFloor,clock%NextDtSec))
+    nominalDt=MIN(options%MaximumDtSec,MAX(options%MinimumDtSec,clock%NextDtSec))
+    dtSec=MIN(remaining,nominalDt)
     ALLOCATE(trialX(SIZE(state%X)),STAT=allocStatus)
     IF (allocStatus/=0) THEN
       ierr=TimeStepFatal
       stats%LastRejection='cannot allocate trial state'
       RETURN
     END IF
+    IF (useTemporal) THEN
+      ALLOCATE(historyX(SIZE(state%X)),STAT=allocStatus)
+      IF (allocStatus/=0) THEN
+        ierr=TimeStepFatal
+        stats%LastRejection='cannot allocate temporal history'
+        RETURN
+      END IF
+      historyX=state%X
+    END IF
 
     DO
+      ! An event may be one or a few representable clock increments past
+      ! the proposed step because decimal output times are not exact in
+      ! binary (e.g. 6*0.1 versus 0.5+0.1). Integrate the entire remaining
+      ! interval in this step if it differs only by clock roundoff.
+      ! Otherwise an artificial, extremely small step follows, amplifying
+      ! inventory roundoff by 1/dt. Never skip a physical interval or
+      ! change the accepted inventory without solving the full interval.
+      IF (remaining-dtSec<=4.0_DP*SPACING(EventSec)) dtSec=remaining
       ! A sub-minimum event remainder is allowed exactly once. Do not
       ! retry below the ordinary floor to chase a failing output time.
       newTime=clock%TimeSec+dtSec
@@ -255,6 +429,12 @@ CONTAINS
       trialX=state%X
       stats%Attempts=stats%Attempts+1
       stats%TriedDtSec=dtSec
+      IF (options%ProgressOutput) THEN
+        WRITE(MP_OUTPUT_UNIT,'(A,I0,A,I0,3(A,ES13.5))') &
+             'MP TRY step=',clock%AcceptedSteps+1,' attempt=',stats%Attempts, &
+             ' t(s)=',clock%TimeSec,' dt(s)=',dtSec,' target(s)=',newTime
+        FLUSH(MP_OUTPUT_UNIT)
+      END IF
       CALL SolveMultiphaseGrid(g,state%Graph,state%Old,trialX,dtSec,rowScale,columnScale, &
            lower,upper,maxCorrection,newton,final,stats%LastSolve,stats%LastGridStatus)
       IF (stats%LastGridStatus==GridSolveOK) THEN
@@ -266,6 +446,15 @@ CONTAINS
         CALL MeasureChanges(state%Graph,state%X,trialX,stats)
         IF (ChangeAllowed(options,stats)) THEN
           ! Single acceptance point: no mutation of physical history above.
+          IF (useTemporal) THEN
+            IF (ALLOCATED(clock%PreviousX)) THEN
+              CALL MeasureTemporalLimit(state%Graph,clock%PreviousX,state%X,trialX, &
+                   clock%LastDtSec,dtSec,options,stats)
+            END IF
+            CALL MOVE_ALLOC(historyX,clock%PreviousX)
+          ELSE
+            CALL ResetTemporalHistory(clock)
+          END IF
           DO i=1,n
             g%Cell(i)%Minerals%Mineral%OldVolumeFraction=final%Minerals(i)%VolumeFraction
           END DO
@@ -275,27 +464,53 @@ CONTAINS
           clock%LastDtSec=dtSec
           clock%AcceptedSteps=clock%AcceptedSteps+1
           clock%RejectedAttempts=clock%RejectedAttempts+stats%RejectedAttempts
-          growth=1.0_DP
-          IF (stats%LastSolve%Newton%Iterations>=options%SlowIterations) THEN
-            growth=options%ReductionFactor
-          ELSE IF (stats%LastSolve%Newton%Iterations<=options%FastIterations .AND. stats%RejectedAttempts==0) THEN
-            growth=options%GrowthFactor
-          END IF
-          clock%NextDtSec=MAX(options%MinimumDtSec,MIN(options%MaximumDtSec,dtSec*growth))
           stats%AcceptedDtSec=dtSec
           stats%ReachedEvent=(newTime==EventSec)
+          ! Direct callers may disable recovery at a physical forcing
+          ! discontinuity. The simulation driver supplies that distinction.
+          recoverEvent=stats%ReachedEvent
+          IF (PRESENT(PreserveEventProposal)) recoverEvent=recoverEvent .AND. PreserveEventProposal
+          clock%NextDtSec=NextStepProposal(options,nominalDt,dtSec,recoverEvent,stats)
+          IF (options%ProgressOutput) THEN
+            sg=state%Graph%Layout%Isothermal%GasSaturation
+            WRITE(MP_OUTPUT_UNIT,'(A,I0,2(A,ES13.5),2(A,I0),4(A,ES13.5))') &
+                 'MP ACCEPT step=',clock%AcceptedSteps,' t(s)=',clock%TimeSec,' dt(s)=',dtSec, &
+                 ' Newton=',stats%LastSolve%Newton%Iterations,' rejected_total=',clock%RejectedAttempts, &
+                 ' residual=',stats%LastSolve%Newton%FinalScaledResidual, &
+                 ' max_Sg=',MAXVAL(state%X(sg:n*neq:neq)),' next_dt(s)=',clock%NextDtSec, &
+                 ' balance_ratio=',stats%LastSolve%BalanceRatio
+            IF (recoverEvent .AND. dtSec<nominalDt .AND. stats%RejectedAttempts==0) THEN
+              WRITE(MP_OUTPUT_UNIT,'(3(A,ES13.5))') 'MP EVENT CLIP nominal_dt(s)=',nominalDt, &
+                   ' accepted_dt(s)=',dtSec,' next_dt(s)=',clock%NextDtSec
+            END IF
+            IF (stats%TemporalHistoryUsed) THEN
+              WRITE(MP_OUTPUT_UNIT,'(A,ES13.5,2(A,I0))') 'MP TTOL limit(s)=',stats%TemporalDtSec, &
+                   ' cell=',stats%TemporalCell,' variable=',stats%TemporalVariable
+            END IF
+            FLUSH(MP_OUTPUT_UNIT)
+          END IF
           ierr=TimeStepOK
           RETURN
         END IF
         stats%LastRejection='converged trial exceeds accepted-state change limit'
       ELSE
         stats%LastRejection='grid Newton/assembly solve failed'
+        IF (stats%LastSolve%BalanceChecked .AND. .NOT.stats%LastSolve%BalancePassed) &
+             stats%LastRejection='physical component/energy step balance not satisfied'
         IF (FatalSolve(stats%LastGridStatus,stats%LastSolve)) THEN
           ierr=TimeStepFatal
           EXIT
         END IF
       END IF
       stats%RejectedAttempts=stats%RejectedAttempts+1
+      IF (options%ProgressOutput) THEN
+        WRITE(MP_OUTPUT_UNIT,'(A,I0,2(A,ES13.5),2(A,I0),A,ES13.5,2A)') &
+             'MP REJECT step=',clock%AcceptedSteps+1,' t(s)=',clock%TimeSec,' dt(s)=',dtSec, &
+             ' Newton=',stats%LastSolve%Newton%Iterations,' grid_status=',stats%LastGridStatus, &
+             ' residual=',stats%LastSolve%Newton%FinalScaledResidual,' reason=',TRIM(stats%LastRejection)
+        CALL WriteFailureDetails(stats)
+        FLUSH(MP_OUTPUT_UNIT)
+      END IF
       IF (dtSec<=dtFloor) THEN
         ierr=TimeStepMinimum
         EXIT
@@ -314,7 +529,32 @@ CONTAINS
       final%Current%Ready=.FALSE.
     END DO
     ! Clock counters, material history and accepted state unchanged on failure.
+    IF (options%ProgressOutput) THEN
+      WRITE(MP_OUTPUT_UNIT,'(A,I0,A,ES13.5,A,I0,2A)') &
+           'MP FAILED step=',clock%AcceptedSteps+1,' t(s)=',clock%TimeSec, &
+           ' status=',ierr,' reason=',TRIM(stats%LastRejection)
+      CALL WriteFailureDetails(stats)
+      FLUSH(MP_OUTPUT_UNIT)
+    END IF
     final%Ready=.FALSE.
     final%Current%Ready=.FALSE.
   END SUBROUTINE AdvanceMultiphaseTimeStep
+
+  SUBROUTINE WriteFailureDetails(s)
+    TYPE(MultiphaseTimeStatistics), INTENT(IN) :: s
+    ASSOCIATE(k=>s%LastSolve)
+      IF (k%BalanceChecked) THEN
+        WRITE(MP_OUTPUT_UNIT,'(A,ES13.5,2(A,I0),A,L1)') 'MP BALANCE ratio=',k%BalanceRatio, &
+             ' cell=',k%BalanceCell,' quantity=',k%BalanceQuantity,' passed=',k%BalancePassed
+        WRITE(MP_OUTPUT_UNIT,'(3(A,ES13.5))') 'MP BALANCE DETAIL abs_defect=',k%BalanceDefect, &
+             ' allowed=',k%BalanceAllowance,' roundoff=',k%BalanceRoundoff
+      END IF
+      WRITE(MP_OUTPUT_UNIT,'(7(A,I0),2(A,I0),2A)') &
+           'MP FAILURE DETAIL newton_status=',k%LastNewtonStatus,' assembly_status=',k%LastAssemblyStatus, &
+           ' petsc_status=',k%LastPETScStatus,' callback_error=',k%Newton%LastCallbackError, &
+           ' backtracks=',k%Newton%RejectedTrials,' invalid_trials=',k%Newton%InvalidTrials, &
+           ' linear_solves=',k%Newton%LinearSolves,' cell=',k%FailedCell,' face=',k%FailedFace, &
+           ' kernel=',TRIM(k%FailedKernel)
+    END ASSOCIATE
+  END SUBROUTINE WriteFailureDetails
 END MODULE MultiphaseTimeStepper

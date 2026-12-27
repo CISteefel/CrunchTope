@@ -94,6 +94,11 @@ MODULE SolveMultiphase
     REAL(DP) :: ArmijoFactor=1.0E-4_DP
     REAL(DP) :: BacktrackFactor=0.5_DP
     REAL(DP) :: MinimumStepFactor=1.0E-10_DP
+    ! Grid adapters may opt into trial-timestep scaling and a physical
+    ! integrated mass/energy budget guard. Standalone callers retain
+    ! their supplied fixed scales unless they explicitly opt in.
+    LOGICAL :: AdaptiveRowScaling=.FALSE.
+    REAL(DP) :: BalanceTolerance=0.0_DP
   END TYPE
 
   TYPE, PUBLIC :: MultiphaseNewtonStatistics
@@ -117,10 +122,14 @@ MODULE SolveMultiphase
       REAL(DP), INTENT(OUT) :: dScaled(:)
       INTEGER(I4B), INTENT(OUT) :: ierr
     END SUBROUTINE
+    ! Optional independent convergence test, at the state most recently
+    ! evaluated by EvaluateResidual. No history may be committed here.
+    LOGICAL FUNCTION NewtonConvergenceCheck()
+    END FUNCTION
   END INTERFACE
 
   PUBLIC :: InitializeMultiphaseNewtonControls,SolveMultiphaseNewton
-  PUBLIC :: SolveDenseNewtonStep,NewtonResidualEvaluator,NewtonLinearStep
+  PUBLIC :: SolveDenseNewtonStep,NewtonResidualEvaluator,NewtonLinearStep,NewtonConvergenceCheck
 
 CONTAINS
 
@@ -193,6 +202,8 @@ CONTAINS
     TYPE(MultiphaseNewtonOptions), INTENT(IN) :: o
     ok=.FALSE.
     IF (.NOT.ALL(IEEE_IS_FINITE([o%ResidualTolerance,o%ArmijoFactor,o%BacktrackFactor,o%MinimumStepFactor]))) RETURN
+    IF (.NOT.IEEE_IS_FINITE(o%BalanceTolerance)) RETURN
+    IF (o%BalanceTolerance<0.0_DP .OR. o%BalanceTolerance>=1.0_DP) RETURN
     IF (o%MaxIterations<1 .OR. o%MaxBacktracks<0) RETURN
     IF (o%ResidualTolerance<=0.0_DP .OR. o%ResidualTolerance>=1.0_DP) RETURN
     IF (o%ArmijoFactor<=0.0_DP .OR. o%ArmijoFactor>=1.0_DP) RETURN
@@ -210,19 +221,20 @@ CONTAINS
   END FUNCTION
 
   SUBROUTINE SolveMultiphaseNewton(x,RowScale,ColumnScale,Lower,Upper,MaxCorrection, &
-          Options,EvaluateResidual,LinearStep,Stats,ierr)
+          Options,EvaluateResidual,LinearStep,Stats,ierr,CheckConvergence)
     REAL(DP), INTENT(INOUT) :: x(:)
     REAL(DP), INTENT(IN) :: RowScale(:),ColumnScale(:),Lower(:),Upper(:),MaxCorrection(:)
     TYPE(MultiphaseNewtonOptions), INTENT(IN) :: Options
     PROCEDURE(NewtonResidualEvaluator) :: EvaluateResidual
     PROCEDURE(NewtonLinearStep) :: LinearStep
+    PROCEDURE(NewtonConvergenceCheck), OPTIONAL :: CheckConvergence
     TYPE(MultiphaseNewtonStatistics), INTENT(OUT) :: Stats
     INTEGER(I4B), INTENT(OUT) :: ierr
     REAL(DP), ALLOCATABLE :: Work(:),Trial(:),R(:),TrialR(:),dScaled(:),Correction(:)
     REAL(DP) :: normR,merit,trialNorm,trialMerit,alpha,ratio
     INTEGER :: n,it,bt,allocError
     INTEGER(I4B) :: code
-    LOGICAL :: accepted,validTrial
+    LOGICAL :: accepted,validTrial,converged,trialConverged
 
     Stats=MultiphaseNewtonStatistics()
     ierr=MultiphaseNewtonInvalidInput
@@ -257,7 +269,9 @@ CONTAINS
     merit=SafeNorm2(R)
     Stats%InitialScaledResidual=normR
     Stats%FinalScaledResidual=normR
-    IF (normR<=Options%ResidualTolerance) THEN
+    converged=normR<=Options%ResidualTolerance
+    IF (converged .AND. PRESENT(CheckConvergence)) converged=CheckConvergence()
+    IF (converged) THEN
       ierr=MultiphaseNewtonOK
       RETURN
     END IF
@@ -300,7 +314,9 @@ CONTAINS
           ! Sufficient reduction of the scaled residual 2-norm, or
           ! convergence in the scaled infinity norm. This is a simple
           ! merit backtracking rule, not a full projected Newton theorem.
-          IF (trialNorm<=Options%ResidualTolerance .OR. &
+          trialConverged=trialNorm<=Options%ResidualTolerance
+          IF (trialConverged .AND. PRESENT(CheckConvergence)) trialConverged=CheckConvergence()
+          IF (trialConverged .OR. &
               trialMerit<=(1.0_DP-Options%ArmijoFactor*alpha)*merit) THEN
             accepted=.TRUE.
             EXIT
@@ -323,7 +339,7 @@ CONTAINS
       Stats%Iterations=it
       Stats%FinalScaledResidual=normR
       ! A tiny Newton step is NOT sufficient to declare convergence.
-      IF (normR<=Options%ResidualTolerance) THEN
+      IF (trialConverged) THEN
         x=Work
         ierr=MultiphaseNewtonOK
         RETURN
