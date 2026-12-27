@@ -237,7 +237,14 @@ blk_reaction_initialize: BLOCK
     limit_component(1) = .FALSE.
     IF (ikph /= 0) limit_component(ikph) = .FALSE.
     IF (iko2 /= 0) limit_component(iko2) = .FALSE.
-    diff = dcoeff
+    ! Match the local temperature correction in coeff/coeff_D.
+    ! The precipitation film uses molecular D, not the porous-medium
+    ! coefficient divided by formation factor. Keep legacy m2/yr units.
+    IF (idiffus == 0) THEN
+      diff = dzero*EXP((activation/rgas)*(tk25 - 1.0_DP/(273.15_DP + t(jx,jy,jz))))
+    ELSE
+      diff = dcoeff
+    END IF
   END IF
 
   !!CSD    sigma(3) = 200.0/1000.0
