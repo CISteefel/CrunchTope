@@ -3449,6 +3449,18 @@ IF (MultiphaseFlow) THEN
     IF (mpStatus/=LegacyInputOK) ERROR STOP 'Cannot create multiphase chemical initialization audits.'
     WRITE(*,*) 'MULTIPHASE CHEMICAL INITIALIZATION COMPLETE'
     WRITE(*,*) 'Audits: multiphase-initial-chemistry.tsv, multiphase-initial-gases.tsv'
+    ! Honor the legacy speciation-only contract before bypassing its STOP.
+    ! Mineral kinetic pathways are intentionally not read in this mode.
+    IF (ispeciate == 1) THEN
+      WRITE(*,*) 'MULTIPHASE SPECIATION ONLY COMPLETE'
+      WRITE(*,*) '               SPECIATION OF '
+      WRITE(*,*) '     INITIAL AND BOUNDARY CONDITIONS '
+      WRITE(*,*) '          SUCCESSFULLY COMPLETED'
+      WRITE(iunit2,*) '               SPECIATION OF '
+      WRITE(iunit2,*) '     INITIAL AND BOUNDARY CONDITIONS '
+      WRITE(iunit2,*) '          SUCCESSFULLY COMPLETED'
+      STOP
+    END IF
   END BLOCK
   ! Bypass legacy speciation and bulk inventory conversions. If requested,
   ! resume at the existing aqueous kinetics reader before discretization.
