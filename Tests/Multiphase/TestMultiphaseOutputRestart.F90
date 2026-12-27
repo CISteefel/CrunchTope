@@ -2,7 +2,7 @@
 PROGRAM TestMultiphaseOutputRestart
   USE petscksp
   USE crunchtype, ONLY: DP,I4B
-  USE, INTRINSIC :: ISO_FORTRAN_ENV, ONLY: INT8
+  USE, INTRINSIC :: ISO_FORTRAN_ENV, ONLY: INT8,INT64
   USE MultiphaseAssembly
   USE SolveMultiphase
   USE InitializeMultiphase, ONLY: MultiphaseInitialState
@@ -10,7 +10,8 @@ PROGRAM TestMultiphaseOutputRestart
   USE MultiphaseDriver
   USE MultiphaseOutput
   USE MultiphaseRestart
-  USE MultiphaseBoundaryConditions, ONLY: BuildGasBoundaryFeed,BoundaryOK
+  USE MultiphaseBoundaryConditions, ONLY: BuildGasBoundaryFeed,BoundaryOK, &
+       BuildGasPressureBoundaryFeed,BuildLiquidPressureBoundaryFeed,PrescribedMultiphaseBoundary
   USE MultiphaseCellChemistry
   USE MultiphaseCellReactions, ONLY: CellMineralInventory
   USE MultiphaseAqueousKinetics, ONLY: AqueousRatePower3
@@ -319,6 +320,7 @@ PROGRAM TestMultiphaseOutputRestart
   CALL requireRows('mp_0-faces.tsv',0)
   CALL requireRows('mp_0-sources.tsv',0)
   CALL requireRows('mp_18-cells.tsv',ncell)
+  CALL verifyBubbleDiagnostics('mp_18-cells.tsv',g,state)
   CALL requireRows('mp_18-components.tsv',ncell*nc)
   CALL requireRows('mp_18-aqueous.tsv',ncell*(nc+ns))
   CALL requireRows('mp_18-gas.tsv',ncell*ng)
@@ -447,6 +449,7 @@ PROGRAM TestMultiphaseOutputRestart
   CALL RunMultiphaseSimulation(g,state,clock,0.0_DP,[0.0_DP],noEvents,policy,options, &
        rowScale,colScale,lower,upper,maxCorrection,driverOptions,report,ierr,observe)
   CALL require(ierr==DriverOK,'absent gas snapshot')
+  CALL verifyBubbleDiagnostics('no_gas-cells.tsv',g,state)
   OPEN(NEWUNIT=u,FILE='no_gas-gas.tsv',STATUS='OLD',ACTION='READ',IOSTAT=ios)
   CALL require(ios==0,'open absent gas output')
   READ(u,'(A)',IOSTAT=ios) line
@@ -459,11 +462,305 @@ PROGRAM TestMultiphaseOutputRestart
     CALL require(cellID==1 .AND. hasGas==0 .AND. gasValues(4)==0.0_DP,'absent phase has zero bulk gas')
   END DO
   CLOSE(u)
+  CALL verify_v1_restart()
+  CALL verify_boundary_restart()
+  CALL verify_temporal_restart()
   CALL PetscFinalize(petscstatus)
   CALL require(petscstatus==0,'PETSc finalize')
   WRITE(*,'(A)') 'PASS: accepted-state output, probes, absent phase, exact restart, resumed budgets and corrupt-file rejection.'
 
 CONTAINS
+  SUBROUTINE verify_v1_restart()
+    ! The checkpoint at 12 s precedes all prescribed phase-boundary
+    ! records. Its payload is byte-for-byte version-1 compatible;
+    ! change only the format integer and recompute the trailer hash.
+    INTEGER(INT8), ALLOCATABLE :: bytes(:)
+    INTEGER(INT64) :: n,hashPos,h,k
+    INTEGER :: f,code,first
+    TYPE(MultiphaseGrid) :: template
+    TYPE(MultiphaseInitialState) :: loaded
+    TYPE(MultiphaseClock) :: loadedClock
+    TYPE(MultiphaseRestartHistory) :: loadedHistory
+    OPEN(NEWUNIT=f,FILE='checkpoint12.bin',STATUS='OLD',ACCESS='STREAM',FORM='UNFORMATTED',IOSTAT=code)
+    CALL require(code==0,'open legacy-format fixture source')
+    INQUIRE(UNIT=f,SIZE=n,IOSTAT=code)
+    CALL require(code==0 .AND. n>128_INT64,'legacy fixture size')
+    ALLOCATE(bytes(n))
+    READ(f,IOSTAT=code) bytes
+    CALL require(code==0,'read legacy fixture source')
+    CLOSE(f)
+    first=LEN('CRUNCHFLOW_MULTIPHASE_RESTART')+1
+    bytes(first:first+3)=TRANSFER(1_I4B,bytes(first:first+3))
+    hashPos=n-LEN('CF_MP_COMPLETE')-8_INT64+1_INT64
+    h=0_INT64
+    DO k=1,hashPos-1
+      h=MODULO(257_INT64*h+IAND(INT(bytes(k),INT64),255_INT64),2147483647_INT64)
+    END DO
+    bytes(hashPos:hashPos+7)=TRANSFER(h,bytes(hashPos:hashPos+7))
+    OPEN(NEWUNIT=f,FILE='legacy_v1_no_boundary.bin',STATUS='NEW',ACCESS='STREAM',FORM='UNFORMATTED',IOSTAT=code)
+    CALL require(code==0,'open version-1 checkpoint fixture')
+    WRITE(f,IOSTAT=code) bytes
+    CALL require(code==0,'write version-1 checkpoint fixture')
+    CLOSE(f)
+    template=baseGrid
+    loaded=baseState
+    loadedClock=baseClock
+    CALL ReadMultiphaseRestart('legacy_v1_no_boundary.bin',modelID,template,loaded,loadedClock,loadedHistory,code)
+    CALL require(code==MPRestartOK,'read compatible version-1 checkpoint')
+    CALL require(ALL(loaded%X==state12%X) .AND. loadedClock%TimeSec==12.0_DP,'legacy state restored')
+    IF (ALLOCATED(template%Cell(2)%Boundary)) DEALLOCATE(template%Cell(2)%Boundary)
+    ALLOCATE(template%Cell(2)%Boundary(1))
+    template%Cell(2)%Boundary(1)%GasPressure%PressurePa=101325.0_DP
+    CALL ReadMultiphaseRestart('legacy_v1_no_boundary.bin',modelID,template,loaded,loadedClock,loadedHistory,code)
+    CALL require(code==MPRestartMismatch,'version-1 checkpoint cannot erase new controls')
+    CALL require(template%Cell(2)%Boundary(1)%GasPressure%PressurePa==101325.0_DP,'new pressure preserved on rejection')
+    WRITE(*,'(A)') 'PASS: compatible version-1 checkpoint and rejection when new controls would be lost.'
+  END SUBROUTINE verify_v1_restart
+
+  SUBROUTINE verify_boundary_restart()
+    ! Use the already validated accepted state at 18 s. Switching
+    ! forcing at the checkpoint does not modify any stored inventory or
+    ! accumulated mass/energy ledger. Exercise BOTH diffusion modes.
+    TYPE(CellChemistryResult) :: owner,liquidExterior,gasExterior
+    TYPE(MultiphaseAssemblyResult) :: before,after
+    TYPE(MultiphaseGrid) :: template
+    TYPE(MultiphaseInitialState) :: restartState,continuousState
+    TYPE(MultiphaseClock) :: restartClock,continuousClock
+    TYPE(MultiphaseTimeOptions) :: continuationPolicy
+    TYPE(MultiphaseDriverOptions) :: continuationOptions
+    TYPE(MultiphaseDriverReport) :: directReport,restartReport
+    TYPE(MultiphaseRestartHistory) :: restarted
+    REAL(DP) :: v(neq),wp,gp
+    INTEGER(I4B) :: code
+    INTEGER :: caseID
+    CHARACTER(80) :: file,second
+    DO caseID=1,2
+      template=referenceGrid
+      IF (ALLOCATED(template%Cell(2)%Boundary)) DEALLOCATE(template%Cell(2)%Boundary)
+      ALLOCATE(template%Cell(2)%Boundary(2))
+      CALL EvaluateCellChemistry(template%Cell(2)%Chemistry,referenceState%X(neq+1:2*neq),owner,code)
+      CALL require(code==CellChemistryOK,'boundary restart owner')
+      wp=owner%Flow%Liquid%PressureAbsPa
+      gp=owner%Flow%Gas%PressureAbsPa
+      v=target(neq+1:2*neq)
+      v(3)=v(3)-0.3_DP
+      v(neq)=v(neq)+5.0_DP
+      CALL equilibrate(template%Cell(2)%Chemistry,v)
+      CALL EvaluateCellChemistry(template%Cell(2)%Chemistry,v,liquidExterior,code)
+      CALL require(code==CellChemistryOK,'boundary restart liquid condition')
+      v(4)=v(4)+0.4_DP
+      v(neq)=v(neq)+8.0_DP
+      CALL equilibrate(template%Cell(2)%Chemistry,v)
+      CALL EvaluateCellChemistry(template%Cell(2)%Chemistry,v,gasExterior,code)
+      CALL require(code==CellChemistryOK,'boundary restart gas condition')
+
+      ASSOCIATE(b=>template%Cell(2)%Boundary(1))
+        b%PressureGeometry=DarcyFaceGeometry(0.17_DP,0.26_DP,0.0_DP,9.81_DP)
+        b%PressureNormalK=1.3E-15_DP
+        b%LiquidPressure%PressurePa=0.95_DP*wp
+        b%LiquidPressure%OutflowOnly=.TRUE.
+        b%GasPressure%PressurePa=1.05_DP*gp
+        CALL BuildGasPressureBoundaryFeed(template%Cell(2)%Chemistry,b%GasPressure%PressurePa, &
+             gasExterior%Energy%TemperatureK,gasExterior%Flow%GasMoleFraction,b%GasFeed,b%GasPressure%Donor,code)
+        CALL require(code==BoundaryOK,'build pressure-controlled gas inlet')
+        b%DiffusionGeometry=DarcyFaceGeometry(0.17_DP,0.26_DP,0.0_DP,0.0_DP)
+        b%LiquidDiffusionState=liquidExterior
+        b%GasDiffusionState=gasExterior
+      END ASSOCIATE
+      ASSOCIATE(b=>template%Cell(2)%Boundary(2))
+        b%PressureGeometry=DarcyFaceGeometry(0.11_DP,0.43_DP,0.0_DP,0.0_DP)
+        b%PressureNormalK=2.1E-15_DP
+        b%LiquidPressure%PressurePa=1.05_DP*wp
+        CALL BuildLiquidPressureBoundaryFeed(template%Cell(2)%Chemistry,liquidExterior,b%LiquidPressure%PressurePa, &
+             b%LiquidFeed,b%LiquidPressure%Donor,code)
+        CALL require(code==BoundaryOK,'build pressure-controlled liquid inlet')
+        b%GasPressure%PressurePa=0.95_DP*gp
+        b%GasPressure%OutflowOnly=.TRUE.
+        ! A one-phase diffusion condition and an absent other condition.
+        b%DiffusionGeometry=DarcyFaceGeometry(0.11_DP,0.43_DP,0.0_DP,0.0_DP)
+        b%GasDiffusionState=gasExterior
+      END ASSOCIATE
+
+      IF (caseID==2) THEN
+        ! Same reference values used by the established multicomponent
+        ! unit tests. Species enthalpy replaces scalar aqueous enthalpy.
+        DEALLOCATE(template%LiquidDiffusionHRef,template%LiquidDiffusionCp)
+        template%Diffusion%UseAqueous=.TRUE.
+        template%Diffusion%UseGas=.TRUE.
+        template%Diffusion%IncludeActivityGradient=.TRUE.
+        template%Diffusion%AqueousD=[9.3E-9_DP,0.0_DP,1.9E-9_DP,2.0E-9_DP,1.18E-9_DP,0.92E-9_DP]
+        template%Diffusion%AqueousHRef=[-4000.0_DP,0.0_DP,7000.0_DP,-1000.0_DP,15000.0_DP,25000.0_DP]
+        template%Diffusion%AqueousCp=[10.0_DP,75.0_DP,40.0_DP,29.0_DP,60.0_DP,60.0_DP]
+        template%Diffusion%AqueousActivationOverR=2200.0_DP
+        template%Diffusion%AqueousFormationFactor=1.3_DP
+        template%Diffusion%GasBinaryD=RESHAPE([0.0_DP,1.5E-5_DP,2.3E-5_DP, &
+             1.5E-5_DP,0.0_DP,1.8E-5_DP,2.3E-5_DP,1.8E-5_DP,0.0_DP],[ng,ng])
+      END IF
+      CALL AssembleMultiphase(template,referenceState%Graph,referenceState%Old,referenceState%X, &
+           1.0_DP,.TRUE.,before,code)
+      CALL require(code==AssemblyOK,'assemble pressure and diffusion before checkpoint')
+      CALL require(MAXVAL(ABS(before%BoundaryComponent))>0.0_DP,'nonzero boundary rates')
+      WRITE(file,'(A,I0,A)') 'boundary_checkpoint_',caseID,'.bin'
+      WRITE(second,'(A,I0,A)') 'boundary_checkpoint_again_',caseID,'.bin'
+      CALL WriteMultiphaseRestart(TRIM(file),modelID,template,referenceState,referenceClock,referenceReport%Balance,code)
+      CALL require(code==MPRestartOK,'write pressure and diffusion checkpoint')
+
+      ! Rebuild immutable model, then deliberately remove all current
+      ! dynamic exterior forcing. The reader must restore the exact
+      ! checkpoint, not borrow boundary data from the rebuilt grid.
+      g=template
+      DEALLOCATE(g%Cell(2)%Boundary)
+      restartState=baseState
+      restartClock=baseClock
+      CALL ReadMultiphaseRestart(TRIM(file),modelID,g,restartState,restartClock,restarted,code)
+      CALL require(code==MPRestartOK,'read pressure and diffusion checkpoint')
+      CALL require(ALL(restartState%X==referenceState%X),'restored accepted Newton vector')
+      CALL require(ALLOCATED(g%Cell(2)%Boundary),'restored boundary array')
+      CALL require(SIZE(g%Cell(2)%Boundary)==2,'restored boundary count')
+      CALL require(ALLOCATED(g%Cell(2)%Boundary(1)%LiquidDiffusionState),'liquid diffusion restored')
+      CALL require(ALLOCATED(g%Cell(2)%Boundary(1)%GasDiffusionState),'gas diffusion restored')
+      CALL require(.NOT.ALLOCATED(g%Cell(2)%Boundary(2)%LiquidDiffusionState),'absent diffusion condition preserved')
+      CALL require(g%Cell(2)%Boundary(1)%LiquidPressure%OutflowOnly .AND. &
+           g%Cell(2)%Boundary(2)%GasPressure%OutflowOnly,'one-way pressure flags restored')
+      CALL require(ALL(g%Cell(2)%Boundary(1)%GasDiffusionState%Flow%GasMoleFraction== &
+           gasExterior%Flow%GasMoleFraction),'exact frozen gas composition')
+      CALL require(ALL(g%Cell(2)%Boundary(1)%LiquidDiffusionState%SpeciesMolality== &
+           liquidExterior%SpeciesMolality),'exact frozen aqueous species')
+      CALL AssembleMultiphase(g,restartState%Graph,restartState%Old,restartState%X,1.0_DP,.TRUE.,after,code)
+      CALL require(code==AssemblyOK,'assemble after pressure and diffusion restart')
+      CALL require(ALL(before%BoundaryComponent==after%BoundaryComponent),'exact boundary component rates')
+      CALL require(ALL(before%BoundaryPower==after%BoundaryPower),'exact boundary energy rates')
+      CALL require(ALL(before%Residual==after%Residual),'exact assembled residual')
+      CALL require(ALL(before%Block==after%Block),'exact analytical sparse Jacobian')
+      ! A second write from a restored compact donor proves that the
+      ! restart reader did not leave unusable intermediate state.
+      CALL WriteMultiphaseRestart(TRIM(second),modelID,g,restartState,restartClock,restarted%Balance,code)
+      CALL require(code==MPRestartOK,'checkpoint a restored boundary')
+
+      ! Advance the same immutable model with the same active forcing
+      ! on both sides of the checkpoint. A short interval isolates the
+      ! restart from unrelated long-time nonlinear difficulties.
+      continuousState=referenceState
+      continuousClock=referenceClock
+      continuationPolicy=policy
+      continuationPolicy%MinimumDtSec=1.0E-5_DP
+      continuationPolicy%InitialDtSec=1.0_DP
+      continuationPolicy%MaximumDtSec=2.0_DP
+      continuationOptions=driverOptions
+      continuationOptions%OutputInitial=.FALSE.
+      CALL RunMultiphaseSimulation(template,continuousState,continuousClock,19.0_DP,[19.0_DP],noEvents, &
+           continuationPolicy,options,rowScale,colScale,lower,upper,maxCorrection,continuationOptions,directReport,code)
+      IF (code/=DriverOK) WRITE(*,*) 'Direct boundary continuation: ',TRIM(directReport%Message)
+      CALL require(code==DriverOK .AND. directReport%Completed,'uninterrupted boundary continuation')
+      CALL RunMultiphaseSimulation(g,restartState,restartClock,19.0_DP,[19.0_DP],noEvents, &
+           continuationPolicy,options,rowScale,colScale,lower,upper,maxCorrection,continuationOptions,restartReport,code)
+      IF (code/=DriverOK) WRITE(*,*) 'Restarted boundary continuation: ',TRIM(restartReport%Message)
+      CALL require(code==DriverOK .AND. restartReport%Completed,'restarted boundary continuation')
+      CALL require(MAXVAL(ABS((continuousState%X-restartState%X)/colScale))<1.0E-10_DP,'continued Newton state')
+      CALL require(continuousClock%TimeSec==restartClock%TimeSec .AND. &
+           continuousClock%AcceptedSteps==restartClock%AcceptedSteps .AND. &
+           continuousClock%RejectedAttempts==restartClock%RejectedAttempts,'continued clock')
+      CALL require(MAXVAL(ABS(directReport%Balance%PhaseBoundary-restartReport%Balance%PhaseBoundary)/ &
+           MAX(1.0_DP,ABS(directReport%Balance%PhaseBoundary)))<1.0E-10_DP,'continued boundary ledger')
+      CALL require(MAXVAL(restartReport%Balance%RelativeDefect)<1.0E-8_DP,'continued conservation')
+      WRITE(*,'(A,I0,A)') 'PASS: boundary restart mode ',caseID, &
+           ' (pressure donors, fixed diffusion, exact residual/Jacobian and continued integration).'
+    END DO
+  END SUBROUTINE verify_boundary_restart
+
+  SUBROUTINE verifyBubbleDiagnostics(path,grid,accepted)
+    CHARACTER(*), INTENT(IN) :: path
+    TYPE(MultiphaseGrid), INTENT(IN) :: grid
+    TYPE(MultiphaseInitialState), INTENT(IN) :: accepted
+    TYPE(CellChemistryResult) :: cs
+    INTEGER :: f,code,k,off,cellID,hasGas
+    CHARACTER(2048) :: record
+    ! 17 existing fields, pH, 3 coordinates, then the 3 new fields.
+    REAL(DP) :: time,fields(24),pb,ratio
+    OPEN(NEWUNIT=f,FILE=path,STATUS='OLD',ACTION='READ',IOSTAT=code)
+    CALL require(code==0,'open bubble-pressure diagnostics')
+    READ(f,'(A)',IOSTAT=code) record
+    CALL require(code==0 .AND. INDEX(record,'bubble_pressure_Pa'//ACHAR(9)// &
+         'bubble_to_gas_pressure_ratio'//ACHAR(9)//'log_pressure_gap')>0,'bubble-pressure header')
+    DO k=1,SIZE(grid%Cell)
+      READ(f,'(A)',IOSTAT=code) record
+      CALL require(code==0,'bubble-pressure row')
+      READ(record,*,IOSTAT=code) time,cellID,hasGas,fields
+      CALL require(code==0 .AND. cellID==k,'bubble-pressure fields')
+      off=(k-1)*neq
+      CALL EvaluateCellChemistry(grid%Cell(k)%Chemistry,accepted%X(off+1:off+neq),cs,code)
+      CALL require(code==CellChemistryOK,'evaluate accepted chemistry for bubble pressure')
+      pb=1.0E5_DP*EXP(cs%Phase%LnBubblePressureRatio)
+      ratio=EXP(-cs%Phase%LogPressureGap)
+      CALL require(ABS(fields(22)-pb)<1.0E-12_DP*MAX(1.0_DP,pb),'equilibrium bubble pressure')
+      CALL require(ABS(fields(23)-ratio)<1.0E-12_DP*MAX(1.0_DP,ratio),'bubble/mechanical pressure ratio')
+      CALL require(ABS(fields(24)-cs%Phase%LogPressureGap)<1.0E-12_DP* &
+           MAX(1.0_DP,ABS(cs%Phase%LogPressureGap)),'log pressure gap')
+      IF (hasGas==0) THEN
+        CALL require(fields(23)<=1.0_DP+1.0E-9_DP,'absent gas not supersaturated')
+      ELSE
+        CALL require(ABS(fields(23)-1.0_DP)<1.0E-8_DP,'present gas at bubble pressure')
+      END IF
+    END DO
+    CLOSE(f)
+  END SUBROUTINE verifyBubbleDiagnostics
+
+  SUBROUTINE verify_temporal_restart()
+    TYPE(MultiphaseGrid) :: liveGrid,loadedGrid
+    TYPE(MultiphaseInitialState) :: liveState,loadedState
+    TYPE(MultiphaseClock) :: liveClock,loadedClock
+    TYPE(MultiphaseTimeOptions) :: tp
+    TYPE(MultiphaseDriverOptions) :: dop
+    TYPE(MultiphaseDriverReport) :: firstReport,liveReport,loadedReport
+    TYPE(MultiphaseRestartHistory) :: saved
+    INTEGER(I4B) :: code
+    tp=policy
+    tp%MinimumDtSec=1.0E-5_DP
+    tp%InitialDtSec=0.25_DP
+    tp%MaximumDtSec=0.5_DP
+    tp%GrowthFactor=1.25_DP
+    tp%TTol=0.01_DP
+    tp%TTolMasterComponent=1
+    tp%TTolPressure=0.01_DP
+    tp%TTolSaturation=0.001_DP
+    tp%TTolTemperature=0.001_DP
+    dop=driverOptions
+    dop%OutputInitial=.FALSE.
+    liveGrid=referenceGrid
+    liveState=referenceState
+    liveClock=referenceClock
+    liveClock%NextDtSec=tp%InitialDtSec
+    CALL RunMultiphaseSimulation(liveGrid,liveState,liveClock,18.5_DP,[18.5_DP],noEvents, &
+         tp,options,rowScale,colScale,lower,upper,maxCorrection,dop,firstReport,code)
+    CALL require(code==DriverOK .AND. firstReport%Completed,'temporal checkpoint preparation')
+    CALL require(ALLOCATED(liveClock%PreviousX),'adaptive temporal history ready')
+    CALL require(firstReport%LastStep%TemporalHistoryUsed,'temporal controller used before checkpoint')
+    CALL WriteMultiphaseRestart('temporal_v3.bin',modelID,liveGrid,liveState,liveClock,firstReport%Balance,code)
+    CALL require(code==MPRestartOK,'write version-3 temporal checkpoint')
+    loadedGrid=liveGrid
+    loadedState=referenceState
+    loadedClock=baseClock
+    CALL ReadMultiphaseRestart('temporal_v3.bin',modelID,loadedGrid,loadedState,loadedClock,saved,code)
+    CALL require(code==MPRestartOK,'read version-3 temporal checkpoint')
+    CALL require(ALLOCATED(loadedClock%PreviousX),'history survives restart')
+    CALL require(ALL(loadedClock%PreviousX==liveClock%PreviousX) .AND. &
+         loadedClock%LastDtSec==liveClock%LastDtSec .AND. loadedClock%NextDtSec==liveClock%NextDtSec, &
+         'exact stored temporal history')
+    CALL RunMultiphaseSimulation(liveGrid,liveState,liveClock,19.0_DP,[19.0_DP],noEvents, &
+         tp,options,rowScale,colScale,lower,upper,maxCorrection,dop,liveReport,code)
+    CALL require(code==DriverOK .AND. liveReport%Completed,'direct temporal continuation')
+    CALL RunMultiphaseSimulation(loadedGrid,loadedState,loadedClock,19.0_DP,[19.0_DP],noEvents, &
+         tp,options,rowScale,colScale,lower,upper,maxCorrection,dop,loadedReport,code)
+    CALL require(code==DriverOK .AND. loadedReport%Completed,'restarted temporal continuation')
+    CALL require(MAXVAL(ABS((loadedState%X-liveState%X)/colScale))<1.0E-10_DP,'continued temporal restart state')
+    CALL require(ALLOCATED(loadedClock%PreviousX) .AND. ALLOCATED(liveClock%PreviousX),'continued temporal history')
+    CALL require(MAXVAL(ABS((loadedClock%PreviousX-liveClock%PreviousX)/colScale))<1.0E-10_DP .AND. &
+         loadedClock%AcceptedSteps==liveClock%AcceptedSteps .AND. &
+         loadedClock%RejectedAttempts==liveClock%RejectedAttempts .AND. &
+         ABS(loadedClock%NextDtSec-liveClock%NextDtSec)<1.0E-10_DP,'continued temporal clock')
+    WRITE(*,'(A)') 'PASS: version-3 temporal checkpoint preserves adaptive history and continuation.'
+  END SUBROUTINE verify_temporal_restart
+
   SUBROUTINE run(times,schedule)
     REAL(DP), INTENT(IN) :: times(:)
     TYPE(MultiphaseForcingEvent), INTENT(IN) :: schedule(:)

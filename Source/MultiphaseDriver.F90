@@ -262,7 +262,8 @@ CONTAINS
           RETURN
         END IF
         DO b=1,SIZE(event%Cell(j)%Boundary)
-          CALL EvaluateMultiphaseBoundary(event%Cell(j)%Boundary(b),c,.FALSE.,rate,power,dr,dh,code)
+          CALL EvaluateMultiphaseBoundary(event%Cell(j)%Boundary(b),c,.FALSE.,rate,power,dr,dh,code, &
+               g%Cell(k)%Chemistry,g%Diffusion,g%LiquidDiffusionHRef,g%LiquidDiffusionCp,g%LiquidDiffusionTRef)
           IF (code/=BoundaryOK) THEN
             report%CallbackStatus=code
             report%Message='forcing event: prescribed boundary is invalid or phase unavailable'
@@ -405,7 +406,7 @@ CONTAINS
     REAL(DP) :: nextEvent
     INTEGER :: nextOutput,nextForcing,n
     INTEGER(I4B) :: code
-    LOGICAL :: writeOutput
+    LOGICAL :: writeOutput,preserveProposal
 
     ierr=DriverInvalid
     report%Message='invalid initialized grid, clock, output schedule or forcing schedule'
@@ -465,19 +466,32 @@ CONTAINS
             report%FailedEvent=nextForcing
             RETURN
           END IF
+          ! Curvature across a discontinuous boundary/rate change is not
+          ! a smooth temporal error estimate. Bootstrap on the new forcing.
+          IF (TemporalControlsEnabled(policy)) THEN
+            CALL ResetTemporalHistory(clock)
+            clock%NextDtSec=MIN(clock%NextDtSec,policy%InitialDtSec)
+          END IF
           nextForcing=nextForcing+1
         END IF
       END IF
       nextEvent=EndSec
       IF (nextOutput<=SIZE(OutputTimes)) nextEvent=MIN(nextEvent,OutputTimes(nextOutput))
-      IF (nextForcing<=SIZE(events)) nextEvent=MIN(nextEvent,events(nextForcing)%TimeSec)
+      preserveProposal=.TRUE.
+      IF (nextForcing<=SIZE(events)) THEN
+        ! An output/end-time clip may be recovered; a forcing change is
+        ! a physical discontinuity, even when coincident with an output.
+        IF (events(nextForcing)%TimeSec<=nextEvent) preserveProposal=.FALSE.
+        nextEvent=MIN(nextEvent,events(nextForcing)%TimeSec)
+      END IF
       IF (nextEvent<=clock%TimeSec) THEN
         report%Message='event scheduler did not advance'
         ierr=DriverInvalid
         RETURN
       END IF
       CALL AdvanceMultiphaseTimeStep(g,state,clock,nextEvent,policy,newton,rowScale,columnScale, &
-           lower,upper,maxCorrection,final,report%LastStep,report%LastTimeStepStatus)
+           lower,upper,maxCorrection,final,report%LastStep,report%LastTimeStepStatus, &
+           PreserveEventProposal=preserveProposal)
       report%RejectedAttempts=report%RejectedAttempts+report%LastStep%RejectedAttempts
       IF (report%LastTimeStepStatus/=TimeStepOK) THEN
         report%Message='timestep failed; last accepted state retained: '//TRIM(report%LastStep%LastRejection)

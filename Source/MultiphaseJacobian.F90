@@ -355,7 +355,8 @@ CONTAINS
         (Properties%Coefficient+Dispersion)*dBasis
   END FUNCTION
 
-  PURE SUBROUTINE EvaluateFaceJacobianDirection(Layout,Left,Right,dLeft,dRight,Stoich,Cache,dFaceRate,ierr)
+  PURE SUBROUTINE EvaluateFaceJacobianDirection(Layout,Left,Right,dLeft,dRight,Stoich,Cache,dFaceRate,ierr, &
+       dLiquidFlux,dGasFlux,dLiquidDiffusion,dGasDiffusion)
     TYPE(MultiphaseBlockLayout), INTENT(IN) :: Layout
     TYPE(JacobianCellState), INTENT(IN) :: Left,Right
     TYPE(JacobianCellDirection), INTENT(IN) :: dLeft,dRight
@@ -363,6 +364,11 @@ CONTAINS
     TYPE(JacobianFaceCache), INTENT(IN) :: Cache
     REAL(DP), INTENT(OUT) :: dFaceRate(:)
     INTEGER(I4B), INTENT(OUT) :: ierr
+    ! Optional outputs are the SAME directional rates used in the component
+    ! balances, for the coupled energy row. Gas diffusion is returned in the
+    ! gas SPECIES basis, not mapped to components. Valid only on success.
+    TYPE(PhaseDarcyFluxDifferential), INTENT(OUT), OPTIONAL :: dLiquidFlux,dGasFlux
+    REAL(DP), INTENT(OUT), OPTIONAL :: dLiquidDiffusion(:),dGasDiffusion(:)
     INTEGER :: nc,ng
     INTEGER(I4B) :: status
     TYPE(PhaseDarcyFluxDifferential) :: dFlux
@@ -375,6 +381,12 @@ CONTAINS
     nc=Layout%nComponent
     ng=SIZE(Stoich,1)
     IF (ng<1 .OR. SIZE(Stoich,2)/=nc .OR. SIZE(dFaceRate)/=nc) RETURN
+    IF (PRESENT(dLiquidDiffusion)) THEN
+      IF (SIZE(dLiquidDiffusion)/=nc) RETURN
+    END IF
+    IF (PRESENT(dGasDiffusion)) THEN
+      IF (SIZE(dGasDiffusion)/=ng) RETURN
+    END IF
     ierr=MultiphaseJacobianInvalidState
     IF (.NOT.Cache%Ready) RETURN
     IF (.NOT.ValidFaceCell(Left,nc,ng) .OR. .NOT.ValidFaceCell(Right,nc,ng)) RETURN
@@ -388,12 +400,14 @@ CONTAINS
     CALL EvaluatePhaseComponentAdvectionDifferential(Cache%LiquidFlux,dFlux,Left%LiquidComponent, &
          Right%LiquidComponent,dLeft%dLiquidComponent,dRight%dLiquidComponent,dWA,status)
     IF (status/=MultiphaseFluxOK) RETURN
+    IF (PRESENT(dLiquidFlux)) dLiquidFlux=dFlux
     CALL EvaluatePhaseDarcyFluxDifferential(Cache%Geometry,Cache%Trans,Left%Gas,Right%Gas, &
          dLeft%dNormalPermeability,dRight%dNormalPermeability,dLeft%dGas,dRight%dGas,Cache%GasFlux,dFlux,status)
     IF (status/=MultiphaseFluxOK) RETURN
     CALL EvaluatePhaseComponentAdvectionDifferential(Cache%GasFlux,dFlux,Left%GasComponent, &
          Right%GasComponent,dLeft%dGasComponent,dRight%dGasComponent,dGA,status)
     IF (status/=MultiphaseFluxOK) RETURN
+    IF (PRESENT(dGasFlux)) dGasFlux=dFlux
 
     ! S_w = 1 - S_g, so aqueous saturation derivative is NEGATIVE.
     dbL=BasisWeightedDerivative(Cache%LiquidLeft,dLeft%dPorosity,-dLeft%dGasSaturation, &
@@ -416,6 +430,8 @@ CONTAINS
     IF (status/=MultiphaseDiffusionOK) RETURN
     CALL CombineComponentFaceRates(dWA,dGA,dWD,dGD,dFaceRate,status)
     IF (status/=MultiphaseResidualOK) RETURN
+    IF (PRESENT(dLiquidDiffusion)) dLiquidDiffusion(:)=dWD
+    IF (PRESENT(dGasDiffusion)) dGasDiffusion(:)=dMolecular
     ierr=MultiphaseJacobianOK
   END SUBROUTINE
 

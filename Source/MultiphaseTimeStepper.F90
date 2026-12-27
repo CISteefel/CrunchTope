@@ -351,6 +351,7 @@ CONTAINS
     LOGICAL, INTENT(IN), OPTIONAL :: PreserveEventProposal
     REAL(DP), ALLOCATABLE :: trialX(:),historyX(:)
     REAL(DP) :: remaining,dtSec,dtFloor,reduced,nominalDt,newTime
+    REAL(DP) :: perfT
     INTEGER :: n,neq,allocStatus,i,sg
     LOGICAL :: useTemporal,recoverEvent
 
@@ -435,8 +436,10 @@ CONTAINS
              ' t(s)=',clock%TimeSec,' dt(s)=',dtSec,' target(s)=',newTime
         FLUSH(MP_OUTPUT_UNIT)
       END IF
+      perfT=MPPerfStart()
       CALL SolveMultiphaseGrid(g,state%Graph,state%Old,trialX,dtSec,rowScale,columnScale, &
            lower,upper,maxCorrection,newton,final,stats%LastSolve,stats%LastGridStatus)
+      CALL MPPerfStop(MPPerfGrid,perfT)
       IF (stats%LastGridStatus==GridSolveOK) THEN
         IF (.NOT.ValidTrial(g,state%Graph,final)) THEN
           stats%LastRejection='invalid returned inventory'

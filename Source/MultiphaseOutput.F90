@@ -44,6 +44,7 @@ MODULE MultiphaseOutput
   USE crunchtype, ONLY: DP,I4B
   USE MultiphaseAssembly, ONLY: MultiphaseGrid,MultiphaseAssemblyResult
   USE MultiphaseCellChemistry, ONLY: CellChemistryResult,EvaluateCellChemistry,CellChemistryOK
+  USE PhaseEquilibrium, ONLY: LogFugacityToPa,PhaseEquilibriumOK
   USE InitializeMultiphase, ONLY: MultiphaseInitialState
   USE MultiphaseTimeStepper, ONLY: MultiphaseClock
   USE MultiphaseDriver, ONLY: MultiphaseBalance
@@ -244,7 +245,7 @@ CONTAINS
          '-gas.tsv','-minerals.tsv','-faces.tsv','-sources.tsv','-balance.tsv']
     INTEGER :: u(8),opened,q,ios,cs,i,j,o,nc,neq,f,ng,n
     INTEGER(I4B) :: code
-    REAL(DP) :: phi,sg,vf,mv,ph,v(17),ext
+    REAL(DP) :: phi,sg,vf,mv,ph,v(17),ext,bubblePa(1),bubbleRatio
     TYPE(CellChemistryResult) :: c
     CHARACTER(:), ALLOCATABLE :: key,name,units,header,base
     ierr=MPOutputInvalid
@@ -289,6 +290,9 @@ CONTAINS
        'ionic_strength_mol_kg_water'//Tab//'water_activity'//Tab//'energy_J_m3_bulk'
     IF (metadata%HydrogenIndex>0) header=header//Tab//'pH'
     IF (ALLOCATED(metadata%CellCenterM)) header=header//Tab//'x_m'//Tab//'y_m'//Tab//'z_m'
+    ! The EOS candidate pressure is mechanical, not the equilibrium bubble pressure.
+    ! Append these fields so the existing column indices are preserved.
+    header=header//Tab//'bubble_pressure_Pa'//Tab//'bubble_to_gas_pressure_ratio'//Tab//'log_pressure_gap'
     WRITE(u(1),'(A)',IOSTAT=ios) header
     IF (ios/=0) GOTO 900
     WRITE(u(2),'(A)',IOSTAT=ios) ComponentHeader
@@ -341,6 +345,21 @@ CONTAINS
         WRITE(u(1),'(3(A,ES25.16E3))',ADVANCE='NO',IOSTAT=ios) (Tab,metadata%CellCenterM(j,i),j=1,3)
         IF (ios/=0) GOTO 900
       END IF
+      CALL LogFugacityToPa([c%Phase%LnBubblePressureRatio],bubblePa,code)
+      IF (code/=PhaseEquilibriumOK) THEN
+        ierr=MPOutputChemistry
+        GOTO 900
+      END IF
+      ! Pressure ratio from the log gap, not from the normalized trial gas EOS fugacities.
+      bubbleRatio=0.0_DP
+      IF (-c%Phase%LogPressureGap>LOG(HUGE(1.0_DP))-1.0E-10_DP) THEN
+        ierr=MPOutputChemistry
+        GOTO 900
+      END IF
+      IF (-c%Phase%LogPressureGap>=LOG(TINY(1.0_DP))) bubbleRatio=EXP(-c%Phase%LogPressureGap)
+      WRITE(u(1),'(3(A,ES25.16E3))',ADVANCE='NO',IOSTAT=ios) &
+           Tab,bubblePa(1),Tab,bubbleRatio,Tab,c%Phase%LogPressureGap
+      IF (ios/=0) GOTO 900
       WRITE(u(1),'(A)',IOSTAT=ios) ''
       IF (ios/=0) GOTO 900
       CALL ComponentRows(u(2),clock%TimeSec,i,g,state,c,metadata,ios)

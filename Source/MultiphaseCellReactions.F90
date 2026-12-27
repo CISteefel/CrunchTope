@@ -242,10 +242,11 @@ CONTAINS
     CALL EvaluateKineticPrefactor(lp,exponent,dlp,mc,mk,dmc,ic,ik,dic,Prefactor,dPrefactor,ierr)
   END SUBROUTINE
 
-  PURE LOGICAL FUNCTION ValidReactionData(A,C,dtSec) RESULT(ok)
+  PURE LOGICAL FUNCTION ValidReactionData(A,C,dtSec,derivatives) RESULT(ok)
     TYPE(CellReactionData), INTENT(IN) :: A
     TYPE(CellChemistryResult), INTENT(IN) :: C
     REAL(DP), INTENT(IN) :: dtSec
+    LOGICAL, INTENT(IN) :: derivatives
     INTEGER :: nc,neq,nr,nm,nk,k,ns
     ok=.FALSE.
     IF (.NOT.C%Ready .OR. .NOT.IEEE_IS_FINITE(dtSec)) RETURN
@@ -255,16 +256,19 @@ CONTAINS
     IF (nc<1 .OR. neq<nc) RETURN
     IF (.NOT.ALLOCATED(C%LnPrimaryActivity) .OR. .NOT.ALLOCATED(C%LnSpecies) .OR. &
         .NOT.ALLOCATED(C%LnGamma) .OR. .NOT.ALLOCATED(C%SpeciesMolality) .OR. &
-        .NOT.ALLOCATED(C%ComponentMolality) .OR. .NOT.ALLOCATED(C%dLnPrimaryActivity) .OR. &
-        .NOT.ALLOCATED(C%dLnSpecies) .OR. .NOT.ALLOCATED(C%dLnGamma) .OR. &
-        .NOT.ALLOCATED(C%dSpeciesMolality) .OR. .NOT.ALLOCATED(C%dComponentMolality) .OR. &
-        .NOT.ALLOCATED(C%Direction) .OR. .NOT.ALLOCATED(C%EnergyDirection)) RETURN
+        .NOT.ALLOCATED(C%ComponentMolality)) RETURN
     ns=SIZE(C%LnSpecies)
     IF (ns<nc .OR. SIZE(C%LnPrimaryActivity)/=nc .OR. SIZE(C%ComponentMolality)/=nc .OR. &
-        SIZE(C%LnGamma)/=ns .OR. SIZE(C%SpeciesMolality)/=ns .OR. &
-        ANY(SHAPE(C%dLnPrimaryActivity)/=[nc,neq]) .OR. ANY(SHAPE(C%dComponentMolality)/=[nc,neq]) .OR. &
-        ANY(SHAPE(C%dLnSpecies)/=[ns,neq]) .OR. ANY(SHAPE(C%dLnGamma)/=[ns,neq]) .OR. &
-        ANY(SHAPE(C%dSpeciesMolality)/=[ns,neq]) .OR. SIZE(C%Direction)/=neq .OR. SIZE(C%EnergyDirection)/=neq) RETURN
+        SIZE(C%LnGamma)/=ns .OR. SIZE(C%SpeciesMolality)/=ns) RETURN
+    IF (derivatives) THEN
+      IF (.NOT.ALLOCATED(C%dLnPrimaryActivity) .OR. .NOT.ALLOCATED(C%dLnSpecies) .OR. &
+          .NOT.ALLOCATED(C%dLnGamma) .OR. .NOT.ALLOCATED(C%dSpeciesMolality) .OR. &
+          .NOT.ALLOCATED(C%dComponentMolality) .OR. .NOT.ALLOCATED(C%Direction) .OR. &
+          .NOT.ALLOCATED(C%EnergyDirection)) RETURN
+      IF (ANY(SHAPE(C%dLnPrimaryActivity)/=[nc,neq]) .OR. ANY(SHAPE(C%dComponentMolality)/=[nc,neq]) .OR. &
+          ANY(SHAPE(C%dLnSpecies)/=[ns,neq]) .OR. ANY(SHAPE(C%dLnGamma)/=[ns,neq]) .OR. &
+          ANY(SHAPE(C%dSpeciesMolality)/=[ns,neq]) .OR. SIZE(C%Direction)/=neq .OR. SIZE(C%EnergyDirection)/=neq) RETURN
+    END IF
     IF (.NOT.ALL(IEEE_IS_FINITE([C%Energy%TemperatureK,C%Flow%GasSaturation]))) RETURN
     IF (C%Energy%TemperatureK<=0.0_DP .OR. C%Flow%GasSaturation<0.0_DP .OR. C%Flow%GasSaturation>=1.0_DP) RETURN
     IF (.NOT.ALLOCATED(A%Mineral) .OR. .NOT.ALLOCATED(A%Mechanism) .OR. .NOT.ALLOCATED(A%Stoich) .OR. &
@@ -290,23 +294,26 @@ CONTAINS
     ok=.TRUE.
   END FUNCTION
 
-  SUBROUTINE EvaluateCellReactions(A,C,dtSec,R,ierr)
+  SUBROUTINE EvaluateCellReactions(A,C,dtSec,R,ierr,BuildDerivatives)
     TYPE(CellReactionData), INTENT(IN) :: A
     TYPE(CellChemistryResult), INTENT(IN) :: C
     REAL(DP), INTENT(IN) :: dtSec
     TYPE(CellReactionResult), INTENT(OUT) :: R
     INTEGER(I4B), INTENT(OUT) :: ierr
+    LOGICAL, OPTIONAL, INTENT(IN) :: BuildDerivatives
     TYPE(MineralRateResult) :: rate
     INTEGER :: nc,neq,nr,nm,nk,k,j,m,lk,ng,allocError
     REAL(DP) :: T,Sw,dT,dSw,dArea,dOmega,pref,dPref,newVF,dVF
     REAL(DP), ALLOCATABLE :: raw(:),dRaw(:),limited(:),dLimited(:),zero(:),unused(:)
     INTEGER, ALLOCATABLE :: idx(:)
-    LOGICAL :: depleted
+    LOGICAL :: depleted,derivatives
     ierr=CellReactionsInvalidInput
     R%FailedKernel='reaction data or cell not ready'
-    IF (.NOT.ValidReactionData(A,C,dtSec)) RETURN
+    derivatives=.TRUE.
+    IF (PRESENT(BuildDerivatives)) derivatives=BuildDerivatives
+    IF (.NOT.ValidReactionData(A,C,dtSec,derivatives)) RETURN
     nc=C%Layout%Isothermal%nComponent
-    neq=C%Layout%nEquation
+    neq=MERGE(C%Layout%nEquation,0,derivatives)
     nr=SIZE(A%Mechanism)
     nm=SIZE(A%Mineral)
     nk=SIZE(A%Log10K)
@@ -395,16 +402,24 @@ CONTAINS
         RETURN
       END IF
       raw=R%RawRates(idx)
-      DO j=1,neq
-        dRaw=R%dRawRates(idx,j)
+      ! Even without derivatives, run the same physical depletion limiter
+      ! once with zero differential rates. Never skip its inventory update.
+      DO j=1,MAX(1,neq)
+        IF (derivatives) THEN
+          dRaw=R%dRawRates(idx,j)
+        ELSE
+          dRaw=0.0_DP
+        END IF
         CALL LimitMineralDissolution(A%Mineral(m)%OldVolumeFraction,A%Mineral(m)%MolarVolume,dtSec, &
              raw,dRaw,limited,dLimited,newVF,dVF,depleted,R%KernelError)
         IF (R%KernelError/=ReactionKineticsOK) RETURN
         ! idx contains unique mechanism indices.
         R%Rates(idx)=limited
-        R%dRates(idx,j)=dLimited
         R%TrialVolumeFraction(m)=newVF
-        R%dTrialVolumeFraction(m,j)=dVF
+        IF (derivatives) THEN
+          R%dRates(idx,j)=dLimited
+          R%dTrialVolumeFraction(m,j)=dVF
+        END IF
         R%Depleted(m)=depleted
       END DO
       DEALLOCATE(raw,dRaw,limited,dLimited)

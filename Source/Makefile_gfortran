@@ -6,6 +6,19 @@ FFLAGS = -O3 -march=native -ffree-line-length-none -finit-local-zero -w
 
 AssembleGlobal.o: private override FFLAGS += -fopt-info-vec-all=AssembleGlobal.gnu.vec
 
+# Opt-in GNU OpenMP build of multiphase local kernels only.
+# Use make -f Makefile_gfortran MP_OPENMP=-fopenmp after a clean.
+# CRUNCHFLOW_MP_THREADS chooses the cell team at runtime (default 1).
+# Leave the legacy assembly and PETSc compilation flags unchanged.
+MP_OPENMP ?=
+MP_OMP_OBJECTS = CapillaryProperties.o GasMixtureEOS.o FluidProperties.o PhaseEquilibrium.o \
+    ThermalProperties.o MultiphaseAqueousChemistry.o MultiphaseThermochemistry.o \
+    MultiphaseReactionKinetics.o MultiphaseFlux.o MultiphaseDiffusion.o MultiphaseResidual.o \
+    EnergyBalance.o MultiphaseJacobian.o SolveMultiphase.o MultiphaseThermalJacobian.o \
+    MultiphaseCellChemistry.o MultiphaseCellReactions.o MultiphaseAqueousKinetics.o \
+    MulticomponentDiffusion.o MultiphaseBoundaryConditions.o AssembleMultiphase.o
+$(MP_OMP_OBJECTS): private override FFLAGS += $(MP_OPENMP)
+
 SOURCEF = \
           crunchtype.F90\
           params.F90\
@@ -766,7 +779,7 @@ include ${PETSC_DIR}/lib/petsc/conf/variables
 include ${PETSC_DIR}/lib/petsc/conf/rules
 
 CrunchMain : ${OBJSF} #chkopts
-	${FLINKER} -o CrunchTope ${OBJSF} ${PETSC_FORTRAN_LIB} ${PETSC_LIB} ${FFLAGS}
+	${FLINKER} -o CrunchTope ${OBJSF} ${PETSC_FORTRAN_LIB} ${PETSC_LIB} ${FFLAGS} $(MP_OPENMP)
 
 # Module prerequisites for the opt-in multiphase-thermal application.
 # Keep legacy module and executable names unchanged.

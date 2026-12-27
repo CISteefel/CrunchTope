@@ -44,7 +44,7 @@ MODULE InitializeMultiphaseChemistry
   USE crunchtype, ONLY: DP,I4B
   USE MultiphaseCellChemistry, ONLY: CellChemistryData,CellChemistryResult,EvaluateCellChemistry,CellChemistryOK
   USE PhaseEquilibrium, ONLY: GasFugacityReferencePa
-  USE SolveMultiphase, ONLY: SolveDenseNewtonStep,DenseNewtonOK
+  USE SolveMultiphase, ONLY: SolveDenseNewtonStep,DenseNewtonOK,DenseNewtonInvalid,DenseNewtonSingular
   USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
   IMPLICIT NONE
   PRIVATE
@@ -96,6 +96,9 @@ MODULE InitializeMultiphaseChemistry
   TYPE, PUBLIC :: InitialChemistryOptions
     INTEGER(I4B) :: MaxIterations=60,MaxBacktracks=35
     REAL(DP) :: Tolerance=1.0E-10_DP,PhaseTolerance=1.0E-8_DP,MaxLogCorrection=2.0_DP
+    ! Bounded, optional pre-Newton improvement of positive total seeds.
+    ! Zero disables both the initial upper bound and the adjustment sweeps.
+    INTEGER(I4B) :: MaxSeedSweeps=80
   END TYPE
 
   TYPE, PUBLIC :: InitialChemistryDiagnostic
@@ -103,9 +106,10 @@ MODULE InitializeMultiphaseChemistry
     INTEGER(I4B) :: KernelError=0,Iterations=0,RejectedTrials=0
     REAL(DP) :: ScaledResidual=HUGE(1.0_DP),LogPressureGap=0.0_DP
     REAL(DP) :: LnBubblePressureRatio=0.0_DP
+    INTEGER(I4B) :: SeedAdjustments=0,ProjectedWaterTrials=0
   END TYPE
 
-  PUBLIC :: MakeLegacyConditionSeed,InitializeCellCondition
+  PUBLIC :: MakeLegacyConditionSeed,InitializeCellCondition,InitializeChemicalCondition
 
 CONTAINS
 
@@ -211,16 +215,70 @@ CONTAINS
     TYPE(CellChemistryData), INTENT(IN) :: a
     TYPE(MultiphaseConditionSeed), INTENT(IN) :: seed
     TYPE(InitialChemistryOptions), INTENT(IN) :: options
+    REAL(DP), INTENT(INOUT) :: x(:)
+    TYPE(InitialChemistryDiagnostic), INTENT(OUT) :: diagnostic
+    INTEGER(I4B), INTENT(OUT) :: ierr
+    CALL SolveInitialCondition(a,seed,options,x,diagnostic,ierr,.FALSE.)
+  END SUBROUTINE InitializeCellCondition
+
+  SUBROUTINE InitializeChemicalCondition(a,seed,options,chemistry,diagnostic,ierr)
+    ! Solve only original geochemical constraints at the specified T.
+    ! No pressure/saturation/phase status or bulk inventory is returned.
+    ! The temporary Newton vector uses the existing layout; physical
+    ! slots are not evaluated by the chemical-only path.
+    TYPE(CellChemistryData), INTENT(IN) :: a
+    TYPE(MultiphaseConditionSeed), INTENT(IN) :: seed
+    TYPE(InitialChemistryOptions), INTENT(IN) :: options
+    TYPE(CellChemistryResult), INTENT(INOUT) :: chemistry
+    TYPE(InitialChemistryDiagnostic), INTENT(OUT) :: diagnostic
+    INTEGER(I4B), INTENT(OUT) :: ierr
+    TYPE(CellChemistryResult) :: work
+    TYPE(MultiphaseConditionSeed) :: localSeed
+    REAL(DP), ALLOCATABLE :: x(:)
+    INTEGER :: ios
+    ierr=InitChemistryInvalid
+    diagnostic%FailedStage='chemical condition seed'
+    IF (.NOT.ALLOCATED(seed%LnPrimaryMolality)) RETURN
+    localSeed=seed
+    localSeed%LiquidPressurePa=1.0E5_DP ! internal layout placeholder, NOT physical pressure
+    localSeed%GasSaturation=0.0_DP
+    localSeed%PressureFromBubble=.FALSE.
+    ALLOCATE(x(SIZE(seed%LnPrimaryMolality)+4),STAT=ios)
+    IF (ios/=0) THEN
+      ierr=InitChemistryAllocationFailure
+      RETURN
+    END IF
+    x=0.0_DP
+    CALL SolveInitialCondition(a,localSeed,options,x,diagnostic,ierr,.TRUE.)
+    IF (ierr/=InitChemistryOK) RETURN
+    CALL EvaluateCellChemistry(a,x,work,ierr,ChemistryOnly=.TRUE.)
+    IF (ierr/=CellChemistryOK) THEN
+      diagnostic%FailedStage=work%FailedKernel
+      diagnostic%KernelError=work%KernelError
+      ierr=InitChemistryKernelFailure
+      RETURN
+    END IF
+    chemistry=work
+    ierr=InitChemistryOK
+  END SUBROUTINE InitializeChemicalCondition
+
+  SUBROUTINE SolveInitialCondition(a,seed,options,x,diagnostic,ierr,chemicalOnly)
+    TYPE(CellChemistryData), INTENT(IN) :: a
+    TYPE(MultiphaseConditionSeed), INTENT(IN) :: seed
+    TYPE(InitialChemistryOptions), INTENT(IN) :: options
     REAL(DP), INTENT(INOUT) :: x(:) ! changed ONLY after all checks pass
+    LOGICAL, INTENT(IN) :: chemicalOnly
     TYPE(InitialChemistryDiagnostic), INTENT(OUT) :: diagnostic
     INTEGER(I4B), INTENT(OUT) :: ierr
     TYPE(CellChemistryResult) :: c,trialState
-    REAL(DP), ALLOCATABLE :: v(:),trial(:),r(:),jr(:,:),rt(:),jt(:,:),step(:),unit(:)
+    REAL(DP), ALLOCATABLE :: v(:),trial(:),r(:),jr(:,:),rt(:),jt(:,:),step(:),unit(:),rowMax(:)
+    LOGICAL, ALLOCATABLE :: adjustTotal(:)
     INTEGER, ALLOCATABLE :: cols(:)
-    INTEGER :: nc,ng,iw,ii,ia,is,it,nfree,i,k,iter,bt,allocError
-    REAL(DP) :: norm,trialNorm,alpha,lnBubble
+    INTEGER :: nc,ng,iw,ii,ia,is,it,nfree,i,k,iter,bt,sweep,allocError
+    REAL(DP) :: norm,trialNorm,alpha,lnBubble,lnTarget,lnRatio,trialLnRatio
+    REAL(DP), PARAMETER :: LnDecade=LOG(10.0_DP)
     INTEGER(I4B) :: status
-    LOGICAL :: accepted
+    LOGICAL :: accepted,adjusted
     ierr=InitChemistryInvalid
     diagnostic%FailedStage='seed, material layout, or constraint input'
     IF (.NOT.ALLOCATED(a%AqStoich) .OR. .NOT.ALLOCATED(a%GasStoich)) RETURN
@@ -244,6 +302,7 @@ CONTAINS
     IF (seed%PressureFromBubble .AND. seed%GasSaturation==0.0_DP) RETURN
     IF (.NOT.ALL(IEEE_IS_FINITE([options%Tolerance,options%PhaseTolerance,options%MaxLogCorrection]))) RETURN
     IF (options%MaxIterations<1 .OR. options%MaxBacktracks<0 .OR. &
+        options%MaxSeedSweeps<0 .OR. &
         options%Tolerance<=0.0_DP .OR. options%Tolerance>=1.0_DP .OR. &
         options%PhaseTolerance<=0.0_DP .OR. options%PhaseTolerance>=1.0_DP .OR. &
         options%MaxLogCorrection<=0.0_DP) RETURN
@@ -263,7 +322,7 @@ CONTAINS
     END IF
     ierr=InitChemistryAllocationFailure
     ALLOCATE(v(it),trial(it),r(nfree),rt(nfree),jr(nfree,nfree),jt(nfree,nfree), &
-        step(nfree),unit(nfree),cols(nfree),STAT=allocError)
+        step(nfree),unit(nfree),rowMax(nfree),cols(nfree),adjustTotal(nc),STAT=allocError)
     IF (allocError/=0) RETURN
     v(:nc)=seed%LnPrimaryMolality
     v(iw)=seed%LiquidPressurePa
@@ -285,14 +344,75 @@ CONTAINS
     END IF
     cols(k+1:k+2)=[ii,ia]
     unit=1.0_DP
+
+    ! For a non-cancelling total, the free primary contributes with
+    ! coefficient +1. It therefore cannot exceed a positive prescribed
+    ! total at equilibrium. Cap grossly oversized working seeds even if the reader
+    ! supplied a generic guess. Do NOT change the captured input table or
+    ! the constraint. In particular, signed totals, solvent/pressure,
+    ! gas, mineral, activity, species and charge rows are not adjusted.
+    adjustTotal=.FALSE.
+    IF (options%MaxSeedSweeps>0 .AND. ALLOCATED(seed%Constraint)) THEN
+      IF (.NOT.ALL(IEEE_IS_FINITE(a%AqStoich))) THEN
+        ierr=InitChemistryInvalid
+        RETURN
+      END IF
+      DO i=1,nc
+        IF (i==iw) CYCLE
+        IF (seed%Constraint(i)%Kind/=InitAqueousTotal) CYCLE
+        IF (seed%Constraint(i)%Target<=0.0_DP) CYCLE
+        IF (ANY(a%AqStoich(:,i)<0.0_DP)) CYCLE
+        adjustTotal(i)=.TRUE.
+        lnTarget=LOG(seed%Constraint(i)%Target)
+        IF (v(i)>lnTarget+LnDecade) THEN
+          v(i)=lnTarget
+          diagnostic%SeedAdjustments=diagnostic%SeedAdjustments+1
+        END IF
+      END DO
+    END IF
     diagnostic%FailedStage='initial constitutive evaluation'
-    CALL EvaluateCellChemistry(a,v,c,status)
+    CALL EvaluateCellChemistry(a,v,c,status,ChemistryOnly=chemicalOnly)
     IF (status/=CellChemistryOK) THEN
       diagnostic%FailedStage=c%FailedKernel
       diagnostic%KernelError=c%KernelError
       ierr=InitChemistryKernelFailure
       RETURN
     END IF
+
+    ! Legacy-style order-of-magnitude corrections before the first LU.
+    ! Re-evaluate mass action after every accepted correction, never
+    ! change an auxiliary or non-total coordinate here. Work in logs to
+    ! avoid overflow in calculated/prescribed concentration ratios.
+    ! Use a tighter factor-of-ten window than the legacy 1e6/1e-7
+    ! window because this solver uses relative component residuals.
+    ! A bounded sweep is only an initial-guess improvement, not a
+    ! convergence test. Unsuccessful trials leave v and c unchanged.
+    IF (ANY(adjustTotal)) THEN
+      DO sweep=1,options%MaxSeedSweeps
+        adjusted=.FALSE.
+        DO i=1,nc
+          IF (.NOT.adjustTotal(i)) CYCLE
+          IF (c%ComponentMolality(i)<=0.0_DP) CYCLE
+          lnTarget=LOG(seed%Constraint(i)%Target)
+          lnRatio=LOG(c%ComponentMolality(i))-lnTarget
+          IF (ABS(lnRatio)<=LnDecade) CYCLE
+          trial=v
+          trial(i)=MIN(v(i)-SIGN(LnDecade,lnRatio),lnTarget)
+          IF (trial(i)==v(i)) CYCLE
+          CALL EvaluateCellChemistry(a,trial,trialState,status,ChemistryOnly=chemicalOnly)
+          IF (status/=CellChemistryOK) CYCLE
+          IF (trialState%ComponentMolality(i)<=0.0_DP) CYCLE
+          trialLnRatio=LOG(trialState%ComponentMolality(i))-lnTarget
+          IF (ABS(trialLnRatio)>=ABS(lnRatio)) CYCLE
+          v=trial
+          c=trialState
+          adjusted=.TRUE.
+          diagnostic%SeedAdjustments=diagnostic%SeedAdjustments+1
+        END DO
+        IF (.NOT.adjusted) EXIT
+      END DO
+    END IF
+
     CALL InitialSystem(a,seed,c,cols,r,jr,status)
     IF (status/=InitChemistryOK) THEN
       ierr=status
@@ -305,7 +425,25 @@ CONTAINS
     DO iter=1,options%MaxIterations
       IF (norm<=options%Tolerance) EXIT
       diagnostic%FailedStage='local chemical linear solve'
-      CALL SolveDenseNewtonStep(jr,r,unit,unit,step,status)
+      ! Convergence continues to use the original, physically scaled
+      ! residual r. Equilibrate the working linear equations separately:
+      ! both the row of J and its RHS receive exactly the same divisor.
+      ! An arbitrary large relative residual must not set the pivot
+      ! threshold for other rows. Do not hide an exactly zero row.
+      rowMax=MAXVAL(ABS(jr),DIM=2)
+      status=DenseNewtonSingular
+      IF (ALL(rowMax>0.0_DP)) THEN
+        status=DenseNewtonInvalid
+        ! The dense reference kernel requires scaled RHS <= 1e100.
+        ! Guard small divisors before dividing, even with FPE traps on.
+        IF (ALL((rowMax>=1.0_DP) .OR. (ABS(r)<=1.0E100_DP*MIN(rowMax,1.0_DP)))) THEN
+          DO k=1,nfree
+            jt(k,:)=jr(k,:)/rowMax(k)
+            rt(k)=r(k)/rowMax(k)
+          END DO
+          CALL SolveDenseNewtonStep(jt,rt,unit,unit,step,status)
+        END IF
+      END IF
       IF (status/=DenseNewtonOK) THEN
         diagnostic%KernelError=status
         ierr=InitChemistryLinearFailure
@@ -317,19 +455,27 @@ CONTAINS
       DO bt=0,options%MaxBacktracks
         trial=v
         trial(cols)=v(cols)+alpha*step
-        ! ln(a_w)<=0 for the current solvent-activity law. Allow a
-        ! sub-roundoff positive value, then project exactly to zero.
-        IF (trial(ia)<=16.0_DP*EPSILON(1.0_DP)) THEN
-          trial(ia)=MIN(trial(ia),0.0_DP)
-          CALL EvaluateCellChemistry(a,trial,trialState,status)
-          IF (status==CellChemistryOK) THEN
-            CALL InitialSystem(a,seed,trialState,cols,rt,jt,status)
-            IF (status==InitChemistryOK) THEN
-              trialNorm=MAXVAL(ABS(rt))
-              IF (trialNorm<=options%Tolerance .OR. trialNorm<(1.0_DP-1.0E-4_DP*alpha)*norm) THEN
-                accepted=.TRUE.
-                EXIT
-              END IF
+        ! Project the trial onto ln(a_w)<=0, rather than rejecting
+        ! every step aimed outwards from ln(a_w)=0. A large correction
+        ! to a mineral-constrained primary can predict a temporary
+        ! increase in solvent activity even from a pure-water seed.
+        ! The other Newton coordinates must still be free to improve.
+        ! This is only a line-search bound: evaluate ALL original
+        ! constraints and the solvent closure at the projected trial.
+        ! Never relax the water residual or accept a clipped final
+        ! activity unless the full original residual converges.
+        IF (trial(ia)>0.0_DP) THEN
+          trial(ia)=0.0_DP
+          diagnostic%ProjectedWaterTrials=diagnostic%ProjectedWaterTrials+1
+        END IF
+        CALL EvaluateCellChemistry(a,trial,trialState,status,ChemistryOnly=chemicalOnly)
+        IF (status==CellChemistryOK) THEN
+          CALL InitialSystem(a,seed,trialState,cols,rt,jt,status)
+          IF (status==InitChemistryOK) THEN
+            trialNorm=MAXVAL(ABS(rt))
+            IF (trialNorm<=options%Tolerance .OR. trialNorm<(1.0_DP-1.0E-4_DP*alpha)*norm) THEN
+              accepted=.TRUE.
+              EXIT
             END IF
           END IF
         END IF
@@ -355,6 +501,13 @@ CONTAINS
       RETURN
     END IF
 
+    IF (chemicalOnly) THEN
+      x=v
+      diagnostic%FailedStage=''
+      diagnostic%KernelError=0
+      ierr=InitChemistryOK
+      RETURN
+    END IF
     diagnostic%FailedStage='gas stability / pressure consistency'
     diagnostic%LnBubblePressureRatio=c%Phase%LnBubblePressureRatio
     diagnostic%LogPressureGap=c%Phase%LogPressureGap
@@ -395,5 +548,5 @@ CONTAINS
     diagnostic%FailedStage=''
     diagnostic%KernelError=0
     ierr=InitChemistryOK
-  END SUBROUTINE InitializeCellCondition
+  END SUBROUTINE SolveInitialCondition
 END MODULE InitializeMultiphaseChemistry

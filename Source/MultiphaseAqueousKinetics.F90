@@ -257,25 +257,28 @@ CONTAINS
     ierr=AqueousKineticsOK
   END SUBROUTINE
 
-  PURE LOGICAL FUNCTION ValidCell(c) RESULT(ok)
+  PURE LOGICAL FUNCTION ValidCell(c,derivatives) RESULT(ok)
     TYPE(CellChemistryResult), INTENT(IN) :: c
+    LOGICAL, INTENT(IN) :: derivatives
     INTEGER :: nc,neq,ns
     ok=.FALSE.
     IF (.NOT.c%Ready) RETURN
     nc=c%Layout%Isothermal%nComponent
     neq=c%Layout%nEquation
     IF (nc<1 .OR. neq<nc) RETURN
-    IF (.NOT.ALLOCATED(c%LnPrimaryActivity) .OR. .NOT.ALLOCATED(c%dLnPrimaryActivity) .OR. &
-        .NOT.ALLOCATED(c%LnSpecies) .OR. .NOT.ALLOCATED(c%dLnSpecies) .OR. &
-        .NOT.ALLOCATED(c%SpeciesMolality) .OR. .NOT.ALLOCATED(c%dSpeciesMolality) .OR. &
-        .NOT.ALLOCATED(c%ComponentMolality) .OR. .NOT.ALLOCATED(c%dComponentMolality) .OR. &
-        .NOT.ALLOCATED(c%Direction) .OR. .NOT.ALLOCATED(c%EnergyDirection)) RETURN
+    IF (.NOT.ALLOCATED(c%LnPrimaryActivity) .OR. .NOT.ALLOCATED(c%LnSpecies) .OR. &
+        .NOT.ALLOCATED(c%SpeciesMolality) .OR. .NOT.ALLOCATED(c%ComponentMolality)) RETURN
     ns=SIZE(c%LnSpecies)
     IF (ns<nc .OR. SIZE(c%LnPrimaryActivity)/=nc .OR. SIZE(c%ComponentMolality)/=nc .OR. &
-        SIZE(c%SpeciesMolality)/=ns .OR. ANY(SHAPE(c%dLnSpecies)/=[ns,neq]) .OR. &
-        ANY(SHAPE(c%dSpeciesMolality)/=[ns,neq]) .OR. ANY(SHAPE(c%dComponentMolality)/=[nc,neq]) .OR. &
-        ANY(SHAPE(c%dLnPrimaryActivity)/=[nc,neq]) .OR. &
-        SIZE(c%Direction)/=neq .OR. SIZE(c%EnergyDirection)/=neq) RETURN
+        SIZE(c%SpeciesMolality)/=ns) RETURN
+    IF (derivatives) THEN
+      IF (.NOT.ALLOCATED(c%dLnPrimaryActivity) .OR. .NOT.ALLOCATED(c%dLnSpecies) .OR. &
+          .NOT.ALLOCATED(c%dSpeciesMolality) .OR. .NOT.ALLOCATED(c%dComponentMolality) .OR. &
+          .NOT.ALLOCATED(c%Direction) .OR. .NOT.ALLOCATED(c%EnergyDirection)) RETURN
+      IF (ANY(SHAPE(c%dLnSpecies)/=[ns,neq]) .OR. ANY(SHAPE(c%dSpeciesMolality)/=[ns,neq]) .OR. &
+          ANY(SHAPE(c%dComponentMolality)/=[nc,neq]) .OR. ANY(SHAPE(c%dLnPrimaryActivity)/=[nc,neq]) .OR. &
+          SIZE(c%Direction)/=neq .OR. SIZE(c%EnergyDirection)/=neq) RETURN
+    END IF
     IF (.NOT.ALL(IEEE_IS_FINITE([c%Flow%Porosity,c%Flow%GasSaturation,c%Flow%WaterBasis,c%Energy%TemperatureK]))) RETURN
     IF (c%Flow%Porosity<=0.0_DP .OR. c%Flow%Porosity>1.0_DP .OR. c%Flow%GasSaturation<0.0_DP .OR. &
         c%Flow%GasSaturation>=1.0_DP .OR. c%Flow%WaterBasis<=0.0_DP .OR. c%Energy%TemperatureK<=0.0_DP) RETURN
@@ -312,21 +315,24 @@ CONTAINS
     ok=.TRUE.
   END FUNCTION
 
-  SUBROUTINE EvaluateAqueousKinetics(a,c,r,ierr)
+  SUBROUTINE EvaluateAqueousKinetics(a,c,r,ierr,BuildDerivatives)
     TYPE(AqueousKineticReaction), INTENT(IN) :: a(:)
     TYPE(CellChemistryResult), INTENT(IN) :: c
     TYPE(AqueousKineticsResult), INTENT(OUT) :: r
     INTEGER(I4B), INTENT(OUT) :: ierr
+    LOGICAL, OPTIONAL, INTENT(IN) :: BuildDerivatives
     INTEGER :: nc,neq,nr,i,k,j,allocError
     REAL(DP) :: T,Sw,W,scale,sgn,logk,k25,kval,act,dlkdT,pr,dPr,dAdOmega,enthalpy
     REAL(DP) :: lk(1),dLk(1),fit(1,5),domega,bulk,dBulk,dScale,dTemp
     REAL(DP), ALLOCATABLE :: dAff(:),dPref(:)
-    LOGICAL :: hasAffinity,monodLaw,arrhenius
+    LOGICAL :: hasAffinity,monodLaw,arrhenius,derivatives
     ierr=AqueousKineticsInvalidInput
     r%FailedKernel='cell chemistry state'
-    IF (.NOT.ValidCell(c)) RETURN
+    derivatives=.TRUE.
+    IF (PRESENT(BuildDerivatives)) derivatives=BuildDerivatives
+    IF (.NOT.ValidCell(c,derivatives)) RETURN
     nc=c%Layout%Isothermal%nComponent
-    neq=c%Layout%nEquation
+    neq=MERGE(c%Layout%nEquation,0,derivatives)
     nr=SIZE(a)
     T=c%Energy%TemperatureK
     Sw=1.0_DP-c%Flow%GasSaturation
@@ -452,7 +458,7 @@ CONTAINS
     ierr=AqueousKineticsOK
   END SUBROUTINE
 
-  SUBROUTINE CombineCellReactionSources(c,m,a,s,ierr)
+  SUBROUTINE CombineCellReactionSources(c,m,a,s,ierr,BuildDerivatives)
     ! Call both evaluators at the SAME trial state. Combine their sources
     ! exactly once and install the corresponding Jacobian derivatives.
     ! Do not call the mineral-only attach routine after this operation.
@@ -462,17 +468,23 @@ CONTAINS
     TYPE(AqueousKineticsResult), INTENT(IN) :: a
     TYPE(CombinedCellReactionSources), INTENT(OUT) :: s
     INTEGER(I4B), INTENT(OUT) :: ierr
+    LOGICAL, OPTIONAL, INTENT(IN) :: BuildDerivatives
+    LOGICAL :: derivatives
     INTEGER :: nc,neq,j,allocError
     ierr=AqueousKineticsInvalidInput
-    IF (.NOT.ValidCell(c) .OR. .NOT.m%Ready .OR. .NOT.a%Ready) RETURN
+    derivatives=.TRUE.
+    IF (PRESENT(BuildDerivatives)) derivatives=BuildDerivatives
+    IF (.NOT.ValidCell(c,derivatives) .OR. .NOT.m%Ready .OR. .NOT.a%Ready) RETURN
     nc=c%Layout%Isothermal%nComponent
-    neq=c%Layout%nEquation
-    IF (.NOT.ALLOCATED(m%Transfer) .OR. .NOT.ALLOCATED(a%Transfer) .OR. &
-        .NOT.ALLOCATED(m%dTransfer) .OR. .NOT.ALLOCATED(a%dTransfer) .OR. &
-        .NOT.ALLOCATED(m%dReactionHeat) .OR. .NOT.ALLOCATED(a%dReactionHeat)) RETURN
-    IF (SIZE(m%Transfer)/=nc .OR. SIZE(a%Transfer)/=nc .OR. &
-        ANY(SHAPE(m%dTransfer)/=[nc,neq]) .OR. ANY(SHAPE(a%dTransfer)/=[nc,neq]) .OR. &
-        SIZE(m%dReactionHeat)/=neq .OR. SIZE(a%dReactionHeat)/=neq) RETURN
+    neq=MERGE(c%Layout%nEquation,0,derivatives)
+    IF (.NOT.ALLOCATED(m%Transfer) .OR. .NOT.ALLOCATED(a%Transfer)) RETURN
+    IF (SIZE(m%Transfer)/=nc .OR. SIZE(a%Transfer)/=nc) RETURN
+    IF (derivatives) THEN
+      IF (.NOT.ALLOCATED(m%dTransfer) .OR. .NOT.ALLOCATED(a%dTransfer) .OR. &
+          .NOT.ALLOCATED(m%dReactionHeat) .OR. .NOT.ALLOCATED(a%dReactionHeat)) RETURN
+      IF (ANY(SHAPE(m%dTransfer)/=[nc,neq]) .OR. ANY(SHAPE(a%dTransfer)/=[nc,neq]) .OR. &
+          SIZE(m%dReactionHeat)/=neq .OR. SIZE(a%dReactionHeat)/=neq) RETURN
+    END IF
     DO j=1,neq
       IF (.NOT.ALLOCATED(c%Direction(j)%dTransfer)) RETURN
       IF (SIZE(c%Direction(j)%dTransfer)/=nc) RETURN
@@ -481,9 +493,11 @@ CONTAINS
     ALLOCATE(s%Transfer(nc),s%dTransfer(nc,neq),s%dReactionHeat(neq),STAT=allocError)
     IF (allocError/=0) RETURN
     s%Transfer=m%Transfer+a%Transfer
-    s%dTransfer=m%dTransfer+a%dTransfer
     s%ReactionHeat=m%ReactionHeat+a%ReactionHeat
-    s%dReactionHeat=m%dReactionHeat+a%dReactionHeat
+    IF (derivatives) THEN
+      s%dTransfer=m%dTransfer+a%dTransfer
+      s%dReactionHeat=m%dReactionHeat+a%dReactionHeat
+    END IF
     ierr=AqueousKineticsInvalidInput
     IF (.NOT.ALL(IEEE_IS_FINITE(s%Transfer)) .OR. .NOT.ALL(IEEE_IS_FINITE(s%dTransfer)) .OR. &
         .NOT.IEEE_IS_FINITE(s%ReactionHeat) .OR. .NOT.ALL(IEEE_IS_FINITE(s%dReactionHeat))) RETURN

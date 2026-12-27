@@ -29,6 +29,7 @@ PROGRAM TestMultiphaseTimeStepper
   TYPE(MultiphaseTimeStatistics) :: stats
   REAL(DP) :: xOld(nd),target(nd),rowScale(nd),colScale(nd),lower(nd),upper(nd),maxCorrection(nd)
   REAL(DP) :: mineralOld,previousMineral,dtSmall,inventoryChange(nc),expectedChange(nc)
+  REAL(DP) :: previousX(nd),limit,expected
   REAL(DP) :: energyChange,expectedEnergy
   INTEGER :: i,j,k,o,off
   INTEGER(I4B) :: ierr
@@ -209,12 +210,14 @@ PROGRAM TestMultiphaseTimeStepper
   state%Graph=graph
   state%Ready=.TRUE.
   options%ResidualTolerance=1.0E-10_DP
-  policy%InitialDtSec=24.0_DP
+  policy%InitialDtSec=30.0_DP
   policy%MaximumDtSec=48.0_DP
   policy%MinimumDtSec=12.0_DP
   policy%FastIterations=8
   policy%SlowIterations=20
   policy%MaxTemperatureChangeK=0.1_DP
+  policy%TTol=0.001_DP
+  policy%TTolMasterComponent=1
   CALL InitializeMultiphaseClock(0.0_DP,policy,clock,ierr)
   CALL require(ierr==TimeStepOK,'initialize clock')
   savedClock=clock
@@ -260,10 +263,12 @@ PROGRAM TestMultiphaseTimeStepper
   policy%MaxTemperatureChangeK=0.0_DP
   CALL advance(dtSec)
   CALL require(ierr==TimeStepOK .AND. stats%ReachedEvent,'first exact output time')
-  CALL require(clock%TimeSec==dtSec .AND. clock%LastDtSec==dtSec,'clip proposed 24 s step to 12 s')
+  CALL require(clock%TimeSec==dtSec .AND. clock%LastDtSec==dtSec,'clip proposed 30 s step to 12 s')
   CALL require(stats%Attempts==1 .AND. clock%AcceptedSteps==1,'one accepted step')
   CALL require(MAXVAL(ABS((state%X-target)/colScale))<1.0E-5_DP,'manufactured target recovered')
-  CALL require(clock%NextDtSec==24.0_DP,'fast Newton increases proposed dt by two')
+  CALL require(clock%NextDtSec==30.0_DP,'fast output clip preserves pre-event proposal')
+  CALL require(ALLOCATED(clock%PreviousX),'first accepted step seeds temporal history')
+  CALL require(ALL(clock%PreviousX==savedState%X) .AND. .NOT.stats%TemporalHistoryUsed,'first step bootstrap')
   CALL require(ALL(state%Old%Mobile==final%Current%Mobile) .AND. ALL(state%Old%Energy==final%Current%Energy), &
        'new inventory committed')
   CALL require(g%Cell(1)%Minerals%Mineral(1)%OldVolumeFraction==final%Minerals(1)%VolumeFraction(1), &
@@ -277,6 +282,7 @@ PROGRAM TestMultiphaseTimeStepper
   old=state%Old
   previousMineral=g%Cell(1)%Minerals%Mineral(1)%OldVolumeFraction
   dtSmall=3.0_DP
+  previousX=state%X
   CALL AssembleMultiphase(g,graph,old,state%X,dtSmall,.FALSE.,r,ierr)
   CALL require(ierr==AssemblyOK,'second step manufacture')
   DO i=1,ncell
@@ -288,6 +294,17 @@ PROGRAM TestMultiphaseTimeStepper
   CALL require(ierr==TimeStepOK .AND. stats%ReachedEvent,'sub-minimum event step')
   CALL require(clock%TimeSec==15.0_DP .AND. clock%LastDtSec==dtSmall,'exact second output time')
   CALL require(clock%AcceptedSteps==2 .AND. clock%NextDtSec>=policy%MinimumDtSec,'step growth remains bounded')
+  CALL require(stats%TemporalHistoryUsed .AND. stats%TemporalDtSec>0.0_DP,'second accepted step estimates curvature')
+  expected=policy%MaximumDtSec
+  DO i=1,ncell
+    o=(i-1)*neq+policy%TTolMasterComponent
+    expected=MIN(expected,TemporalStepLimit(EXP(savedState%X(o)),EXP(previousX(o)),EXP(state%X(o)), &
+         dtSec,dtSmall,policy%TTol,policy%TTolConcentrationFloor,policy%MaximumDtSec))
+  END DO
+  CALL require(ABS(stats%TemporalDtSec-expected)<=1.0E-10_DP*MAX(expected,1.0_DP), &
+       'master molality curvature, minimum over grid cells')
+  CALL require(ALL(clock%PreviousX==previousX),'history advances only after acceptance')
+  CALL require(clock%NextDtSec<=MAX(policy%MinimumDtSec,stats%TemporalDtSec),'curvature limits next step')
   CALL require(g%Cell(1)%Minerals%Mineral(1)%OldVolumeFraction==final%Minerals(1)%VolumeFraction(1), &
        'second mineral inventory committed')
   CALL require(ABS(g%Cell(1)%Minerals%Mineral(1)%OldVolumeFraction-previousMineral)>1.0E-10_DP, &
@@ -298,11 +315,59 @@ PROGRAM TestMultiphaseTimeStepper
   CALL require(g%Cell(1)%Chemistry%Porosity==savedGrid%Cell(1)%Chemistry%Porosity, &
        'porosity unchanged')
 
+  ! Exact curvature of C(t)=1+t**2 at t=0,1,3. Legacy formula uses
+  ! the last two concentrations (2,10) and y''=2.
+  limit=TemporalStepLimit(1.0_DP,2.0_DP,10.0_DP,1.0_DP,2.0_DP,0.001_DP,1.0E-12_DP,20.0_DP)
+  expected=SQRT(2.0_DP*0.8_DP*0.001_DP*12.0_DP/2.0_DP)
+  CALL require(ABS(limit-expected)<1.0E-13_DP,'nonuniform legacy ttol criterion')
+  CALL require(TemporalStepLimit(1.0_DP,2.0_DP,4.0_DP,1.0_DP,2.0_DP,0.001_DP,1.0E-12_DP,20.0_DP)== &
+       20.0_DP,'linear history does not constrain timestep')
+  CALL require(TemporalStepLimit(0.0_DP,0.0_DP,0.0_DP,1.0_DP,2.0_DP,0.001_DP,1.0_DP,20.0_DP)== &
+       20.0_DP,'absent gas does not constrain timestep')
+  limit=TemporalStepLimit(1.0E-30_DP,2.0E-30_DP,1.0E-29_DP,1.0_DP,2.0_DP,0.001_DP,1.0E-12_DP,20.0_DP)
+  CALL require(limit==20.0_DP,'trace component protected by concentration floor')
+  CALL ResetTemporalHistory(clock)
+  CALL require(.NOT.ALLOCATED(clock%PreviousX),'forcing event can reset predictor')
+  CALL testProposal()
   CALL PetscFinalize(petscstatus)
   CALL require(petscstatus==0,'PETSc finalize')
   WRITE(*,'(A)') 'PASS: adaptive retry, rollback, exact output times, conservative accepted inventories and mineral history.'
 
 CONTAINS
+  SUBROUTINE testProposal()
+    TYPE(MultiphaseTimeOptions) :: p
+    TYPE(MultiphaseTimeStatistics) :: st
+    REAL(DP), PARAMETER :: h=1.0E-3_DP
+    p%MinimumDtSec=1.0E-6_DP
+    p%MaximumDtSec=20.0_DP
+    p%GrowthFactor=1.25_DP
+    p%ReductionFactor=0.5_DP
+    st%LastSolve%Newton%Iterations=2
+    st%RejectedAttempts=0
+    st%TemporalHistoryUsed=.FALSE.
+    CALL require(NextStepProposal(p,5.0_DP,5.0_DP,.FALSE.,st)==6.25_DP,'ordinary fast-step growth')
+    CALL require(NextStepProposal(p,5.0_DP,h,.TRUE.,st)==5.0_DP,'tiny reporting clip restores nominal proposal')
+    CALL require(ABS(NextStepProposal(p,5.0_DP,h,.FALSE.,st)-h*p%GrowthFactor)<1.0E-15_DP, &
+         'forcing event retains conservative step growth')
+    CALL require(NextStepProposal(p,5.0_DP,4.9_DP,.TRUE.,st)==4.9_DP*p%GrowthFactor, &
+         'near-nominal event step can grow normally')
+    st%TemporalHistoryUsed=.TRUE.
+    st%TemporalDtSec=0.25_DP
+    CALL require(NextStepProposal(p,5.0_DP,h,.TRUE.,st)==0.25_DP,'ttol overrides restored proposal')
+    st%TemporalHistoryUsed=.FALSE.
+    st%RejectedAttempts=1
+    CALL require(NextStepProposal(p,5.0_DP,h,.TRUE.,st)==h,'retry never restores failed proposal')
+    st%RejectedAttempts=0
+    st%LastSolve%Newton%Iterations=p%SlowIterations
+    CALL require(NextStepProposal(p,5.0_DP,h,.TRUE.,st)==h*p%ReductionFactor, &
+         'slow Newton convergence prevents restoration')
+    st%LastSolve%Newton%Iterations=p%FastIterations+1
+    CALL require(NextStepProposal(p,5.0_DP,h,.TRUE.,st)==h,'moderate solve holds the accepted step')
+    st%LastSolve%Newton%Iterations=2
+    CALL require(NextStepProposal(p,20.0_DP,20.0_DP,.FALSE.,st)==20.0_DP,'maximum timestep cap')
+    WRITE(*,'(A)') 'PASS: output-event timestep recovery, retry/forcing safeguards, temporal and maximum caps.'
+  END SUBROUTINE testProposal
+
   SUBROUTINE advance(event)
     REAL(DP), INTENT(IN) :: event
     CALL AdvanceMultiphaseTimeStep(g,state,clock,event,policy,options,rowScale,colScale, &
@@ -321,6 +386,7 @@ CONTAINS
     CALL require(clock%TimeSec==savedClock%TimeSec .AND. clock%NextDtSec==savedClock%NextDtSec .AND. &
          clock%AcceptedSteps==savedClock%AcceptedSteps .AND. clock%RejectedAttempts==savedClock%RejectedAttempts, &
          'failed step preserves clock')
+    CALL require(.NOT.ALLOCATED(clock%PreviousX),'failed startup does not seed history')
     CALL require(g%Cell(1)%Minerals%Mineral(1)%OldVolumeFraction==mineralOld,'failed step preserves mineral')
   END SUBROUTINE
 

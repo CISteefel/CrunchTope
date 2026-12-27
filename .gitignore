@@ -14,3 +14,16 @@ CrunchTopeInputs
 # ignore visual studio output files
 x64
 .vs
+/Source/*.o
+
+/Source/*.mod
+
+/Source/*.smod
+
+/Source/*.gnu.vec
+
+/Source/*.ifx.optrpt
+
+/Source/CrunchTope
+
+/Source/Makefile

@@ -47,7 +47,8 @@ MODULE MultiphaseRestart
   USE MultiphaseAssembly, ONLY: MultiphaseGrid
   USE MultiphaseCellChemistry, ONLY: CellChemistryResult,EvaluateCellChemistry,CellChemistryOK
   USE MultiphaseBoundaryConditions, ONLY: PrescribedMultiphaseBoundary,PhaseBoundaryFeed, &
-       EvaluateMultiphaseBoundary,BoundaryOK
+       EvaluateMultiphaseBoundary,BoundaryOK,PhasePressureBoundary
+  USE MultiphaseFlux, ONLY: DarcyFaceGeometry
   USE InitializeMultiphase, ONLY: MultiphaseInitialState
   USE MultiphaseTimeStepper, ONLY: MultiphaseClock
   USE MultiphaseDriver, ONLY: MultiphaseBalance
@@ -60,6 +61,13 @@ MODULE MultiphaseRestart
   ! stable identity of the full input/database/material/kinetic model.
   ! Topology, basic geometry, component basis and mineral order are checked.
   ! No PETSc handles or derived trial-state caches are serialized.
+  ! Version 2 stores fixed exterior constitutive data (NOT trial caches)
+  ! and independent phase-pressure controls. Version 1 can still be read
+  ! for grids without those controls. The rebuilt immutable model must
+  ! retain the same transport options and thermodynamic reference data.
+  ! Version 3 adds the preceding accepted primary vector when a temporal
+  ! controller is active. Version 2 remains writable without that history;
+  ! both earlier formats remain readable and bootstrap curvature control.
   ! Dynamic forcing, accepted inventories, mineral amounts and clock
   ! ARE serialized. Future forcing/output schedules remain caller-owned.
   ! Use unique filenames: STATUS='NEW' never replaces a good checkpoint.
@@ -69,7 +77,7 @@ MODULE MultiphaseRestart
   INTEGER(I4B), PARAMETER, PUBLIC :: MPRestartOK=0,MPRestartInvalid=1,MPRestartIO=2, &
        MPRestartCorrupt=3,MPRestartMismatch=4,MPRestartAllocation=5
   CHARACTER(*), PARAMETER :: Magic='CRUNCHFLOW_MULTIPHASE_RESTART',EndMagic='CF_MP_COMPLETE'
-  INTEGER(I4B), PARAMETER :: FormatVersion=1
+  INTEGER(I4B), PARAMETER :: FormatVersion=3,BoundaryFormatVersion=2,OldFormatVersion=1
   INTEGER(INT64), PARAMETER :: ModPrime=2147483647_INT64
   INTEGER, PARAMETER :: IdentityLength=128
   REAL(DP), PARAMETER :: MatchTolerance=2.0E-12_DP
@@ -161,6 +169,12 @@ CONTAINS
         .NOT.ALLOCATED(g%Cell(1)%Chemistry%SpeciesWeight)) RETURN
     DO i=1,n
       IF (.NOT.ALLOCATED(g%Cell(i)%Minerals%Mineral)) RETURN
+      IF (.NOT.ALLOCATED(g%Cell(i)%Chemistry%AqStoich) .OR. &
+          .NOT.ALLOCATED(g%Cell(i)%Chemistry%GasStoich) .OR. &
+          .NOT.ALLOCATED(g%Cell(i)%Chemistry%SpeciesWeight)) RETURN
+      IF (ANY(SHAPE(g%Cell(i)%Chemistry%AqStoich)/=SHAPE(g%Cell(1)%Chemistry%AqStoich)) .OR. &
+          ANY(SHAPE(g%Cell(i)%Chemistry%GasStoich)/=SHAPE(g%Cell(1)%Chemistry%GasStoich)) .OR. &
+          SIZE(g%Cell(i)%Chemistry%SpeciesWeight)/=SIZE(g%Cell(1)%Chemistry%SpeciesWeight)) RETURN
     END DO
     nr=NumberReservoirs(g)
     DO i=1,nr
@@ -223,6 +237,76 @@ CONTAINS
     ok=.TRUE.
   END FUNCTION
 
+  PURE LOGICAL FUNCTION HasNewControls(b) RESULT(ok)
+    TYPE(PrescribedMultiphaseBoundary), INTENT(IN) :: b
+    ok=b%LiquidPressure%PressurePa/=0.0_DP .OR. b%GasPressure%PressurePa/=0.0_DP .OR. &
+       b%LiquidPressure%OutflowOnly .OR. b%GasPressure%OutflowOnly .OR. &
+       ALLOCATED(b%LiquidDiffusionState) .OR. ALLOCATED(b%GasDiffusionState)
+  END FUNCTION
+
+  LOGICAL FUNCTION OldFormatCompatible(g) RESULT(ok)
+    TYPE(MultiphaseGrid), INTENT(IN) :: g
+    INTEGER :: i,j
+    ok=.FALSE.
+    DO i=1,SIZE(g%Cell)
+      IF (.NOT.ALLOCATED(g%Cell(i)%Boundary)) CYCLE
+      DO j=1,SIZE(g%Cell(i)%Boundary)
+        IF (HasNewControls(g%Cell(i)%Boundary(j))) RETURN
+      END DO
+    END DO
+    ok=.TRUE.
+  END FUNCTION
+
+  PURE LOGICAL FUNCTION ValidPressure(p) RESULT(ok)
+    TYPE(PhasePressureBoundary), INTENT(IN) :: p
+    ok=Finite([p%PressurePa,p%Donor%PressureAbsPa,p%Donor%RelativePermeability, &
+         p%Donor%Fluid%MassDensity,p%Donor%Fluid%DynamicViscosity,p%Donor%Fluid%IsothermalCompressibility])
+    IF (.NOT.ok) RETURN
+    ok=p%PressurePa>=0.0_DP
+  END FUNCTION
+
+  PURE LOGICAL FUNCTION ValidFixedDiffusion(c,nc,ns,ng,gas) RESULT(ok)
+    TYPE(CellChemistryResult), INTENT(IN) :: c
+    INTEGER, INTENT(IN) :: nc,ns,ng
+    LOGICAL, INTENT(IN) :: gas
+    ok=.FALSE.
+    IF (.NOT.c%Ready) RETURN
+    IF (.NOT.ALLOCATED(c%Flow%LiquidDiffusionCoordinate) .OR. .NOT.ALLOCATED(c%Flow%GasMoleFraction) .OR. &
+        .NOT.ALLOCATED(c%SpeciesMolality) .OR. .NOT.ALLOCATED(c%LnGamma) .OR. .NOT.ALLOCATED(c%Direction)) RETURN
+    IF (SIZE(c%Flow%LiquidDiffusionCoordinate)/=nc .OR. SIZE(c%Flow%GasMoleFraction)/=ng .OR. &
+        SIZE(c%SpeciesMolality)/=nc+ns .OR. SIZE(c%LnGamma)/=nc+ns) RETURN
+    IF (.NOT.Finite(c%Flow%LiquidDiffusionCoordinate) .OR. .NOT.Finite(c%Flow%GasMoleFraction) .OR. &
+        .NOT.Finite(c%SpeciesMolality) .OR. .NOT.Finite(c%LnGamma)) RETURN
+    IF (.NOT.Finite([c%Flow%Porosity,c%Flow%GasSaturation,c%Flow%WaterBasis,c%Flow%GasMolarDensity, &
+         c%Flow%DispersionLiquid,c%Flow%DispersionGas,c%Flow%Gas%PressureAbsPa,c%Energy%TemperatureK])) RETURN
+    IF (c%Flow%Porosity<0.0_DP .OR. c%Flow%Porosity>1.0_DP .OR. &
+        c%Flow%GasSaturation<0.0_DP .OR. c%Flow%GasSaturation>=1.0_DP) RETURN
+    IF (gas .AND. c%Flow%GasSaturation<=0.0_DP) RETURN
+    IF (MIN(c%Flow%WaterBasis,c%Flow%GasMolarDensity,c%Flow%Gas%PressureAbsPa,c%Energy%TemperatureK)<=0.0_DP) RETURN
+    IF (MIN(c%Flow%DispersionLiquid,c%Flow%DispersionGas)<0.0_DP) RETURN
+    IF (ANY(c%SpeciesMolality<0.0_DP) .OR. ANY(c%Flow%GasMoleFraction<0.0_DP)) RETURN
+    IF (ABS(SUM(c%Flow%GasMoleFraction)-1.0_DP)>1.0E-10_DP) RETURN
+    ok=.TRUE.
+  END FUNCTION
+
+  PURE LOGICAL FUNCTION ValidBoundaryRecord(b,nc,ns,ng) RESULT(ok)
+    TYPE(PrescribedMultiphaseBoundary), INTENT(IN) :: b
+    INTEGER, INTENT(IN) :: nc,ns,ng
+    ok=.FALSE.
+    IF (.NOT.ValidSavedFeed(b%LiquidFeed,nc) .OR. .NOT.ValidSavedFeed(b%GasFeed,nc)) RETURN
+    IF (.NOT.ValidPressure(b%LiquidPressure) .OR. .NOT.ValidPressure(b%GasPressure)) RETURN
+    IF (.NOT.Finite([b%PressureNormalK,b%PressureGeometry%Area,b%PressureGeometry%LeftDistance, &
+         b%PressureGeometry%RightDistance,b%PressureGeometry%GravityNormal,b%DiffusionGeometry%Area, &
+         b%DiffusionGeometry%LeftDistance,b%DiffusionGeometry%RightDistance,b%DiffusionGeometry%GravityNormal])) RETURN
+    IF (ALLOCATED(b%LiquidDiffusionState)) THEN
+      IF (.NOT.ValidFixedDiffusion(b%LiquidDiffusionState,nc,ns,ng,.FALSE.)) RETURN
+    END IF
+    IF (ALLOCATED(b%GasDiffusionState)) THEN
+      IF (.NOT.ValidFixedDiffusion(b%GasDiffusionState,nc,ns,ng,.TRUE.)) RETURN
+    END IF
+    ok=.TRUE.
+  END FUNCTION
+
   LOGICAL FUNCTION ValidPayload(g,state,p) RESULT(ok)
     TYPE(MultiphaseGrid), INTENT(IN) :: g
     TYPE(MultiphaseInitialState), INTENT(IN) :: state
@@ -242,6 +326,12 @@ CONTAINS
     IF (p%Clock%TimeSec<0.0_DP .OR. p%Clock%TimeSec>1.0E100_DP .OR. p%Clock%NextDtSec<=0.0_DP .OR. &
         p%Clock%NextDtSec>1.0E100_DP .OR. p%Clock%LastDtSec<0.0_DP .OR. p%Clock%LastDtSec>p%Clock%TimeSec) RETURN
     IF (p%Clock%AcceptedSteps<0 .OR. p%Clock%RejectedAttempts<0) RETURN
+    IF (ALLOCATED(p%Clock%PreviousX)) THEN
+      IF (SIZE(p%Clock%PreviousX)/=SIZE(p%X)) RETURN
+      IF (p%Clock%AcceptedSteps<1 .OR. p%Clock%LastDtSec<=0.0_DP) RETURN
+      IF (.NOT.Finite(p%Clock%PreviousX)) RETURN
+      IF (ANY(ABS(p%Clock%PreviousX)>1.0E100_DP)) RETURN
+    END IF
     IF (p%History%TimeSec/=p%Clock%TimeSec .OR. .NOT.ValidBalance(p%History%Balance,nc)) RETURN
     IF (.NOT.Finite(p%X)) RETURN
     IF (ANY(ABS(p%X)>1.0E100_DP)) RETURN
@@ -265,9 +355,13 @@ CONTAINS
       IF (.NOT.Matching([c%EnergyDensity],[p%Energy(i)])) RETURN
       IF (ALLOCATED(p%Cell(i)%Boundary)) THEN
         DO j=1,SIZE(p%Cell(i)%Boundary)
-          IF (.NOT.ValidSavedFeed(p%Cell(i)%Boundary(j)%LiquidFeed,nc) .OR. &
-              .NOT.ValidSavedFeed(p%Cell(i)%Boundary(j)%GasFeed,nc)) RETURN
-          CALL EvaluateMultiphaseBoundary(p%Cell(i)%Boundary(j),c,.FALSE.,rate,power,dr,dh,code)
+          IF (.NOT.ValidBoundaryRecord(p%Cell(i)%Boundary(j),nc,SIZE(g%Cell(i)%Chemistry%AqStoich,1), &
+               SIZE(g%Cell(i)%Chemistry%GasStoich,1))) RETURN
+          ! Exercise both residual and analytical boundary Jacobian on the
+          ! saved accepted cell. This also validates pressure donor states
+          ! and the compact, fixed exterior diffusion representation.
+          CALL EvaluateMultiphaseBoundary(p%Cell(i)%Boundary(j),c,.TRUE.,rate,power,dr,dh,code, &
+               g%Cell(i)%Chemistry,g%Diffusion,g%LiquidDiffusionHRef,g%LiquidDiffusionCp,g%LiquidDiffusionTRef)
           IF (code/=BoundaryOK) RETURN
         END DO
       END IF
@@ -282,13 +376,14 @@ CONTAINS
     ok=.TRUE.
   END FUNCTION
 
-  SUBROUTINE TransferHeader(u,reading,g,state,id,ierr)
+  SUBROUTINE TransferHeader(u,reading,g,state,id,format,ierr)
     INTEGER, INTENT(IN) :: u
     LOGICAL, INTENT(IN) :: reading
     TYPE(MultiphaseGrid), INTENT(IN) :: g
     TYPE(MultiphaseInitialState), INTENT(IN) :: state
     CHARACTER(*), INTENT(IN) :: id
     INTEGER(I4B), INTENT(OUT) :: ierr
+    INTEGER(I4B), INTENT(INOUT) :: format
     INTEGER(I4B) :: header(12),h(12),version,face(3),count
     INTEGER :: i,j,ios,nc,ns,ng,stat
     REAL(DP) :: v(6),expected(6),mv
@@ -306,10 +401,14 @@ CONTAINS
     identity=id
     ierr=MPRestartIO
     IF (reading) THEN
-      READ(u,POS=1_INT64,IOSTAT=ios) token,version,saved,h
+      READ(u,POS=1_INT64,IOSTAT=ios) token,format,saved,h
       IF (ios/=0) RETURN
       ierr=MPRestartMismatch
-      IF (token/=Magic .OR. version/=FormatVersion .OR. saved/=identity .OR. ANY(h/=header)) RETURN
+      IF (token/=Magic .OR. saved/=identity .OR. ANY(h/=header)) RETURN
+      IF (format/=FormatVersion .AND. format/=BoundaryFormatVersion .AND. format/=OldFormatVersion) RETURN
+      IF (format==OldFormatVersion) THEN
+        IF (.NOT.OldFormatCompatible(g)) RETURN
+      END IF
       ierr=MPRestartAllocation
       ALLOCATE(aq(ns,nc),gas(ng,nc),mw(SIZE(g%Cell(1)%Chemistry%SpeciesWeight)),STAT=stat)
       IF (stat/=0) RETURN
@@ -320,7 +419,7 @@ CONTAINS
       IF (ANY(aq/=g%Cell(1)%Chemistry%AqStoich) .OR. ANY(gas/=g%Cell(1)%Chemistry%GasStoich) .OR. &
            ANY(mw/=g%Cell(1)%Chemistry%SpeciesWeight)) RETURN
     ELSE
-      WRITE(u,IOSTAT=ios) Magic,FormatVersion,identity,header
+      WRITE(u,IOSTAT=ios) Magic,format,identity,header
       IF (ios/=0) RETURN
       WRITE(u,IOSTAT=ios) g%Cell(1)%Chemistry%AqStoich,g%Cell(1)%Chemistry%GasStoich,g%Cell(1)%Chemistry%SpeciesWeight
       IF (ios/=0) RETURN
@@ -418,8 +517,85 @@ CONTAINS
     CALL TransferOptionalVector(u,reading,nc,f%Component,ios)
   END SUBROUTINE
 
-  SUBROUTINE TransferBoundary(u,reading,nc,b,ios)
-    INTEGER, INTENT(IN) :: u,nc
+  SUBROUTINE TransferGeometry(u,reading,geom,ios)
+    INTEGER, INTENT(IN) :: u
+    LOGICAL, INTENT(IN) :: reading
+    TYPE(DarcyFaceGeometry), INTENT(INOUT) :: geom
+    INTEGER, INTENT(OUT) :: ios
+    IF (reading) THEN
+      READ(u,IOSTAT=ios) geom%Area,geom%LeftDistance,geom%RightDistance,geom%GravityNormal
+    ELSE
+      WRITE(u,IOSTAT=ios) geom%Area,geom%LeftDistance,geom%RightDistance,geom%GravityNormal
+    END IF
+  END SUBROUTINE
+
+  SUBROUTINE TransferPressure(u,reading,p,ios)
+    INTEGER, INTENT(IN) :: u
+    LOGICAL, INTENT(IN) :: reading
+    TYPE(PhasePressureBoundary), INTENT(INOUT) :: p
+    INTEGER, INTENT(OUT) :: ios
+    INTEGER(I4B) :: flag
+    ASSOCIATE(d=>p%Donor)
+      IF (reading) THEN
+        READ(u,IOSTAT=ios) p%PressurePa,flag,d%PressureAbsPa,d%RelativePermeability, &
+             d%Fluid%MassDensity,d%Fluid%DynamicViscosity,d%Fluid%IsothermalCompressibility
+        IF (ios/=0) RETURN
+        IF (flag/=0 .AND. flag/=1) THEN
+          ios=1
+          RETURN
+        END IF
+        p%OutflowOnly=flag==1
+      ELSE
+        flag=MERGE(1_I4B,0_I4B,p%OutflowOnly)
+        WRITE(u,IOSTAT=ios) p%PressurePa,flag,d%PressureAbsPa,d%RelativePermeability, &
+             d%Fluid%MassDensity,d%Fluid%DynamicViscosity,d%Fluid%IsothermalCompressibility
+      END IF
+    END ASSOCIATE
+  END SUBROUTINE
+
+  SUBROUTINE TransferFixedDiffusion(u,reading,nc,ns,ng,c,ios)
+    INTEGER, INTENT(IN) :: u,nc,ns,ng
+    LOGICAL, INTENT(IN) :: reading
+    TYPE(CellChemistryResult), ALLOCATABLE, INTENT(INOUT) :: c
+    INTEGER, INTENT(OUT) :: ios
+    INTEGER(I4B) :: flag
+    ! The exterior is held fixed at the physical face. Save only the
+    ! actual constitutive coordinates consumed by AddDiffusivePhase and
+    ! the species-diffusion kernel, never the large derivative arrays.
+    ! A restored c is a FROZEN BOUNDARY snapshot, not a full cell result.
+    ! Direction(0) expresses that no exterior Newton unknown exists.
+    ! If future kernels need new exterior coordinates, bump the format.
+    IF (reading) THEN
+      READ(u,IOSTAT=ios) flag
+      IF (ios/=0) RETURN
+      IF (flag==0) RETURN
+      IF (flag/=1) THEN
+        ios=1
+        RETURN
+      END IF
+      ALLOCATE(c,STAT=ios)
+      IF (ios/=0) RETURN
+      ALLOCATE(c%Flow%LiquidDiffusionCoordinate(nc),c%Flow%GasMoleFraction(ng), &
+           c%SpeciesMolality(nc+ns),c%LnGamma(nc+ns),c%Direction(0),STAT=ios)
+      IF (ios/=0) RETURN
+      READ(u,IOSTAT=ios) c%Flow%Porosity,c%Flow%GasSaturation,c%Flow%WaterBasis,c%Flow%GasMolarDensity, &
+           c%Flow%DispersionLiquid,c%Flow%DispersionGas,c%Flow%Gas%PressureAbsPa,c%Energy%TemperatureK, &
+           c%Flow%LiquidDiffusionCoordinate,c%Flow%GasMoleFraction,c%SpeciesMolality,c%LnGamma
+      IF (ios/=0) RETURN
+      c%Ready=.TRUE.
+    ELSE
+      flag=MERGE(1_I4B,0_I4B,ALLOCATED(c))
+      WRITE(u,IOSTAT=ios) flag
+      IF (ios/=0 .OR. flag==0) RETURN
+      WRITE(u,IOSTAT=ios) c%Flow%Porosity,c%Flow%GasSaturation,c%Flow%WaterBasis,c%Flow%GasMolarDensity, &
+           c%Flow%DispersionLiquid,c%Flow%DispersionGas,c%Flow%Gas%PressureAbsPa,c%Energy%TemperatureK, &
+           c%Flow%LiquidDiffusionCoordinate,c%Flow%GasMoleFraction,c%SpeciesMolality,c%LnGamma
+    END IF
+  END SUBROUTINE
+
+  SUBROUTINE TransferBoundary(u,reading,nc,ns,ng,format,b,ios)
+    INTEGER, INTENT(IN) :: u,nc,ns,ng
+    INTEGER(I4B), INTENT(IN) :: format
     LOGICAL, INTENT(IN) :: reading
     TYPE(PrescribedMultiphaseBoundary), INTENT(INOUT) :: b
     INTEGER, INTENT(OUT) :: ios
@@ -440,10 +616,29 @@ CONTAINS
     CALL TransferFeed(u,reading,nc,b%LiquidFeed,ios)
     IF (ios/=0) RETURN
     CALL TransferFeed(u,reading,nc,b%GasFeed,ios)
+    IF (ios/=0 .OR. format==OldFormatVersion) RETURN
+    CALL TransferPressure(u,reading,b%LiquidPressure,ios)
+    IF (ios/=0) RETURN
+    CALL TransferPressure(u,reading,b%GasPressure,ios)
+    IF (ios/=0) RETURN
+    CALL TransferGeometry(u,reading,b%PressureGeometry,ios)
+    IF (ios/=0) RETURN
+    CALL TransferGeometry(u,reading,b%DiffusionGeometry,ios)
+    IF (ios/=0) RETURN
+    IF (reading) THEN
+      READ(u,IOSTAT=ios) b%PressureNormalK
+    ELSE
+      WRITE(u,IOSTAT=ios) b%PressureNormalK
+    END IF
+    IF (ios/=0) RETURN
+    CALL TransferFixedDiffusion(u,reading,nc,ns,ng,b%LiquidDiffusionState,ios)
+    IF (ios/=0) RETURN
+    CALL TransferFixedDiffusion(u,reading,nc,ns,ng,b%GasDiffusionState,ios)
   END SUBROUTINE
 
-  SUBROUTINE TransferPayload(u,reading,nc,p,ios)
-    INTEGER, INTENT(IN) :: u,nc
+  SUBROUTINE TransferPayload(u,reading,nc,ns,ng,format,p,ios)
+    INTEGER, INTENT(IN) :: u,nc,ns,ng
+    INTEGER(I4B), INTENT(IN) :: format
     LOGICAL, INTENT(IN) :: reading
     TYPE(RestartPayload), INTENT(INOUT) :: p
     INTEGER, INTENT(OUT) :: ios
@@ -491,7 +686,7 @@ CONTAINS
           IF (n==-1) CYCLE
         END IF
         DO j=1,n
-          CALL TransferBoundary(u,reading,nc,c%Boundary(j),ios)
+          CALL TransferBoundary(u,reading,nc,ns,ng,format,c%Boundary(j),ios)
           IF (ios/=0) RETURN
         END DO
       END ASSOCIATE
@@ -510,6 +705,17 @@ CONTAINS
              b%Defect,b%Scale,b%RelativeDefect,p%History%AbsoluteStorage
       END IF
     END ASSOCIATE
+    IF (ios/=0) RETURN
+    ! Appended only in format 3; format 1/2 payloads are unchanged.
+    IF (format==FormatVersion) THEN
+      IF (reading) THEN
+        ALLOCATE(p%Clock%PreviousX(SIZE(p%X)),STAT=ios)
+        IF (ios/=0) RETURN
+        READ(u,IOSTAT=ios) p%Clock%PreviousX
+      ELSE
+        WRITE(u,IOSTAT=ios) p%Clock%PreviousX
+      END IF
+    END IF
   END SUBROUTINE
 
   SUBROUTINE Checksum(u,count,h,ios)
@@ -544,12 +750,15 @@ CONTAINS
     TYPE(MultiphaseBalance), INTENT(IN) :: balance
     INTEGER(I4B), INTENT(OUT) :: ierr
     TYPE(RestartPayload) :: p
-    INTEGER :: u,ios,cs,i,nc
+    INTEGER :: u,ios,cs,i,nc,ns,ng
+    INTEGER(I4B) :: format
     INTEGER(INT64) :: endPos,h
     REAL(DP), ALLOCATABLE :: total(:)
     ierr=MPRestartInvalid
     IF (LEN_TRIM(path)==0 .OR. .NOT.ValidModel(g,state,id)) RETURN
     nc=state%Graph%Layout%Isothermal%nComponent
+    ns=SIZE(g%Cell(1)%Chemistry%AqStoich,1)
+    ng=SIZE(g%Cell(1)%Chemistry%GasStoich,1)
     IF (.NOT.ValidBalance(balance,nc)) RETURN
     CALL InitPayload(g,state,p,ierr)
     IF (ierr/=MPRestartOK) RETURN
@@ -587,10 +796,12 @@ CONTAINS
     ierr=MPRestartIO
     OPEN(NEWUNIT=u,FILE=path,STATUS='NEW',ACCESS='STREAM',FORM='UNFORMATTED',ACTION='READWRITE',IOSTAT=ios)
     IF (ios/=0) RETURN
-    CALL TransferHeader(u,.FALSE.,g,state,id,ierr)
+    format=BoundaryFormatVersion
+    IF (ALLOCATED(p%Clock%PreviousX)) format=FormatVersion
+    CALL TransferHeader(u,.FALSE.,g,state,id,format,ierr)
     IF (ierr/=MPRestartOK) GOTO 900
     ierr=MPRestartIO
-    CALL TransferPayload(u,.FALSE.,nc,p,ios)
+    CALL TransferPayload(u,.FALSE.,nc,ns,ng,format,p,ios)
     IF (ios/=0) GOTO 900
     INQUIRE(UNIT=u,POS=endPos,IOSTAT=ios)
     IF (ios/=0) GOTO 900
@@ -614,12 +825,15 @@ CONTAINS
     TYPE(MultiphaseRestartHistory), INTENT(INOUT) :: history
     INTEGER(I4B), INTENT(OUT) :: ierr
     TYPE(RestartPayload) :: p
-    INTEGER :: u,ios,cs,i,nc
+    INTEGER :: u,ios,cs,i,nc,ns,ng
+    INTEGER(I4B) :: format
     INTEGER(INT64) :: length,endPos,h,savedHash,actualPos
     CHARACTER(LEN(EndMagic)) :: trailer
     ierr=MPRestartInvalid
     IF (LEN_TRIM(path)==0 .OR. .NOT.ValidModel(g,state,id)) RETURN
     nc=state%Graph%Layout%Isothermal%nComponent
+    ns=SIZE(g%Cell(1)%Chemistry%AqStoich,1)
+    ng=SIZE(g%Cell(1)%Chemistry%GasStoich,1)
     ierr=MPRestartIO
     OPEN(NEWUNIT=u,FILE=path,STATUS='OLD',ACCESS='STREAM',FORM='UNFORMATTED',ACTION='READ',IOSTAT=ios)
     IF (ios/=0) RETURN
@@ -634,12 +848,13 @@ CONTAINS
     CALL Checksum(u,endPos-1_INT64,h,ios)
     IF (ios/=0 .OR. h/=savedHash) GOTO 900
     ! TransferHeader explicitly resets the stream to POS=1 after checksum verification.
-    CALL TransferHeader(u,.TRUE.,g,state,id,ierr)
+    format=0
+    CALL TransferHeader(u,.TRUE.,g,state,id,format,ierr)
     IF (ierr/=MPRestartOK) GOTO 900
     CALL InitPayload(g,state,p,ierr)
     IF (ierr/=MPRestartOK) GOTO 900
     ierr=MPRestartCorrupt
-    CALL TransferPayload(u,.TRUE.,nc,p,ios)
+    CALL TransferPayload(u,.TRUE.,nc,ns,ng,format,p,ios)
     IF (ios/=0) GOTO 900
     INQUIRE(UNIT=u,POS=actualPos,IOSTAT=ios)
     IF (ios/=0) GOTO 900

@@ -88,8 +88,8 @@ MODULE MultiphaseCellChemistry
   ! Do not use as a complete reactive solver until that adapter is wired.
   ! Reference thermal/flow laws and database fits need physical calibration.
   ! All SI phase and bulk units match the already-tested kernels.
-  ! Allocation per call is intentional for verification; reuse workspace
-  ! and avoid copying data arrays per cell before performance integration.
+  ! The default path returns a fresh result. The assembly workspace can
+  ! retain allocated storage for repeated evaluations of the same dimensions.
 
   INTEGER(I4B), PARAMETER, PUBLIC :: CellChemistryOK=0,CellChemistryInvalidInput=1
   INTEGER(I4B), PARAMETER, PUBLIC :: CellChemistryAllocationFailure=2,CellChemistryKernelFailure=3
@@ -128,7 +128,7 @@ MODULE MultiphaseCellChemistry
   END TYPE
 
   TYPE, PUBLIC :: CellChemistryResult
-    LOGICAL :: Ready=.FALSE.
+    LOGICAL :: Ready=.FALSE.,ChemicalReady=.FALSE.
     CHARACTER(48) :: FailedKernel=''
     INTEGER(I4B) :: KernelError=0
     TYPE(MultiphaseThermalLayout) :: Layout
@@ -215,8 +215,9 @@ CONTAINS
     ierr=CellChemistryOK
   END SUBROUTINE
 
-  PURE LOGICAL FUNCTION ValidData(A) RESULT(ok)
+  PURE LOGICAL FUNCTION ValidData(A,chemicalOnly) RESULT(ok)
     TYPE(CellChemistryData), INTENT(IN) :: A
+    LOGICAL, INTENT(IN) :: chemicalOnly
     INTEGER :: nc,ns,ng,n,iw
     ok=.FALSE.
     IF (.NOT.ALLOCATED(A%AqStoich) .OR. .NOT.ALLOCATED(A%GasStoich)) RETURN
@@ -237,6 +238,11 @@ CONTAINS
     IF (.NOT.ALL(IEEE_IS_FINITE(A%SaltWeight))) RETURN
     IF (ANY(A%SaltWeight<0.0_DP) .OR. A%WaterSoluteMask(iw) .OR. A%SaltWeight(iw)/=0.0_DP .OR. &
         A%Charge(iw)/=0.0_DP) RETURN
+    ! The condition solve needs no physical gas, rock or liquid transport data.
+    IF (chemicalOnly) THEN
+      ok=.TRUE.
+      RETURN
+    END IF
     IF (.NOT.ALLOCATED(A%GasMW) .OR. .NOT.ALLOCATED(A%GasViscosityRef) .OR. &
         .NOT.ALLOCATED(A%GasViscosityExponent) .OR. .NOT.ALLOCATED(A%GasEnthalpyRef) .OR. &
         .NOT.ALLOCATED(A%GasCp) .OR. .NOT.ALLOCATED(A%GasConductivity)) RETURN
@@ -249,12 +255,29 @@ CONTAINS
     ok=.TRUE.
   END FUNCTION
 
-  SUBROUTINE EvaluateCellChemistry(A,X,C,ierr)
+  SUBROUTINE ClearCellChemistryResult(C)
+    ! INTENT(OUT) deallocates allocatable members and restores default
+    ! initialization recursively. No numerical state survives this reset.
+    TYPE(CellChemistryResult), INTENT(OUT) :: C
+  END SUBROUTINE
+
+  SUBROUTINE EvaluateCellChemistry(A,X,C,ierr,ChemistryOnly,BuildDerivatives,UseStructuredDirections,ReuseStorage)
     TYPE(CellChemistryData), INTENT(IN) :: A
     REAL(DP), INTENT(IN) :: X(:)
-    TYPE(CellChemistryResult), INTENT(OUT) :: C
+    TYPE(CellChemistryResult), INTENT(INOUT) :: C
     INTEGER(I4B), INTENT(OUT) :: ierr
-    INTEGER :: nc,ns,ng,n,neq,iw,ii,ia,is,it,j,allocError
+    LOGICAL, OPTIONAL, INTENT(IN) :: ChemistryOnly
+    ! Value-only mode retains every physical/chemical state value; derivative
+    ! arrays have zero columns. All existing callers default to derivatives.
+    LOGICAL, OPTIONAL, INTENT(IN) :: BuildDerivatives
+    ! The optional reference path is for direct analytical-Jacobian regression.
+    LOGICAL, OPTIONAL, INTENT(IN) :: UseStructuredDirections
+    ! Only pass TRUE for a result previously produced by this evaluator
+    ! whose storage has not been modified (reaction source attachment is OK).
+    ! Never reuse contents: all values and all requested derivatives are rebuilt.
+    LOGICAL, OPTIONAL, INTENT(IN) :: ReuseStorage
+    LOGICAL :: localOnly,derivatives,structured,zeroGas,allowZeroGas,retain
+    INTEGER :: nc,ns,ng,n,neq,ndir,iw,ii,ia,is,it,j,allocError
     REAL(DP) :: Pw,Pg,T,Sg,LnI,LnAw,Ionic,dh(3),ddh(3),dPc,dKw,dKg
     REAL(DP) :: dPw,dPg,dT,dSg,dLi,dAw,dSalt
     TYPE(LiquidPropertyPartials) :: FlowPartials
@@ -267,15 +290,42 @@ CONTAINS
     REAL(DP), ALLOCATABLE :: dGdI(:),dGdT(:),gasMu(:),gasMuT(:),dPrim(:),diffMol(:)
     REAL(DP), ALLOCATABLE :: dlf(:),df(:),dgasMol(:),zero(:),dummyTotal(:)
     ierr=CellChemistryInvalidInput
+    localOnly=.FALSE.
+    IF (PRESENT(ChemistryOnly)) localOnly=ChemistryOnly
+    derivatives=.TRUE.
+    IF (PRESENT(BuildDerivatives)) derivatives=BuildDerivatives
+    structured=.TRUE.
+    IF (PRESENT(UseStructuredDirections)) structured=UseStructuredDirections
+    retain=.FALSE.
+    IF (PRESENT(ReuseStorage)) THEN
+      IF (ReuseStorage .AND. .NOT.localOnly) retain=C%Ready
+    END IF
+    IF (.NOT.retain) CALL ClearCellChemistryResult(C)
+    ! Failed trials must never be marked ready or used for a later face.
+    C%Ready=.FALSE.
+    C%ChemicalReady=.FALSE.
+    C%KernelError=0
     C%FailedKernel='material data or Newton layout'
-    IF (.NOT.ValidData(A)) RETURN
+    IF (.NOT.ValidData(A,localOnly)) RETURN
     nc=SIZE(A%AqStoich,2)
     ns=SIZE(A%AqStoich,1)
     ng=SIZE(A%GasStoich,1)
     n=nc+ns
+    IF (retain) THEN
+      ! A successful full result owns all of these arrays. A failed or
+      ! chemical-only result is never retained. Changing derivative mode
+      ! or species dimensions requires a complete new allocation.
+      retain=SIZE(C%LnAqK)==ns .AND. SIZE(C%LnGasK)==ng .AND. &
+             SIZE(C%LnPrimaryActivity)==nc .AND. SIZE(C%Direction)==MERGE(nc+4,0,derivatives)
+      IF (.NOT.retain) THEN
+        CALL ClearCellChemistryResult(C)
+        C%FailedKernel='material data or Newton layout'
+      END IF
+    END IF
     CALL InitializeMultiphaseThermalLayout(INT(nc,I4B),0_I4B,0_I4B,0_I4B,A%WaterIndex,C%Layout,C%KernelError)
     IF (C%KernelError/=ThermalJacobianOK) RETURN
     neq=C%Layout%nEquation
+    ndir=MERGE(neq,0,derivatives)
     IF (SIZE(X)/=neq .OR. .NOT.ALL(IEEE_IS_FINITE(X))) RETURN
     iw=C%Layout%Isothermal%Pressure
     ii=C%Layout%Isothermal%IonicStrength
@@ -287,23 +337,39 @@ CONTAINS
     Sg=X(is)
     LnI=X(ii)
     LnAw=X(ia)
-    IF (Pw<=0.0_DP .OR. T<=0.0_DP .OR. Sg<0.0_DP .OR. Sg>=1.0_DP) RETURN
-    ! A lagged bulk gas dispersion coefficient must vanish with the gas.
-    IF (Sg==0.0_DP .AND. A%DispersionGas/=0.0_DP) RETURN
+    IF (T<=0.0_DP) RETURN
+    IF (.NOT.localOnly) THEN
+      IF (Pw<=0.0_DP .OR. Sg<0.0_DP .OR. Sg>=1.0_DP) RETURN
+      ! A lagged bulk gas dispersion coefficient must vanish with the gas.
+      IF (Sg==0.0_DP .AND. A%DispersionGas/=0.0_DP) RETURN
+    END IF
     IF (LnI<LOG(TINY(1.0_DP)) .OR. LnI>=LOG(HUGE(1.0_DP))-1.0E-10_DP) RETURN
     Ionic=EXP(LnI)
 
     ierr=CellChemistryAllocationFailure
-    ALLOCATE(C%LnAqK(ns),C%dLnAqKdT(ns),C%LnGasK(ng),C%dLnGasKdT(ng),C%LnPrimaryActivity(nc), &
-      C%LnGamma(n),C%LnSpecies(n),C%SpeciesMolality(n),C%ComponentMolality(nc), &
-      C%LnEquilibriumFugacity(ng),C%EOSFugacityPa(ng),C%GasSpeciesMolM3(ng),C%MobileInventory(nc), &
-      C%dLnPrimaryActivity(nc,neq),C%dLnGamma(n,neq),C%dLnSpecies(n,neq),C%dSpeciesMolality(n,neq), &
-      C%dComponentMolality(nc,neq),C%Direction(neq),C%EnergyDirection(neq), &
-      C%Flow%LiquidComponent(nc),C%Flow%GasComponent(nc),C%Flow%LiquidDiffusionCoordinate(nc), &
-      C%Flow%GasMoleFraction(ng),dGdI(n),dGdT(n),gasMu(ng),gasMuT(ng),dPrim(nc),diffMol(nc), &
-      dlf(ng),df(ng),dgasMol(ng),zero(nc),dummyTotal(nc),STAT=allocError)
+    ! The cell result is retained by the caller; these short-lived
+    ! scratch arrays are still private to this invocation.
+    ALLOCATE(dGdI(n),dGdT(n),dPrim(nc),STAT=allocError)
     IF (allocError/=0) RETURN
-    zero=0.0_DP
+    IF (.NOT.retain) THEN
+      ALLOCATE(C%LnAqK(ns),C%dLnAqKdT(ns),C%LnGasK(ng),C%dLnGasKdT(ng),C%LnPrimaryActivity(nc), &
+        C%LnGamma(n),C%LnSpecies(n),C%SpeciesMolality(n),C%ComponentMolality(nc), &
+        C%LnEquilibriumFugacity(ng), &
+        C%dLnPrimaryActivity(nc,ndir),C%dLnGamma(n,ndir),C%dLnSpecies(n,ndir),C%dSpeciesMolality(n,ndir), &
+        C%dComponentMolality(nc,ndir),C%Direction(ndir),STAT=allocError)
+      IF (allocError/=0) RETURN
+    END IF
+    IF (.NOT.localOnly) THEN
+      ALLOCATE(gasMu(ng),gasMuT(ng),diffMol(nc),dlf(ng),df(ng),dgasMol(ng),zero(nc),dummyTotal(nc),STAT=allocError)
+      IF (allocError/=0) RETURN
+      IF (.NOT.retain) THEN
+        ALLOCATE(C%EOSFugacityPa(ng),C%GasSpeciesMolM3(ng),C%MobileInventory(nc),C%EnergyDirection(ndir), &
+          C%Flow%LiquidComponent(nc),C%Flow%GasComponent(nc),C%Flow%LiquidDiffusionCoordinate(nc), &
+          C%Flow%GasMoleFraction(ng),STAT=allocError)
+        IF (allocError/=0) RETURN
+      END IF
+      zero=0.0_DP
+    END IF
     ierr=CellChemistryKernelFailure
 
     C%FailedKernel='aqueous equilibrium constants'
@@ -329,6 +395,53 @@ CONTAINS
     CALL EvaluateChemicalClosures(C%SpeciesMolality,A%Charge,A%WaterSoluteMask,LnI,LnAw, &
         A%WaterActivityCoefficient,A%NeutralIonicStrength,C%Closure,C%KernelError)
     IF (C%KernelError/=CellChemistryOK) RETURN
+
+    IF (localOnly) THEN
+      ! The SAME equilibrium/closure kernels above, with molality sums
+      ! before any density conversion. No gas phase or bulk inventory
+      ! can be inferred from CONDITION records alone.
+      C%FailedKernel='chemical-only component molalities and equilibrium fugacities'
+      C%ComponentMolality=C%SpeciesMolality(:nc) + &
+          MATMUL(TRANSPOSE(A%AqStoich),C%SpeciesMolality(nc+1:n))
+      C%LnEquilibriumFugacity=C%LnGasK+MATMUL(A%GasStoich,C%LnPrimaryActivity)
+      IF (.NOT.ALL(IEEE_IS_FINITE(C%ComponentMolality)) .OR. &
+          .NOT.ALL(IEEE_IS_FINITE(C%LnEquilibriumFugacity))) RETURN
+      ! Chemical Newton directions are exactly those used by the full
+      ! cell evaluator: no pressure or saturation dependence in this EOS.
+      DO j=1,ndir
+        C%FailedKernel='chemical-only analytical derivatives'
+        ALLOCATE(C%Direction(j)%dAuxiliaryResidual(2),STAT=allocError)
+        IF (allocError/=0) THEN
+          ierr=CellChemistryAllocationFailure
+          RETURN
+        END IF
+        dPrim=0.0_DP
+        IF (j<=nc .AND. j/=iw) dPrim(j)=1.0_DP
+        dT=0.0_DP
+        dLi=0.0_DP
+        dAw=0.0_DP
+        IF (j==it) dT=1.0_DP
+        IF (j==ii) dLi=1.0_DP
+        IF (j==ia) dAw=1.0_DP
+        C%dLnGamma(:,j)=dGdI*dLi+dGdT*dT
+        C%dLnGamma(iw,j)=dAw
+        CALL EvaluateSpeciationDifferential(iw,C%SpeciesMolality,A%AqStoich,dPrim,C%dLnGamma(:,j), &
+            C%dLnAqKdT*dT,C%dLnPrimaryActivity(:,j),C%dLnSpecies(:,j),C%dSpeciesMolality(:,j),C%KernelError)
+        IF (C%KernelError/=ThermochemistryOK) RETURN
+        C%dComponentMolality(:,j)=C%dSpeciesMolality(:nc,j) + &
+            MATMUL(TRANSPOSE(A%AqStoich),C%dSpeciesMolality(nc+1:n,j))
+        IF (.NOT.ALL(IEEE_IS_FINITE(C%dComponentMolality(:,j)))) RETURN
+        CALL EvaluateChemicalClosureDifferential(C%Closure,C%dSpeciesMolality(:,j),A%Charge,A%WaterSoluteMask, &
+            dLi,dAw,A%WaterActivityCoefficient,C%Direction(j)%dAuxiliaryResidual,C%KernelError)
+        IF (C%KernelError/=CellChemistryOK) RETURN
+      END DO
+      C%ChemicalReady=.TRUE.
+      ! Ready remains FALSE: not a constitutive flow/energy state.
+      C%FailedKernel=''
+      C%KernelError=0
+      ierr=CellChemistryOK
+      RETURN
+    END IF
 
     C%Flow%Porosity=A%Porosity
     C%Flow%GasSaturation=Sg
@@ -394,12 +507,37 @@ CONTAINS
     CALL EvaluateEnergyInventory(C%Energy,C%EnergyDensity,C%KernelError)
     IF (C%KernelError/=EnergyBalanceOK) RETURN
 
+    ! Only skip gas derivatives for exact structural zeros, not small
+    ! concentrations or absent gas. Retain the general kernel's range guard
+    ! even for highly unusual database stoichiometric coefficients.
+    allowZeroGas=structured .AND. derivatives
+    IF (allowZeroGas) THEN
+      IF (MAXVAL(ABS(A%GasStoich))>1.0E100_DP) allowZeroGas=.FALSE.
+    END IF
     ! One direction per actual Newton column. Eval once, chain rule all
     ! partials. No finite differences and no derivative of old inventory.
-    DO j=1,neq
+    DO j=1,ndir
       C%FailedKernel='Jacobian direction allocation'
-      CALL InitializeJacobianDirection(C%Layout%Isothermal,INT(ng,I4B),C%Direction(j),C%KernelError)
-      IF (C%KernelError/=MultiphaseJacobianOK) RETURN
+      IF (retain) THEN
+        ! Reset entries not overwritten below, including reaction
+        ! derivatives attached by the previous assembly. All other
+        ! entries are recomputed from current constitutive equations.
+        ASSOCIATE(D=>C%Direction(j))
+          D%dPorosity=0.0_DP
+          D%dNormalPermeability=0.0_DP
+          D%dMolecularLiquid=0.0_DP
+          D%dMolecularGas=0.0_DP
+          D%dDispersionLiquid=0.0_DP
+          D%dDispersionGas=0.0_DP
+          D%dStored=0.0_DP
+          D%dTransfer=0.0_DP
+          D%dExternal=0.0_DP
+        END ASSOCIATE
+        C%EnergyDirection(j)=EnergyCellDirection()
+      ELSE
+        CALL InitializeJacobianDirection(C%Layout%Isothermal,INT(ng,I4B),C%Direction(j),C%KernelError)
+        IF (C%KernelError/=MultiphaseJacobianOK) RETURN
+      END IF
       dPrim=0.0_DP
       IF (j<=nc .AND. j/=iw) dPrim(j)=1.0_DP
       dPw=0.0_DP
@@ -416,9 +554,31 @@ CONTAINS
       C%dLnGamma(:,j)=dGdI*dLi+dGdT*dT
       C%dLnGamma(iw,j)=dAw
       C%FailedKernel='aqueous species directional derivatives'
-      CALL EvaluateSpeciationDifferential(iw,C%SpeciesMolality,A%AqStoich,dPrim,C%dLnGamma(:,j), &
-          C%dLnAqKdT*dT,C%dLnPrimaryActivity(:,j),C%dLnSpecies(:,j),C%dSpeciesMolality(:,j),C%KernelError)
+      ! Current K(T), gamma(lnI,T), and independent ln(a_w) imply
+      ! exact basis-vector directions at fixed T, I and water activity.
+      ! Revisit these shortcuts when adding pressure-dependent K or
+      ! explicit composition-dependent activity coefficients.
+      IF (structured .AND. (j==iw .OR. j==is)) THEN
+        C%dLnPrimaryActivity(:,j)=0.0_DP
+        C%dLnSpecies(:,j)=0.0_DP
+        C%dSpeciesMolality(:,j)=0.0_DP
+        C%KernelError=ThermochemistryOK
+      ELSE IF (structured .AND. j<=nc .AND. j/=iw) THEN
+        C%dLnPrimaryActivity(:,j)=dPrim
+        C%dLnSpecies(:nc,j)=dPrim
+        C%dLnSpecies(nc+1:n,j)=A%AqStoich(:,j)
+        C%dSpeciesMolality(:,j)=C%SpeciesMolality*C%dLnSpecies(:,j)
+        C%KernelError=ThermochemistryNumericRange
+        IF (ALL(IEEE_IS_FINITE(C%dSpeciesMolality(:,j)))) C%KernelError=ThermochemistryOK
+      ELSE
+        CALL EvaluateSpeciationDifferential(iw,C%SpeciesMolality,A%AqStoich,dPrim,C%dLnGamma(:,j), &
+            C%dLnAqKdT*dT,C%dLnPrimaryActivity(:,j),C%dLnSpecies(:,j),C%dSpeciesMolality(:,j),C%KernelError)
+      END IF
       IF (C%KernelError/=ThermochemistryOK) RETURN
+      zeroGas=.FALSE.
+      IF (allowZeroGas .AND. j<=nc .AND. j/=iw) THEN
+        zeroGas=ALL(A%GasStoich(:,j)==0.0_DP)
+      END IF
       ASSOCIATE (D=>C%Direction(j),E=>C%EnergyDirection(j))
         D%dGasSaturation=dSg
         D%dLiquid%dPressurePa=dPw
@@ -438,34 +598,54 @@ CONTAINS
         CALL EvaluateChemicalClosureDifferential(C%Closure,C%dSpeciesMolality(:,j),A%Charge,A%WaterSoluteMask, &
             dLi,dAw,A%WaterActivityCoefficient,D%dAuxiliaryResidual,C%KernelError)
         IF (C%KernelError/=CellChemistryOK) RETURN
-        C%FailedKernel='gas phase derivatives'
-        CALL EvaluatePhaseEquilibriumDifferential(GasEOSIdeal,Pg,T,A%GasStoich,A%GasMW,C%Phase, &
-            C%Flow%GasMoleFraction,dPg,dT,dSg,C%dLnPrimaryActivity(:,j),C%dLnGasKdT*dT,PhaseD,dlf, &
-            D%dGasMoleFraction,df,dgasMol,D%dGasComponent,C%KernelError)
-        IF (C%KernelError/=PhaseEquilibriumOK) RETURN
-        D%dPhaseResidual=PhaseD%dConstraintResidual
-        D%dGasMolarDensity=PhaseD%Gas%dMolarDensity
-        C%FailedKernel='gas flow property derivatives'
-        CALL EvaluateGasFlowDifferential(GasEOSIdeal,Pg,PhaseD%Gas,C%Flow%GasMoleFraction,A%GasMW,gasMu, &
-            dPg,D%dGasMoleFraction,gasMuT*dT,D%dGas%Fluid,C%KernelError)
-        IF (C%KernelError/=FluidPropertiesOK) RETURN
+        IF (zeroGas) THEN
+          ! All gas fugacities, P_g, T and S_g are unchanged in this
+          ! direction. Both complementarity branches have zero derivative.
+          D%dGasMoleFraction=0.0_DP
+          D%dGasComponent=0.0_DP
+          D%dPhaseResidual=0.0_DP
+          D%dGasMolarDensity=0.0_DP
+          D%dGas%Fluid=PhaseFlowDifferential()
+        ELSE
+          C%FailedKernel='gas phase derivatives'
+          CALL EvaluatePhaseEquilibriumDifferential(GasEOSIdeal,Pg,T,A%GasStoich,A%GasMW,C%Phase, &
+              C%Flow%GasMoleFraction,dPg,dT,dSg,C%dLnPrimaryActivity(:,j),C%dLnGasKdT*dT,PhaseD,dlf, &
+              D%dGasMoleFraction,df,dgasMol,D%dGasComponent,C%KernelError)
+          IF (C%KernelError/=PhaseEquilibriumOK) RETURN
+          D%dPhaseResidual=PhaseD%dConstraintResidual
+          D%dGasMolarDensity=PhaseD%Gas%dMolarDensity
+          C%FailedKernel='gas flow property derivatives'
+          CALL EvaluateGasFlowDifferential(GasEOSIdeal,Pg,PhaseD%Gas,C%Flow%GasMoleFraction,A%GasMW,gasMu, &
+              dPg,D%dGasMoleFraction,gasMuT*dT,D%dGas%Fluid,C%KernelError)
+          IF (C%KernelError/=FluidPropertiesOK) RETURN
+        END IF
 
         E%dGasSaturation=dSg
         E%dTemperatureK=dT
         E%Liquid=EvaluateLiquidThermalDifferential(ThermalPartials,dPw,dT,dSalt)
-        C%FailedKernel='gas thermal derivatives'
-        CALL EvaluateGasThermalDifferential(GasEOSIdeal,Pg,T,A%GasReferenceTemperature,C%Flow%GasMoleFraction, &
-            A%GasMW,A%GasEnthalpyRef,A%GasCp,A%GasConductivity,C%Phase%Gas,PhaseD%Gas,dPg,dT, &
-            D%dGasMoleFraction,UnusedGasThermal,E%Gas,C%KernelError)
-        IF (C%KernelError/=ThermalPropertiesOK) RETURN
-        C%FailedKernel='rock thermal derivatives'
-        CALL EvaluateRockThermalDifferential(A%RockThermal,T,dT,0.0_DP,0.0_DP,0.0_DP,0.0_DP, &
-            UnusedRockThermal,E%Solid,C%KernelError)
-        IF (C%KernelError/=ThermalPropertiesOK) RETURN
+        IF (zeroGas) THEN
+          E%Gas=PhaseThermalDifferential()
+        ELSE
+          C%FailedKernel='gas thermal derivatives'
+          CALL EvaluateGasThermalDifferential(GasEOSIdeal,Pg,T,A%GasReferenceTemperature,C%Flow%GasMoleFraction, &
+              A%GasMW,A%GasEnthalpyRef,A%GasCp,A%GasConductivity,C%Phase%Gas,PhaseD%Gas,dPg,dT, &
+              D%dGasMoleFraction,UnusedGasThermal,E%Gas,C%KernelError)
+          IF (C%KernelError/=ThermalPropertiesOK) RETURN
+        END IF
+        IF (structured .AND. j/=it) THEN
+          ! Rock composition, density and reference properties are lagged.
+          E%Solid=RockThermalDifferential()
+        ELSE
+          C%FailedKernel='rock thermal derivatives'
+          CALL EvaluateRockThermalDifferential(A%RockThermal,T,dT,0.0_DP,0.0_DP,0.0_DP,0.0_DP, &
+              UnusedRockThermal,E%Solid,C%KernelError)
+          IF (C%KernelError/=ThermalPropertiesOK) RETURN
+        END IF
         E%dNormalBulkConductivity=EvaluateConductivityDifferential(Conductivity,0.0_DP,dSg, &
             E%Solid%dConductivity,E%Liquid%dConductivity,E%Gas%dConductivity)
       END ASSOCIATE
     END DO
+    C%ChemicalReady=.TRUE.
     C%Ready=.TRUE.
     C%FailedKernel=''
     C%KernelError=0

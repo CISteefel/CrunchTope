@@ -2689,7 +2689,11 @@ END DO
 
 
           ddtold = dt_GIMRT
-          dt_GIMRT = dt_GIMRT/10.0
+          dt_GIMRT = dt_GIMRT/10.0_DP
+
+          ! Synchronize the global timestep with the reduced GIMRT timestep.
+          delt = dt_GIMRT
+
           itskip = 1
           
           IF (dt_GIMRT < 1.d-100) THEN

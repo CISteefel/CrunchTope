@@ -44,7 +44,7 @@
 MODULE MultiphaseApplication
   USE crunchtype, ONLY: DP,I4B
   USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
-  USE MultiphaseAssembly, ONLY: MultiphaseGrid,MultiphaseAssemblyResult
+  USE MultiphaseAssembly, ONLY: MultiphaseGrid,MultiphaseAssemblyResult,MPPerfBegin,MPPerfReport
   USE InitializeMultiphase, ONLY: MultiphaseInitialState
   USE SolveMultiphase, ONLY: MultiphaseNewtonOptions,MultiphaseNewtonOK
   USE MultiphaseThermalJacobian, ONLY: InitializeThermalNewtonControls
@@ -354,8 +354,10 @@ CONTAINS
       END IF
     END IF
 
+    CALL MPPerfBegin()
     CALL RunMultiphaseSimulation(g,state,clock,endSec,outputs,events,policy,newton, &
          rowScale,columnScale,lower,upper,maxCorrection,driverOptions,report,ierr,observe)
+    CALL MPPerfReport()
     IF (LEN_TRIM(failedIO)>0) report%Message=TRIM(report%Message)//': '//TRIM(failedIO)
 
     IF (probeOpen) THEN

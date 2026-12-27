@@ -175,7 +175,17 @@ ELSE
 
   !!! For H2O, ik = 1
 
-  gamtmp(1) = 1.0d0 - 0.017d0*TotalMoles
+  !!! For H2O, ik = 1
+
+  GamWaterCheck = 1.0_DP - 0.017_DP*TotalMoles
+
+  IF (GamWaterCheck <= 0.0_DP) THEN
+    WRITE(*,*) 'Invalid water activity in gamma_init'
+    WRITE(*,*) 'TotalMoles = ', TotalMoles
+    ERROR STOP 'Nonpositive water activity'
+  END IF
+
+  gamtmp(1) = LOG(GamWaterCheck)
   
   DO ik = 2,ncomp+nspec
 
