@@ -44,6 +44,7 @@ MODULE SolveMultiphase
   USE crunchtype, ONLY: DP,I4B
   USE MultiphaseJacobian, ONLY: MultiphaseBlockLayout
   USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
+  USE, INTRINSIC :: ISO_FORTRAN_ENV, ONLY: MP_OUTPUT_UNIT=>OUTPUT_UNIT
   IMPLICIT NONE
   PRIVATE
 
@@ -81,6 +82,7 @@ MODULE SolveMultiphase
   INTEGER(I4B), PARAMETER, PUBLIC :: MultiphaseNewtonLineSearchFailure=4
   INTEGER(I4B), PARAMETER, PUBLIC :: MultiphaseNewtonIterationLimit=5
   INTEGER(I4B), PARAMETER, PUBLIC :: MultiphaseNewtonAllocationFailure=6
+  INTEGER(I4B), PARAMETER, PUBLIC :: MultiphaseNewtonStagnation=7
 
   INTEGER(I4B), PARAMETER, PUBLIC :: DenseNewtonOK=0
   INTEGER(I4B), PARAMETER, PUBLIC :: DenseNewtonInvalid=1
@@ -99,6 +101,21 @@ MODULE SolveMultiphase
     ! their supplied fixed scales unless they explicitly opt in.
     LOGICAL :: AdaptiveRowScaling=.FALSE.
     REAL(DP) :: BalanceTolerance=0.0_DP
+    ! Optional early rejection: both scaled residual norms must fail
+    ! to improve sufficiently over this many ACCEPTED Newton iterates.
+    ! Zero disables the safeguard (legacy behavior). Never relax convergence.
+    INTEGER(I4B) :: StagnationWindow=0
+    REAL(DP) :: StagnationMinReduction=0.01_DP
+    LOGICAL :: TraceNewton=.FALSE.,TraceMinerals=.FALSE.
+    INTEGER(I4B) :: TraceBlockSize=0
+    ! Optional legacy-style clipping of each physical correction, followed
+    ! by the same residual-merit backtracking. Default preserves the
+    ! exact Newton direction via a single global correction cap.
+    LOGICAL :: ComponentwiseDamping=.FALSE.
+    ! Hybrid damping: clip ONE selected log primary in each cell,
+    ! then apply the normal global cap to the entire corrected vector.
+    ! The option is independent of trace layout and disabled by default.
+    INTEGER(I4B) :: SelectiveDampingSlot=0, DampingBlockSize=0
   END TYPE
 
   TYPE, PUBLIC :: MultiphaseNewtonStatistics
@@ -205,6 +222,15 @@ CONTAINS
     IF (.NOT.IEEE_IS_FINITE(o%BalanceTolerance)) RETURN
     IF (o%BalanceTolerance<0.0_DP .OR. o%BalanceTolerance>=1.0_DP) RETURN
     IF (o%MaxIterations<1 .OR. o%MaxBacktracks<0) RETURN
+    IF (o%StagnationWindow/=0 .AND. (o%StagnationWindow<2 .OR. o%StagnationWindow>o%MaxIterations)) RETURN
+    IF (.NOT.IEEE_IS_FINITE(o%StagnationMinReduction)) RETURN
+    IF (o%StagnationMinReduction<=0.0_DP .OR. o%StagnationMinReduction>=1.0_DP) RETURN
+    IF (o%TraceBlockSize<0) RETURN
+    IF (o%SelectiveDampingSlot<0 .OR. o%DampingBlockSize<0) RETURN
+    IF (o%SelectiveDampingSlot>0) THEN
+      IF (o%ComponentwiseDamping) RETURN
+      IF (o%DampingBlockSize<o%SelectiveDampingSlot) RETURN
+    END IF
     IF (o%ResidualTolerance<=0.0_DP .OR. o%ResidualTolerance>=1.0_DP) RETURN
     IF (o%ArmijoFactor<=0.0_DP .OR. o%ArmijoFactor>=1.0_DP) RETURN
     IF (o%BacktrackFactor<=0.0_DP .OR. o%BacktrackFactor>=1.0_DP) RETURN
@@ -231,8 +257,11 @@ CONTAINS
     TYPE(MultiphaseNewtonStatistics), INTENT(OUT) :: Stats
     INTEGER(I4B), INTENT(OUT) :: ierr
     REAL(DP), ALLOCATABLE :: Work(:),Trial(:),R(:),TrialR(:),dScaled(:),Correction(:)
-    REAL(DP) :: normR,merit,trialNorm,trialMerit,alpha,ratio
-    INTEGER :: n,it,bt,allocError
+    REAL(DP), ALLOCATABLE :: normHistory(:),meritHistory(:)
+    REAL(DP) :: normR,merit,trialNorm,trialMerit,alpha,ratio,capAlpha,factor,lastTrialAlpha
+    INTEGER :: n,it,bt,allocError,window,historyIndex,stride,capIndex,resIndex
+    INTEGER :: capCell,capSlot,resCell,resSlot,backtracksBefore,invalidBefore
+    INTEGER :: k,clippedSlots
     INTEGER(I4B) :: code
     LOGICAL :: accepted,validTrial,converged,trialConverged
 
@@ -243,6 +272,12 @@ CONTAINS
     IF (SIZE(RowScale)/=n .OR. SIZE(ColumnScale)/=n .OR. SIZE(Lower)/=n .OR. &
         SIZE(Upper)/=n .OR. SIZE(MaxCorrection)/=n) RETURN
     IF (.NOT.ValidOptions(Options)) RETURN
+    IF (Options%TraceBlockSize>0) THEN
+      IF (MOD(n,Options%TraceBlockSize)/=0) RETURN
+    END IF
+    IF (Options%SelectiveDampingSlot>0) THEN
+      IF (MOD(n,Options%DampingBlockSize)/=0) RETURN
+    END IF
     IF (.NOT.ValidPositiveScale(RowScale) .OR. .NOT.ValidPositiveScale(ColumnScale) .OR. &
         .NOT.ValidPositiveScale(MaxCorrection)) RETURN
     IF (.NOT.ALL(IEEE_IS_FINITE(x)) .OR. .NOT.ALL(IEEE_IS_FINITE(Lower)) .OR. &
@@ -254,6 +289,16 @@ CONTAINS
       ierr=MultiphaseNewtonAllocationFailure
       RETURN
     END IF
+    window=Options%StagnationWindow
+    factor=1.0_DP-Options%StagnationMinReduction
+    IF (window>0) THEN
+      ALLOCATE(normHistory(window),meritHistory(window),STAT=allocError)
+      IF (allocError/=0) THEN
+        ierr=MultiphaseNewtonAllocationFailure
+        RETURN
+      END IF
+    END IF
+    stride=MAX(1,Options%TraceBlockSize)
     Work=x
     CALL EvaluateResidual(Work,R,code)
     Stats%ResidualEvaluations=1
@@ -269,6 +314,10 @@ CONTAINS
     merit=SafeNorm2(R)
     Stats%InitialScaledResidual=normR
     Stats%FinalScaledResidual=normR
+    IF (window>0) THEN
+      normHistory=normR
+      meritHistory=merit
+    END IF
     converged=normR<=Options%ResidualTolerance
     IF (converged .AND. PRESENT(CheckConvergence)) converged=CheckConvergence()
     IF (converged) THEN
@@ -291,17 +340,69 @@ CONTAINS
       ratio=MAXVAL(ABS(Correction)/MaxCorrection)
       alpha=1.0_DP
       IF (ratio>1.0_DP) alpha=1.0_DP/ratio
+      capAlpha=alpha
+      lastTrialAlpha=0.0_DP
+      IF (Options%TraceNewton) THEN
+        capIndex=0
+        IF (ratio>1.0_DP) capIndex=MAXLOC(ABS(Correction)/MaxCorrection,DIM=1)
+        capCell=0
+        capSlot=0
+        IF (capIndex>0) THEN
+          capCell=(capIndex-1)/stride+1
+          capSlot=MOD(capIndex-1,stride)+1
+        END IF
+        backtracksBefore=Stats%RejectedTrials
+        invalidBefore=Stats%InvalidTrials
+        IF (capIndex>0) THEN
+          WRITE(MP_OUTPUT_UNIT,'(3(A,I0),5(A,ES22.13))') &
+               'MP NEWTON LIMIT iter=',it,' cell=',capCell,' slot=',capSlot, &
+               ' state=',Work(capIndex),' raw_delta=',Correction(capIndex), &
+               ' limit=',MaxCorrection(capIndex),' scaled_row_residual=',R(capIndex), &
+               ' global_cap_alpha=',capAlpha
+        END IF
+      END IF
+      ! In the optional mode, cap each physical unknown independently.
+      ! Unlike global damping this changes the direction, so a descent
+      ! direction is not guaranteed. Start backtracking at unity on the
+      ! CLIPPED vector. Require the existing nonlinear and balance checks;
+      ! a failed line search is a normal recoverable timestep rejection.
+      ! capAlpha in the trace still denotes the hypothetical GLOBAL cap.
+      IF (Options%ComponentwiseDamping) THEN
+        Correction=SIGN(MIN(ABS(Correction),MaxCorrection),Correction)
+        alpha=1.0_DP
+      ELSE IF (Options%SelectiveDampingSlot>0) THEN
+        ! Clip only the selected component where its correction exceeds
+        ! its limit. Leave all other directions intact, including the
+        ! pressure, temperature and saturation corrections.
+        clippedSlots=0
+        DO k=Options%SelectiveDampingSlot,n,Options%DampingBlockSize
+          IF (ABS(Correction(k))<=MaxCorrection(k)) CYCLE
+          Correction(k)=SIGN(MaxCorrection(k),Correction(k))
+          clippedSlots=clippedSlots+1
+        END DO
+        IF (clippedSlots>0) THEN
+          ! Recompute the global correction cap on the modified vector.
+          ! A non-selected variable may still require global damping.
+          ratio=MAXVAL(ABS(Correction)/MaxCorrection)
+          alpha=1.0_DP
+          IF (ratio>1.0_DP) alpha=1.0_DP/ratio
+          IF (Options%TraceNewton) WRITE(MP_OUTPUT_UNIT,'(2(A,I0),2(A,ES22.13))') &
+               'MP NEWTON SELECTIVE iter=',it,' clipped_slots=',clippedSlots, &
+               ' raw_global_alpha=',capAlpha,' global_alpha_after_clip=',alpha
+        END IF
+      END IF
       accepted=.FALSE.
       ierr=MultiphaseNewtonLineSearchFailure
 
       DO bt=0,Options%MaxBacktracks
         IF (alpha<Options%MinimumStepFactor) EXIT
-        ! Global correction cap preserves the direction. Projection allows
+        ! The default global cap preserves the direction. Projection allows
         ! an exact S_g=0 on disappearance; fraction-to-boundary alone can
         ! stall at this endpoint. It is ONLY a trial-state safeguard:
         ! convergence still requires EVERY residual, including phase MIN.
         Trial=MIN(Upper,MAX(Lower,Work+alpha*Correction))
         IF (ALL(Trial==Work)) EXIT
+        lastTrialAlpha=alpha
         CALL EvaluateResidual(Trial,TrialR,code)
         Stats%ResidualEvaluations=Stats%ResidualEvaluations+1
         validTrial=code==0
@@ -328,10 +429,33 @@ CONTAINS
         Stats%RejectedTrials=Stats%RejectedTrials+1
         alpha=alpha*Options%BacktrackFactor
       END DO
-      IF (.NOT.accepted) RETURN
+      IF (.NOT.accepted) THEN
+        IF (Options%TraceNewton) THEN
+          resIndex=MAXLOC(ABS(R),DIM=1)
+          resCell=(resIndex-1)/stride+1
+          resSlot=MOD(resIndex-1,stride)+1
+          WRITE(MP_OUTPUT_UNIT,'(2(A,I0),3(A,ES13.5),6(A,I0))') &
+               'MP NEWTON LINESEARCH FAILED iter=',it,' eval=',Stats%ResidualEvaluations, &
+               ' residual=',normR,' cap_alpha=',capAlpha,' last_trial_alpha=',lastTrialAlpha, &
+               ' cap_cell=',capCell,' cap_slot=',capSlot,' residual_cell=',resCell,' residual_slot=',resSlot, &
+               ' backtracks=',Stats%RejectedTrials-backtracksBefore,' invalid=',Stats%InvalidTrials-invalidBefore
+        END IF
+        RETURN
+      END IF
 
       Stats%LastScaledCorrection=MAXVAL(ABS((Trial-Work)/ColumnScale))
       Stats%LastStepFactor=alpha
+      IF (Options%TraceNewton) THEN
+        resIndex=MAXLOC(ABS(TrialR),DIM=1)
+        resCell=(resIndex-1)/stride+1
+        resSlot=MOD(resIndex-1,stride)+1
+        WRITE(MP_OUTPUT_UNIT,'(2(A,I0),7(A,ES13.5),6(A,I0))') &
+             'MP NEWTON iter=',it,' eval=',Stats%ResidualEvaluations, &
+             ' r_before=',normR,' r_after=',trialNorm,' merit_before=',merit,' merit_after=',trialMerit, &
+             ' cap_alpha=',capAlpha,' alpha=',alpha,' step_scaled=',Stats%LastScaledCorrection, &
+             ' cap_cell=',capCell,' cap_slot=',capSlot,' residual_cell=',resCell,' residual_slot=',resSlot, &
+             ' backtracks=',Stats%RejectedTrials-backtracksBefore,' invalid=',Stats%InvalidTrials-invalidBefore
+      END IF
       Work=Trial
       R=TrialR
       normR=trialNorm
@@ -343,6 +467,25 @@ CONTAINS
         x=Work
         ierr=MultiphaseNewtonOK
         RETURN
+      END IF
+      ! Rolling window of accepted Newton iterates (not line-search trials).
+      ! Require stagnation of BOTH norms: a slowly converging but productive
+      ! solve, including a correction-capped phase transition, can continue.
+      ! Check only after testing full nonlinear + physical convergence.
+      IF (window>0) THEN
+        historyIndex=MOD(it,window)+1
+        IF (it>=window) THEN
+          IF (merit>=factor*meritHistory(historyIndex) .AND. normR>=factor*normHistory(historyIndex)) THEN
+            ierr=MultiphaseNewtonStagnation
+            WRITE(MP_OUTPUT_UNIT,'(2(A,I0),4(A,ES13.5))') &
+                 'MP NEWTON STAGNATION iter=',it,' window=',window, &
+                 ' r_prior=',normHistory(historyIndex),' r_current=',normR, &
+                 ' merit_prior=',meritHistory(historyIndex),' merit_current=',merit
+            RETURN
+          END IF
+        END IF
+        normHistory(historyIndex)=normR
+        meritHistory(historyIndex)=merit
       END IF
     END DO
     ierr=MultiphaseNewtonIterationLimit

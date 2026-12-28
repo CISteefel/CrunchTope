@@ -106,8 +106,12 @@ CONTAINS
     CHARACTER(64) :: master_component
     REAL(DP) :: pressure_scale_pa,minimum_pressure_pa,temperature_scale_k,minimum_temperature_k
     REAL(DP) :: maximum_temperature_k,temperature_step_k,residual_tolerance,balance_tolerance,t
-    INTEGER(I4B) :: max_newton_iterations,max_accepted_steps,code
-    INTEGER :: unit,ios,n,neq,nd,i,j,nout,nschedule
+    INTEGER(I4B) :: max_newton_iterations,max_accepted_steps,code,newton_stagnation_window
+    REAL(DP) :: newton_stagnation_min_reduction
+    LOGICAL :: newton_trace,newton_mineral_trace,newton_componentwise_damping,newton_legacy_chemical_caps
+    CHARACTER(64) :: newton_log_cap_names(64),newton_selective_damping_component
+    REAL(DP) :: newton_log_cap_values(64)
+    INTEGER :: unit,ios,n,neq,nd,i,j,nout,nschedule,k,capSlot
     CHARACTER(1024) :: output_prefix,restart_file
     CHARACTER(128) :: model_id
     CHARACTER(256) :: message
@@ -118,7 +122,10 @@ CONTAINS
          ttol,master_component,ttol_concentration_floor,ttol_pressure,ttol_saturation,ttol_temperature,growth_factor, &
          output_interval_sec,output_prefix,write_checkpoints,model_id,restart_file, &
          pressure_scale_pa,minimum_pressure_pa,temperature_scale_k,minimum_temperature_k, &
-         maximum_temperature_k,temperature_step_k,residual_tolerance,balance_tolerance,max_newton_iterations,max_accepted_steps
+         maximum_temperature_k,temperature_step_k,residual_tolerance,balance_tolerance,max_newton_iterations,max_accepted_steps, &
+         newton_stagnation_window,newton_stagnation_min_reduction,newton_trace,newton_mineral_trace, &
+         newton_componentwise_damping,newton_legacy_chemical_caps,newton_log_cap_names,newton_log_cap_values, &
+         newton_selective_damping_component
 
     ierr=ApplicationInvalid
     report%Message='invalid prepared live model'
@@ -156,6 +163,15 @@ CONTAINS
     residual_tolerance=1.0E-9_DP
     balance_tolerance=1.0E-6_DP
     max_newton_iterations=50
+    newton_stagnation_window=0
+    newton_stagnation_min_reduction=0.01_DP
+    newton_trace=.FALSE.
+    newton_mineral_trace=.FALSE.
+    newton_componentwise_damping=.FALSE.
+    newton_legacy_chemical_caps=.FALSE.
+    newton_log_cap_names=''
+    newton_selective_damping_component=''
+    newton_log_cap_values=0.0_DP
     max_accepted_steps=1000000
     report%Message='cannot read multiphase run namelist'
     OPEN(NEWUNIT=unit,FILE=runFile,STATUS='OLD',ACTION='READ',IOSTAT=ios)
@@ -175,6 +191,13 @@ CONTAINS
     IF (balance_tolerance<=0.0_DP .OR. balance_tolerance>=1.0_DP) RETURN
     IF (residual_tolerance<=0.0_DP .OR. residual_tolerance>=1.0_DP .OR. max_newton_iterations<1 .OR. &
          max_accepted_steps<1 .OR. LEN_TRIM(output_prefix)==0) RETURN
+    IF (newton_stagnation_window/=0 .AND. &
+         (newton_stagnation_window<2 .OR. newton_stagnation_window>max_newton_iterations)) RETURN
+    IF (.NOT.IEEE_IS_FINITE(newton_stagnation_min_reduction)) RETURN
+    IF (newton_stagnation_min_reduction<=0.0_DP .OR. newton_stagnation_min_reduction>=1.0_DP) RETURN
+    IF (.NOT.ALL(IEEE_IS_FINITE(newton_log_cap_values))) RETURN
+    IF (ANY(newton_log_cap_values<0.0_DP) .OR. ANY(newton_log_cap_values>1200.0_DP)) RETURN
+    IF (ANY((LEN_TRIM(newton_log_cap_names)==0) .NEQV. (newton_log_cap_values==0.0_DP))) RETURN
     IF ((write_checkpoints .OR. LEN_TRIM(restart_file)>0) .AND. LEN_TRIM(model_id)==0) RETURN
     files%Prefix=TRIM(output_prefix)
     files%ModelID=TRIM(model_id)
@@ -215,6 +238,17 @@ CONTAINS
     WRITE(*,*) 'Multiphase adaptive residual scaling enabled at each attempted timestep.'
     WRITE(*,*) 'Multiphase local/global step balance tolerance:',balance_tolerance
     newton%MaxIterations=max_newton_iterations
+    newton%StagnationWindow=newton_stagnation_window
+    newton%StagnationMinReduction=newton_stagnation_min_reduction
+    newton%TraceNewton=newton_trace
+    newton%TraceMinerals=newton_mineral_trace
+    newton%TraceBlockSize=neq
+    newton%ComponentwiseDamping=newton_componentwise_damping
+    IF (newton%ComponentwiseDamping) WRITE(*,*) 'Multiphase Newton componentwise correction damping enabled.'
+    IF (newton%StagnationWindow>0) WRITE(*,*) 'Multiphase Newton stagnation: window, minimum relative reduction:', &
+         newton%StagnationWindow,newton%StagnationMinReduction
+    IF (newton%TraceNewton) WRITE(*,*) 'Multiphase Newton iteration trace enabled; cell-major block size:',neq
+    IF (newton%TraceMinerals) WRITE(*,*) 'Multiphase Newton mineral trial branch trace enabled.'
     CALL InitializeMultiphaseClock(0.0_DP,policy,clock,code)
     IF (code/=TimeStepOK) RETURN
     IF (LEN_TRIM(restart_file)>0) THEN
@@ -269,6 +303,70 @@ CONTAINS
          columnScale,lower,upper,maxCorrection,code)
     IF (code/=MultiphaseNewtonOK) RETURN
     IF (ANY(state%X<lower) .OR. ANY(state%X>upper)) RETURN
+
+    ! Optional named chemical limits, independent of the damping mode.
+    ! Only change log-molality slots: never change the pressure (H2O)
+    ! or appended phase/thermal closure limits. Species not present
+    ! in this model simply retain their existing generic bounds.
+    IF (newton_legacy_chemical_caps) THEN
+      report%Message='Newton chemical caps require component-name metadata'
+      IF (.NOT.ALLOCATED(metadata%ComponentName)) RETURN
+      IF (SIZE(metadata%ComponentName)/=state%Graph%Layout%Isothermal%nComponent) RETURN
+      DO i=1,SIZE(metadata%ComponentName)
+        IF (i==state%Graph%Layout%Isothermal%Pressure) CYCLE
+        SELECT CASE(TRIM(metadata%ComponentName(i)))
+        CASE('H+')
+          maxCorrection(i:nd:neq)=1.0_DP
+          WRITE(*,*) 'Multiphase Newton H+ log-molality correction cap: 1.0; slot',i
+        CASE('O2(aq)')
+          maxCorrection(i:nd:neq)=4.0_DP
+          WRITE(*,*) 'Multiphase Newton O2(aq) log-molality correction cap: 4.0; slot',i
+        END SELECT
+      END DO
+    END IF
+
+    ! Explicit named overrides take precedence over the optional H+/O2
+    ! presets. They are numerical step limits, not physical bounds.
+    IF (ANY(LEN_TRIM(newton_log_cap_names)>0)) THEN
+      report%Message='invalid or duplicate named primary Newton log cap'
+      IF (.NOT.ALLOCATED(metadata%ComponentName)) RETURN
+      IF (SIZE(metadata%ComponentName)/=state%Graph%Layout%Isothermal%nComponent) RETURN
+      DO k=1,SIZE(newton_log_cap_names)
+        IF (LEN_TRIM(newton_log_cap_names(k))==0) CYCLE
+        IF (COUNT(newton_log_cap_names==newton_log_cap_names(k))/=1) RETURN
+        capSlot=0
+        DO i=1,SIZE(metadata%ComponentName)
+          IF (TRIM(metadata%ComponentName(i))/=TRIM(newton_log_cap_names(k))) CYCLE
+          IF (capSlot/=0) RETURN
+          capSlot=i
+        END DO
+        IF (capSlot==0 .OR. capSlot==state%Graph%Layout%Isothermal%Pressure) RETURN
+        maxCorrection(capSlot:nd:neq)=newton_log_cap_values(k)
+        WRITE(*,*) 'Multiphase Newton named log-molality cap: ',TRIM(newton_log_cap_names(k)), &
+             ' slot=',capSlot,' cap=',newton_log_cap_values(k)
+      END DO
+    END IF
+
+    ! Resolve the selectively damped primary by name, not a hard-coded
+    ! component index. The cap itself is supplied by the ordinary
+    ! maxCorrection vector (including any explicit named log cap).
+    IF (LEN_TRIM(newton_selective_damping_component)>0) THEN
+      report%Message='invalid selective Newton damping component (or conflicting componentwise mode)'
+      IF (newton%ComponentwiseDamping) RETURN
+      IF (.NOT.ALLOCATED(metadata%ComponentName)) RETURN
+      IF (SIZE(metadata%ComponentName)/=state%Graph%Layout%Isothermal%nComponent) RETURN
+      capSlot=0
+      DO i=1,SIZE(metadata%ComponentName)
+        IF (TRIM(metadata%ComponentName(i))/=TRIM(newton_selective_damping_component)) CYCLE
+        IF (capSlot/=0) RETURN
+        capSlot=i
+      END DO
+      IF (capSlot==0 .OR. capSlot==state%Graph%Layout%Isothermal%Pressure) RETURN
+      newton%SelectiveDampingSlot=capSlot
+      newton%DampingBlockSize=neq
+      WRITE(*,*) 'Multiphase Newton selective damping: ',TRIM(newton_selective_damping_component), &
+           ' slot=',capSlot,' cap=',maxCorrection(capSlot)
+    END IF
 
     ! The grid solver builds a fresh row scale from the actual attempted
     ! dt and accepted state (including retries and exact event clips).
