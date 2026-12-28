@@ -46,7 +46,11 @@ MODULE MultiphaseTimeStepper
   USE MultiphaseGridSolver
   USE MultiphasePETSc, ONLY: MultiphasePETScOK,MultiphasePETScNotConverged,MultiphasePETScResidualFailure
   USE InitializeMultiphase, ONLY: MultiphaseInitialState
-  USE SolveMultiphase, ONLY: MultiphaseNewtonOptions,MultiphaseNewtonInvalidInput,MultiphaseNewtonAllocationFailure
+  USE MultiphaseCellChemistry, ONLY: CellChemistryResult,EvaluateCellChemistry,CellChemistryOK
+  USE MultiphaseReactionKinetics, ONLY: RateTST,RatePrecipitationOnly,RateTSTInhibition,RateTSTPassivation,RateDissolutionOnly, &
+       EvaluateMineralSupplyLimit,ReactionKineticsOK
+  USE SolveMultiphase, ONLY: MultiphaseNewtonOptions,MultiphaseNewtonInvalidInput,MultiphaseNewtonAllocationFailure, &
+       MultiphaseNewtonStagnation
   USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
   USE, INTRINSIC :: ISO_FORTRAN_ENV, ONLY: MP_OUTPUT_UNIT=>OUTPUT_UNIT
   IMPLICIT NONE
@@ -104,8 +108,152 @@ MODULE MultiphaseTimeStepper
 
   PUBLIC :: InitializeMultiphaseClock,AdvanceMultiphaseTimeStep
   PUBLIC :: TemporalControlsEnabled,TemporalStepLimit,ResetTemporalHistory,NextStepProposal
+  PUBLIC :: EvaluateLaggedSupplyLimit,RefreshLaggedMineralSupply,ConfigureImplicitMineralSupply
 
 CONTAINS
+
+  PURE SUBROUTINE EvaluateLaggedSupplyLimit(total,nu,diff,length,mask,cap,ilim,ierr)
+    REAL(DP), INTENT(IN) :: total(:),nu(:),diff,length
+    LOGICAL, INTENT(IN) :: mask(:)
+    REAL(DP), INTENT(OUT) :: cap
+    INTEGER(I4B), INTENT(OUT) :: ilim,ierr
+    INTEGER(I4B) :: code
+    CALL EvaluateMineralSupplyLimit(total,nu,diff,length,mask,cap,ilim,code)
+    ierr=TimeStepInvalid
+    IF (code==ReactionKineticsOK) ierr=TimeStepOK
+  END SUBROUTINE EvaluateLaggedSupplyLimit
+
+  SUBROUTINE ConfigureImplicitMineralSupply(g,state,ierr,failedCell,Bidirectional)
+    ! Convert the already mapped grid supply configuration to immutable
+    ! per-cell settings. No cap is cached from the accepted concentrations.
+    ! Deallocate the lagged mask only after successful setup, so time-step
+    ! retries and restart never refresh a lagged cap in this mode.
+    TYPE(MultiphaseGrid), INTENT(INOUT) :: g
+    TYPE(MultiphaseInitialState), INTENT(IN) :: state
+    INTEGER(I4B), INTENT(OUT) :: ierr,failedCell
+    LOGICAL, OPTIONAL, INTENT(IN) :: Bidirectional
+    INTEGER :: nc,iw,i,j
+    INTEGER(I4B) :: code,ilim
+    REAL(DP) :: cap
+    LOGICAL :: reverse
+    ierr=TimeStepInvalid
+    failedCell=0
+    IF (.NOT.state%Ready .OR. .NOT.state%Graph%Ready) RETURN
+    IF (.NOT.ALLOCATED(g%Cell) .OR. .NOT.ALLOCATED(g%LaggedSupplyMask)) RETURN
+    nc=state%Graph%Layout%Isothermal%nComponent
+    iw=state%Graph%Layout%Isothermal%Pressure
+    IF (nc<1 .OR. iw<1 .OR. iw>nc) RETURN
+    IF (SIZE(g%Cell)/=state%Graph%nCell .OR. SIZE(g%LaggedSupplyMask)/=nc) RETURN
+    IF (g%LaggedSupplyMask(iw)) RETURN
+    reverse=.FALSE.
+    IF (PRESENT(Bidirectional)) reverse=Bidirectional
+    ! Validate D/L before changing the grid.
+    CALL EvaluateMineralSupplyLimit(SPREAD(0.0_DP,1,nc),SPREAD(0.0_DP,1,nc), &
+         g%LaggedSupplyDiffusivity,g%LaggedSupplyLength,g%LaggedSupplyMask,cap,ilim,code)
+    IF (code/=ReactionKineticsOK) RETURN
+    DO i=1,SIZE(g%Cell)
+      failedCell=i
+      IF (.NOT.ALLOCATED(g%Cell(i)%Minerals%Mechanism) .OR. &
+          .NOT.ALLOCATED(g%Cell(i)%Minerals%Stoich)) RETURN
+      IF (ANY(SHAPE(g%Cell(i)%Minerals%Stoich)/=[SIZE(g%Cell(i)%Minerals%Mechanism),nc])) RETURN
+    END DO
+    DO i=1,SIZE(g%Cell)
+      ASSOCIATE(m=>g%Cell(i)%Minerals)
+        m%ImplicitSupplyMask=g%LaggedSupplyMask
+        m%ImplicitSupplyBidirectional=reverse
+        m%ImplicitSupplyDiffusivity=g%LaggedSupplyDiffusivity
+        m%ImplicitSupplyLength=g%LaggedSupplyLength
+        DO j=1,SIZE(m%Mechanism)
+          IF (.NOT.(ANY(m%Mechanism(j)%Law%RateType== &
+              [RateTST,RatePrecipitationOnly,RateTSTInhibition,RateTSTPassivation]) .OR. &
+              (reverse .AND. m%Mechanism(j)%Law%RateType==RateDissolutionOnly))) CYCLE
+          m%Mechanism(j)%Law%UseDiffusionLimit=.TRUE.
+          m%Mechanism(j)%SupplyAvailable=.FALSE.
+          m%Mechanism(j)%SupplyLimit=0.0_DP
+        END DO
+      END ASSOCIATE
+    END DO
+    DEALLOCATE(g%LaggedSupplyMask)
+    failedCell=0
+    ierr=TimeStepOK
+  END SUBROUTINE ConfigureImplicitMineralSupply
+
+  SUBROUTINE RefreshLaggedMineralSupply(g,state,ierr,failedCell)
+    ! Derive ONLY lagged rate parameters, not an inventory or source.
+    ! Called once at the beginning of an attempted accepted timestep (also
+    ! after restart), never inside Newton, line search or timestep retries.
+    ! Stage the new limits for every cell before changing any pathway.
+    TYPE(MultiphaseGrid), INTENT(INOUT) :: g
+    TYPE(MultiphaseInitialState), INTENT(IN) :: state
+    INTEGER(I4B), INTENT(OUT) :: ierr,failedCell
+    TYPE(CellChemistryResult) :: c
+    REAL(DP), ALLOCATABLE :: cap(:,:)
+    LOGICAL, ALLOCATABLE :: available(:,:)
+    INTEGER :: i,j,n,neq,nc,nr,stat,iw
+    INTEGER(I4B) :: code,ilim
+    failedCell=0
+    ierr=TimeStepOK
+    IF (.NOT.ALLOCATED(g%LaggedSupplyMask)) RETURN
+    ierr=TimeStepInvalid
+    IF (.NOT.state%Ready .OR. .NOT.state%Graph%Ready) RETURN
+    IF (.NOT.ALLOCATED(g%Cell) .OR. .NOT.ALLOCATED(state%X)) RETURN
+    n=state%Graph%nCell
+    neq=state%Graph%Layout%nEquation
+    nc=state%Graph%Layout%Isothermal%nComponent
+    iw=state%Graph%Layout%Isothermal%Pressure
+    IF (n<1 .OR. nc<1 .OR. neq<nc .OR. iw<1 .OR. iw>nc) RETURN
+    IF (n>HUGE(n)/neq) RETURN
+    IF (SIZE(g%Cell)/=n .OR. SIZE(state%X)/=n*neq .OR. SIZE(g%LaggedSupplyMask)/=nc) RETURN
+    IF (g%LaggedSupplyMask(iw)) RETURN ! never limit by the water/pressure slot
+    IF (.NOT.ALL(IEEE_IS_FINITE([g%LaggedSupplyDiffusivity,g%LaggedSupplyLength]))) RETURN
+    IF (g%LaggedSupplyDiffusivity<0.0_DP .OR. g%LaggedSupplyLength<=0.0_DP) RETURN
+    nr=0
+    DO i=1,n
+      failedCell=i
+      IF (.NOT.ALLOCATED(g%Cell(i)%Minerals%Mechanism) .OR. &
+          .NOT.ALLOCATED(g%Cell(i)%Minerals%Stoich)) RETURN
+      IF (ANY(SHAPE(g%Cell(i)%Minerals%Stoich)/=[SIZE(g%Cell(i)%Minerals%Mechanism),nc])) RETURN
+      nr=MAX(nr,SIZE(g%Cell(i)%Minerals%Mechanism))
+    END DO
+    failedCell=0
+    ALLOCATE(cap(nr,n),available(nr,n),STAT=stat)
+    IF (stat/=0) THEN
+      ierr=TimeStepFatal
+      RETURN
+    END IF
+    cap=0.0_DP
+    available=.FALSE.
+    DO i=1,n
+      failedCell=i
+      ASSOCIATE(m=>g%Cell(i)%Minerals)
+        IF (SIZE(m%Mechanism)==0) CYCLE
+        CALL EvaluateCellChemistry(g%Cell(i)%Chemistry,state%X((i-1)*neq+1:i*neq),c,code, &
+             ChemistryOnly=.TRUE.,BuildDerivatives=.FALSE.)
+        IF (code/=CellChemistryOK) RETURN
+        DO j=1,SIZE(m%Mechanism)
+          IF (.NOT.ANY(m%Mechanism(j)%Law%RateType== &
+              [RateTST,RatePrecipitationOnly,RateTSTInhibition,RateTSTPassivation])) CYCLE
+          CALL EvaluateLaggedSupplyLimit(c%ComponentMolality,m%Stoich(j,:),g%LaggedSupplyDiffusivity, &
+               g%LaggedSupplyLength,g%LaggedSupplyMask,cap(j,i),ilim,code)
+          IF (code/=TimeStepOK) RETURN
+          available(j,i)=ilim/=0
+        END DO
+      END ASSOCIATE
+    END DO
+    DO i=1,n
+      ASSOCIATE(m=>g%Cell(i)%Minerals)
+        DO j=1,SIZE(m%Mechanism)
+          IF (.NOT.ANY(m%Mechanism(j)%Law%RateType== &
+              [RateTST,RatePrecipitationOnly,RateTSTInhibition,RateTSTPassivation])) CYCLE
+          m%Mechanism(j)%Law%UseDiffusionLimit=.TRUE.
+          m%Mechanism(j)%SupplyAvailable=available(j,i)
+          m%Mechanism(j)%SupplyLimit=cap(j,i)
+        END DO
+      END ASSOCIATE
+    END DO
+    failedCell=0
+    ierr=TimeStepOK
+  END SUBROUTINE RefreshLaggedMineralSupply
 
   PURE LOGICAL FUNCTION ValidOptions(o) RESULT(ok)
     TYPE(MultiphaseTimeOptions), INTENT(IN) :: o
@@ -353,6 +501,7 @@ CONTAINS
     REAL(DP) :: remaining,dtSec,dtFloor,reduced,nominalDt,newTime
     REAL(DP) :: perfT
     INTEGER :: n,neq,allocStatus,i,sg
+    INTEGER(I4B) :: supplyStatus,supplyCell
     LOGICAL :: useTemporal,recoverEvent
 
     ierr=TimeStepInvalid
@@ -387,6 +536,12 @@ CONTAINS
     IF (EventSec==clock%TimeSec) THEN
       ierr=TimeStepAtEvent
       stats%ReachedEvent=.TRUE.
+      RETURN
+    END IF
+    CALL RefreshLaggedMineralSupply(g,state,supplyStatus,supplyCell)
+    IF (supplyStatus/=TimeStepOK) THEN
+      ierr=TimeStepFatal
+      WRITE(stats%LastRejection,'(A,I0)') 'accepted-state precipitation diffusion supply failed, cell=',supplyCell
       RETURN
     END IF
     remaining=EventSec-clock%TimeSec
@@ -500,6 +655,8 @@ CONTAINS
         stats%LastRejection='grid Newton/assembly solve failed'
         IF (stats%LastSolve%BalanceChecked .AND. .NOT.stats%LastSolve%BalancePassed) &
              stats%LastRejection='physical component/energy step balance not satisfied'
+        IF (stats%LastSolve%LastNewtonStatus==MultiphaseNewtonStagnation) &
+             stats%LastRejection='Newton stagnation safeguard (timestep reduced)'
         IF (FatalSolve(stats%LastGridStatus,stats%LastSolve)) THEN
           ierr=TimeStepFatal
           EXIT

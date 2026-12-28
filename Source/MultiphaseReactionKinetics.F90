@@ -96,8 +96,88 @@ MODULE MultiphaseReactionKinetics
   PUBLIC :: EvaluateKineticPrefactor,EvaluateMineralAffinity
   PUBLIC :: EvaluateMineralRate,MineralRateDifferential,MineralRateDifferentialsLaggedSupply
   PUBLIC :: LimitMineralDissolution,BuildMineralComponentTransfer
+  PUBLIC :: EvaluateMineralSupplyLimit
 
 CONTAINS
+
+  PURE SUBROUTINE EvaluateMineralSupplyLimit(total,nu,diff,length,mask,cap,ilim,ierr,Slope,Reverse)
+    ! Legacy DiffusionRateMax for positive boundary layer length, in SI time units.
+    ! Preserve the legacy numerical molality-as-mol/L approximation (factor 1000).
+    ! nu is in the dissolution direction. No eligible component => no limiter.
+    REAL(DP), INTENT(IN) :: total(:),nu(:),diff,length
+    LOGICAL, INTENT(IN) :: mask(:)
+    REAL(DP), INTENT(OUT) :: cap
+    INTEGER(I4B), INTENT(OUT) :: ilim,ierr
+    ! Optional active-branch derivative with respect to total(ilim).
+    ! At an exact tie the first eligible minimum is used; at nonpositive
+    ! concentration choose the zero derivative of the clipped branch.
+    REAL(DP), OPTIONAL, INTENT(OUT) :: Slope
+    ! Reverse selects the aqueous reactants of dissolution (nu < 0).
+    LOGICAL, OPTIONAL, INTENT(IN) :: Reverse
+    REAL(DP) :: dOverL,rdiff,logRate,num,demand,direction
+    INTEGER :: j
+    cap=0.0_DP
+    ilim=0
+    IF (PRESENT(Slope)) Slope=0.0_DP
+    ierr=ReactionKineticsInvalidState
+    IF (SIZE(total)/=SIZE(nu) .OR. SIZE(total)/=SIZE(mask)) RETURN
+    IF (.NOT.ALL(IEEE_IS_FINITE(total)) .OR. .NOT.ALL(IEEE_IS_FINITE(nu))) RETURN
+    IF (.NOT.ALL(IEEE_IS_FINITE([diff,length]))) RETURN
+    IF (diff<0.0_DP .OR. length<=0.0_DP) RETURN
+    IF (diff>HUGE(diff)/1000.0_DP) RETURN
+    num=1000.0_DP*diff
+    IF (length<1.0_DP) THEN
+      IF (num>HUGE(num)*length) RETURN
+    END IF
+    dOverL=num/length
+    direction=1.0_DP
+    IF (PRESENT(Reverse)) THEN
+      IF (Reverse) direction=-1.0_DP
+    END IF
+    cap=HUGE(1.0_DP)
+    DO j=1,SIZE(total)
+      demand=direction*nu(j)
+      IF (.NOT.mask(j) .OR. demand<=0.0_DP) CYCLE
+      IF (dOverL==0.0_DP .OR. total(j)<=0.0_DP) THEN
+        rdiff=0.0_DP
+      ELSE
+        ! Use the same arithmetic as DiffusionRateMax in the normal range.
+        ! Only extreme products need a guarded log-domain evaluation.
+        num=0.0_DP
+        IF (total(j)>1.0_DP) THEN
+          IF (dOverL>HUGE(dOverL)/total(j)) num=-1.0_DP
+        END IF
+        IF (num<0.0_DP) THEN
+          logRate=LOG(dOverL)+LOG(total(j))-LOG(demand)
+          IF (logRate>=LOG(HUGE(1.0_DP))) CYCLE
+          rdiff=EXP(logRate)
+        ELSE
+          num=dOverL*total(j)
+          IF (demand<1.0_DP) THEN
+            IF (num>HUGE(num)*demand) CYCLE
+          END IF
+          rdiff=num/demand
+        END IF
+      END IF
+      IF (rdiff<cap) THEN
+        cap=rdiff
+        ilim=j
+      END IF
+    END DO
+    IF (ilim==0) cap=0.0_DP
+    IF (PRESENT(Slope)) THEN
+      IF (ilim/=0) THEN
+        IF (total(ilim)>0.0_DP .AND. dOverL>0.0_DP) THEN
+          demand=direction*nu(ilim)
+          IF (demand<1.0_DP) THEN
+            IF (dOverL>HUGE(dOverL)*demand) RETURN
+          END IF
+          Slope=dOverL/demand
+        END IF
+      END IF
+    END IF
+    ierr=ReactionKineticsOK
+  END SUBROUTINE EvaluateMineralSupplyLimit
 
   PURE SUBROUTINE MineralLogSaturation(Stoich,LnPrimaryActivity,LnKeqMineral,LnOmega,ierr)
     ! ln(Omega)=ln(IAP)-ln(K), where mineral keqmin uses +ln(10)*log10(K).
@@ -272,13 +352,17 @@ CONTAINS
   END SUBROUTINE
 
   PURE SUBROUTINE EvaluateMineralRate(Law,TemperatureK,LnOmega,ReactiveArea,Prefactor, &
-       SupplyAvailable,SupplyLimit,Result,ierr)
+       SupplyAvailable,SupplyLimit,Result,ierr,DissolutionSupply)
     TYPE(MineralRateLaw), INTENT(IN) :: Law
     REAL(DP), INTENT(IN) :: TemperatureK,LnOmega,ReactiveArea,Prefactor,SupplyLimit
     LOGICAL, INTENT(IN) :: SupplyAvailable ! ilim/=0 in the legacy supply evaluator
     TYPE(MineralRateResult), INTENT(OUT) :: Result
     INTEGER(I4B), INTENT(OUT) :: ierr
-    REAL(DP) :: act,logk,k,raw,rmixed,drdRaw,drdLimit,ratio
+    ! Optional: the supplied cap is a dissolution reactant supply.
+    ! Callers must select it using negative dissolution stoichiometry.
+    LOGICAL, OPTIONAL, INTENT(IN) :: DissolutionSupply
+    REAL(DP) :: act,logk,k,raw,rmixed,drdRaw,drdLimit,ratio,mag
+    LOGICAL :: reverse,limitRate
     Result=MineralRateResult()
     ierr=ReactionKineticsInvalidState
     IF (.NOT.ALL(IEEE_IS_FINITE([TemperatureK,LnOmega,ReactiveArea,Prefactor,Law%Rate25,Law%ActivationKcalMol]))) RETURN
@@ -303,27 +387,39 @@ CONTAINS
     rmixed=raw
     drdRaw=1.0_DP
     drdLimit=0.0_DP
-    ! Resistance-in-series limiter, precipitation only. When supply is
-    ! lagged (legacy sn), set dSupply=0. At raw=0 choose the unlimited
-    ! branch, as in reaction/jacmin. No finite supply cap for dissolution.
-    IF (Law%UseDiffusionLimit .AND. SupplyAvailable .AND. raw>0.0_DP .AND. &
-        ANY(Law%RateType==[RateTST,RatePrecipitationOnly,RateTSTInhibition,RateTSTPassivation])) THEN
+    ! Preserve the precipitation-only default. The optional reverse cap
+    ! is applied to dissolution, not to precipitation (the opposite reactants).
+    ! At raw=0 retain the intrinsic TST slope. For positive caps the
+    ! first derivative agrees from both sides, even for unequal caps.
+    reverse=.FALSE.
+    IF (PRESENT(DissolutionSupply)) reverse=DissolutionSupply
+    IF (reverse) THEN
+      limitRate=raw<0.0_DP .AND. ANY(Law%RateType== &
+           [RateTST,RateDissolutionOnly,RateTSTInhibition,RateTSTPassivation])
+    ELSE
+      limitRate=raw>0.0_DP .AND. ANY(Law%RateType== &
+           [RateTST,RatePrecipitationOnly,RateTSTInhibition,RateTSTPassivation])
+    END IF
+    IF (Law%UseDiffusionLimit .AND. SupplyAvailable .AND. limitRate) THEN
       Result%SupplyLimited=.TRUE.
+      mag=ABS(raw)
       IF (SupplyLimit==0.0_DP) THEN
         rmixed=0.0_DP
         drdRaw=0.0_DP
         drdLimit=1.0_DP  ! one-sided derivative for increasing supply
-      ELSE IF (raw<=SupplyLimit) THEN
-        ratio=raw/SupplyLimit
-        rmixed=raw/(1.0_DP+ratio)
+      ELSE IF (mag<=SupplyLimit) THEN
+        ratio=mag/SupplyLimit
+        rmixed=SIGN(mag/(1.0_DP+ratio),raw)
         drdRaw=1.0_DP/(1.0_DP+ratio)**2
         drdLimit=(ratio/(1.0_DP+ratio))**2
       ELSE
-        ratio=SupplyLimit/raw
-        rmixed=SupplyLimit/(1.0_DP+ratio)
+        ratio=SupplyLimit/mag
+        rmixed=SIGN(SupplyLimit/(1.0_DP+ratio),raw)
         drdRaw=(ratio/(1.0_DP+ratio))**2
         drdLimit=1.0_DP/(1.0_DP+ratio)**2
       END IF
+      ! The derivative w.r.t. the positive cap is negative for dissolution.
+      drdLimit=SIGN(drdLimit,raw)
     END IF
     Result%SurfaceRate=raw
     Result%MixedSurfaceRate=rmixed
@@ -355,11 +451,12 @@ CONTAINS
     ierr=ReactionKineticsOK
   END SUBROUTINE
 
-  PURE SUBROUTINE MineralRateDifferentialsLaggedSupply(Result,dTemperatureK,dLnOmega,dArea,dPrefactor,dRate,ierr)
+  PURE SUBROUTINE MineralRateDifferentialsLaggedSupply(Result,dTemperatureK,dLnOmega,dArea,dPrefactor,dRate,ierr,dSupply)
     ! Independent Newton directions, evaluated with the same partials
-    ! of the already-validated mineral rate. Supply is lagged (dSupply=0).
+    ! of the already-validated mineral rate. Omitted dSupply means fixed supply.
     TYPE(MineralRateResult), INTENT(IN) :: Result
     REAL(DP), INTENT(IN) :: dTemperatureK(:),dLnOmega(:),dArea(:),dPrefactor(:)
+    REAL(DP), OPTIONAL, INTENT(IN) :: dSupply(:)
     REAL(DP), INTENT(OUT) :: dRate(:)
     INTEGER(I4B), INTENT(OUT) :: ierr
     INTEGER :: n,j
@@ -373,12 +470,26 @@ CONTAINS
         .NOT.ALL(IEEE_IS_FINITE(dArea)) .OR. .NOT.ALL(IEEE_IS_FINITE(dPrefactor))) RETURN
     IF (.NOT.ALL(IEEE_IS_FINITE([Result%dRatedT,Result%dRatedLnOmega,Result%dRatedArea, &
         Result%dRatedPrefactor,Result%dRatedSupply]))) RETURN
-    !$OMP SIMD
-    DO j=1,n
-      dRate(j)=Result%dRatedT*dTemperatureK(j)+Result%dRatedLnOmega*dLnOmega(j)+ &
-          Result%dRatedArea*dArea(j)+Result%dRatedPrefactor*dPrefactor(j)+Result%dRatedSupply*0.0_DP
-    END DO
-    !$OMP END SIMD
+    IF (PRESENT(dSupply)) THEN
+      IF (SIZE(dSupply)/=n) THEN
+        ierr=ReactionKineticsInvalidSize
+        RETURN
+      END IF
+      IF (.NOT.ALL(IEEE_IS_FINITE(dSupply))) RETURN
+      !$OMP SIMD
+      DO j=1,n
+        dRate(j)=Result%dRatedT*dTemperatureK(j)+Result%dRatedLnOmega*dLnOmega(j)+ &
+            Result%dRatedArea*dArea(j)+Result%dRatedPrefactor*dPrefactor(j)+Result%dRatedSupply*dSupply(j)
+      END DO
+      !$OMP END SIMD
+    ELSE
+      !$OMP SIMD
+      DO j=1,n
+        dRate(j)=Result%dRatedT*dTemperatureK(j)+Result%dRatedLnOmega*dLnOmega(j)+ &
+            Result%dRatedArea*dArea(j)+Result%dRatedPrefactor*dPrefactor(j)+Result%dRatedSupply*0.0_DP
+      END DO
+      !$OMP END SIMD
+    END IF
     ierr=ReactionKineticsNumericRange
     IF (.NOT.ALL(IEEE_IS_FINITE(dRate))) RETURN
     ierr=ReactionKineticsOK

@@ -65,7 +65,8 @@ MODULE MultiphaseCellReactions
   ! BaseArea is the effective lagged area per bulk volume (m2/m3);
   ! optionally multiply by Sw**WettingExponent. Default exponent zero
   ! reproduces supplied area, without an extra saturation/porosity factor.
-  ! Supply limit and solid-dependent factors are lagged during Newton.
+  ! Solid-dependent factors are lagged during Newton. Supply may be
+  ! fixed/lagged or evaluated implicitly from the current aqueous totals.
   !
   ! Heat is an optional explicit reaction heat source consistent with the
   ! chosen sensible-energy reference convention. DeltaH is in J/mol of
@@ -117,6 +118,11 @@ MODULE MultiphaseCellReactions
     REAL(DP), ALLOCATABLE :: Log10K(:),Fit(:,:) ! (equilibrium row, 5)
     TYPE(CellMineralInventory), ALLOCATABLE :: Mineral(:)
     TYPE(CellMineralMechanism), ALLOCATABLE :: Mechanism(:)
+    ! Allocated mask selects current-state supply for eligible pathways.
+    ! Units and component exclusions are identical to the lagged model.
+    LOGICAL, ALLOCATABLE :: ImplicitSupplyMask(:)
+    LOGICAL :: ImplicitSupplyBidirectional=.FALSE.
+    REAL(DP) :: ImplicitSupplyDiffusivity=0.0_DP,ImplicitSupplyLength=0.0_DP
   END TYPE
 
   TYPE, PUBLIC :: CellReactionResult
@@ -295,6 +301,15 @@ CONTAINS
     nk=SIZE(A%Log10K)
     IF (ANY(SHAPE(A%Stoich)/=[nr,nc]) .OR. ANY(SHAPE(A%Fit)/=[nk,5])) RETURN
     IF (.NOT.ALL(IEEE_IS_FINITE(A%Stoich))) RETURN
+    IF (A%ImplicitSupplyBidirectional .AND. .NOT.ALLOCATED(A%ImplicitSupplyMask)) RETURN
+    IF (ALLOCATED(A%ImplicitSupplyMask)) THEN
+      IF (SIZE(A%ImplicitSupplyMask)/=nc) RETURN
+      k=C%Layout%Isothermal%Pressure
+      IF (k<1 .OR. k>nc) RETURN
+      IF (A%ImplicitSupplyMask(k)) RETURN
+      IF (.NOT.ALL(IEEE_IS_FINITE([A%ImplicitSupplyDiffusivity,A%ImplicitSupplyLength]))) RETURN
+      IF (A%ImplicitSupplyDiffusivity<0.0_DP .OR. A%ImplicitSupplyLength<=0.0_DP) RETURN
+    END IF
     DO k=1,nm
       IF (.NOT.ALL(IEEE_IS_FINITE([A%Mineral(k)%OldVolumeFraction,A%Mineral(k)%MolarVolume]))) RETURN
       IF (A%Mineral(k)%OldVolumeFraction<0.0_DP .OR. A%Mineral(k)%OldVolumeFraction>1.0_DP .OR. &
@@ -322,12 +337,15 @@ CONTAINS
     LOGICAL, OPTIONAL, INTENT(IN) :: UseOptimizedDerivatives
     TYPE(MineralRateResult) :: rate
     INTEGER :: nc,neq,nr,nm,nk,k,j,m,lk,ng,allocError
+    INTEGER(I4B) :: ilim
     REAL(DP) :: T,Sw,dT,dSw,dArea,dOmega,pref,dPref,newVF,dVF,heatCp,volumeScale
-    INTEGER, PARAMETER :: colT=1,colSw=2,colArea=3,colOmega=4,colPref=5,colRate=6
+    REAL(DP) :: supply,supplySlope,dSupply
+    INTEGER, PARAMETER :: colT=1,colSw=2,colArea=3,colOmega=4,colPref=5,colRate=6,colSupply=7
     REAL(DP), ALLOCATABLE :: directionWork(:,:)
     REAL(DP), ALLOCATABLE :: raw(:),dRaw(:),limited(:),dLimited(:),zero(:),unused(:)
     INTEGER, ALLOCATABLE :: idx(:)
-    LOGICAL :: depleted,derivatives,optimized,powerOnly,emptyFactors
+    LOGICAL :: depleted,derivatives,optimized,powerOnly,emptyFactors,supplyAvailable,implicitSupply
+    LOGICAL :: dissolutionSupply
     ierr=CellReactionsInvalidInput
     R%FailedKernel='reaction data or cell not ready'
     derivatives=.TRUE.
@@ -349,7 +367,7 @@ CONTAINS
       R%Transfer(nc),R%dTransfer(nc,neq),R%dReactionHeat(neq),zero(nr),unused(nc),STAT=allocError)
     IF (allocError/=0) RETURN
     IF (optimized) THEN
-      ALLOCATE(directionWork(neq,6),STAT=allocError)
+      ALLOCATE(directionWork(neq,MERGE(7,6,ALLOCATED(A%ImplicitSupplyMask))),STAT=allocError)
       IF (allocError/=0) RETURN
       DO j=1,neq
         directionWork(j,colT)=C%EnergyDirection(j)%dTemperatureK
@@ -394,9 +412,32 @@ CONTAINS
         R%FailedKernel='mineral kinetic prefactor'
         CALL EvaluateMechanismPrefactor(A,Mech,C,0,R%Prefactor(k),dPref,R%KernelError)
         IF (R%KernelError/=ReactionKineticsOK) RETURN
+        supply=Mech%SupplyLimit
+        supplyAvailable=Mech%SupplyAvailable
+        supplySlope=0.0_DP
+        ilim=0
+        ! All supported TST affinities have the sign of ln(Omega).
+        ! Direction-only laws still enforce their original inactive branch.
+        dissolutionSupply=A%ImplicitSupplyBidirectional .AND. R%LnOmega(k)<0.0_DP
+        implicitSupply=ALLOCATED(A%ImplicitSupplyMask) .AND. Mech%Law%UseDiffusionLimit .AND. &
+            (ANY(Mech%Law%RateType==[RateTST,RatePrecipitationOnly,RateTSTInhibition,RateTSTPassivation]) .OR. &
+             (dissolutionSupply .AND. Mech%Law%RateType==RateDissolutionOnly))
+        IF (implicitSupply) THEN
+          R%FailedKernel='implicit mineral supply'
+          IF (derivatives) THEN
+            CALL EvaluateMineralSupplyLimit(C%ComponentMolality,A%Stoich(k,:),A%ImplicitSupplyDiffusivity, &
+                 A%ImplicitSupplyLength,A%ImplicitSupplyMask,supply,ilim,R%KernelError,Slope=supplySlope, &
+                 Reverse=dissolutionSupply)
+          ELSE
+            CALL EvaluateMineralSupplyLimit(C%ComponentMolality,A%Stoich(k,:),A%ImplicitSupplyDiffusivity, &
+                 A%ImplicitSupplyLength,A%ImplicitSupplyMask,supply,ilim,R%KernelError,Reverse=dissolutionSupply)
+          END IF
+          IF (R%KernelError/=ReactionKineticsOK) RETURN
+          supplyAvailable=ilim/=0
+        END IF
         R%FailedKernel='mineral rate'
         CALL EvaluateMineralRate(Mech%Law,T,R%LnOmega(k),R%ReactiveArea(k),R%Prefactor(k), &
-            Mech%SupplyAvailable,Mech%SupplyLimit,rate,R%KernelError)
+            supplyAvailable,supply,rate,R%KernelError,DissolutionSupply=dissolutionSupply)
         IF (R%KernelError/=ReactionKineticsOK) RETURN
         R%RawRates(k)=rate%BulkRate
         R%SupplyLimited(k)=rate%SupplyLimited
@@ -427,8 +468,15 @@ CONTAINS
             END IF
           END DO
           R%FailedKernel='mineral rate derivative'
-          CALL MineralRateDifferentialsLaggedSupply(rate,directionWork(:,colT),directionWork(:,colOmega), &
-              directionWork(:,colArea),directionWork(:,colPref),directionWork(:,colRate),R%KernelError)
+          IF (implicitSupply .AND. rate%SupplyLimited .AND. ilim/=0) THEN
+            directionWork(:,colSupply)=supplySlope*C%dComponentMolality(ilim,:)
+            CALL MineralRateDifferentialsLaggedSupply(rate,directionWork(:,colT),directionWork(:,colOmega), &
+                directionWork(:,colArea),directionWork(:,colPref),directionWork(:,colRate),R%KernelError, &
+                dSupply=directionWork(:,colSupply))
+          ELSE
+            CALL MineralRateDifferentialsLaggedSupply(rate,directionWork(:,colT),directionWork(:,colOmega), &
+                directionWork(:,colArea),directionWork(:,colPref),directionWork(:,colRate),R%KernelError)
+          END IF
           IF (R%KernelError/=ReactionKineticsOK) RETURN
           R%dRawRates(k,:)=directionWork(:,colRate)
         ELSE
@@ -445,7 +493,10 @@ CONTAINS
             CALL EvaluateMechanismPrefactor(A,Mech,C,j,pref,dPref,R%KernelError)
             IF (R%KernelError/=ReactionKineticsOK) RETURN
             R%FailedKernel='mineral rate derivative'
-            CALL MineralRateDifferential(rate,dT,dOmega,dArea,dPref,0.0_DP,R%dRawRates(k,j),R%KernelError)
+            dSupply=0.0_DP
+            IF (implicitSupply .AND. rate%SupplyLimited .AND. ilim/=0) &
+                dSupply=supplySlope*C%dComponentMolality(ilim,j)
+            CALL MineralRateDifferential(rate,dT,dOmega,dArea,dPref,dSupply,R%dRawRates(k,j),R%KernelError)
             IF (R%KernelError/=ReactionKineticsOK) RETURN
           END DO
         END IF

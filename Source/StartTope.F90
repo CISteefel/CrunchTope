@@ -87,6 +87,7 @@ USE MultiphaseLegacyAqueousKinetics, ONLY: LegacyAqueousKinetics, LegacyAqueousD
     CaptureResolvedLegacyAqueousKinetics, MapLegacyGridAqueousKinetics
 USE InitializeMultiphase, ONLY: MultiphaseInitialState
 USE MultiphaseAssembly, ONLY: MultiphaseGrid
+USE MultiphaseTimeStepper, ONLY: RefreshLaggedMineralSupply,ConfigureImplicitMineralSupply,TimeStepOK
 USE MultiphaseApplication, ONLY: RunPreparedMultiphaseInput, ApplicationOK
 USE MultiphaseOutput, ONLY: MultiphaseOutputMetadata
 USE MultiphaseDriver, ONLY: MultiphaseDriverReport
@@ -710,7 +711,8 @@ INTEGER(I4B)                                 :: nBoundaryConditionZone_Richards 
 CHARACTER (LEN=mls)                                           :: SerpentineFile_Mesh
 REAL(DP), DIMENSION(290,1,1)          :: xPrint
 #ifndef ALQUIMIA
-LOGICAL(LGT) :: mpLiveReactionTest,mpTransient
+LOGICAL(LGT) :: mpLiveReactionTest,mpTransient,mpSupplyImplicit,mpSupplyBidirectional
+REAL(DP) :: mpSupplyDiffusivity,mpSupplyLength
 #endif
 
 #if defined(ALQUIMIA)
@@ -868,6 +870,10 @@ WRITE(*,*) ' Title of simulation: ', ltitle(1:72)
 WRITE(*,*)
 
 !  *****************RUNTIME BLOCK***********************
+#ifndef ALQUIMIA
+mpSupplyImplicit=.FALSE.
+mpSupplyBidirectional=.FALSE.
+#endif
 section = 'runtime'
 CALL readblock(nin,nout,section,found,ncount)
 
@@ -1612,6 +1618,36 @@ IF (found) THEN
   parchar = 'UseDiffusionLimit'
   parfind = ' '
   CALL read_logical(nout,lchar,parchar,parfind,UseDiffusionLimit)
+
+#ifndef ALQUIMIA
+  ! The live multiphase dispatch precedes the legacy TRANSPORT scaling.
+  ! Read a separate SI diffusivity rather than using stale/scaled dcoeff
+  ! or the porous-medium transport diffusivity.
+  mpSupplyDiffusivity=-1.0_DP
+  mpSupplyLength=1.0E-5_DP
+  parchar='multiphase_supply_implicit'
+  parfind=' '
+  CALL read_logical(nout,lchar,parchar,parfind,mpSupplyImplicit)
+  IF (mpSupplyImplicit .AND. .NOT.UseDiffusionLimit) &
+      ERROR STOP 'multiphase_supply_implicit requires UseDiffusionLimit.'
+  parchar='multiphase_supply_bidirectional'
+  parfind=' '
+  CALL read_logical(nout,lchar,parchar,parfind,mpSupplyBidirectional)
+  IF (mpSupplyBidirectional .AND. .NOT.mpSupplyImplicit) &
+      ERROR STOP 'multiphase_supply_bidirectional requires multiphase_supply_implicit.'
+  IF (UseDiffusionLimit) THEN
+    parchar='multiphase_supply_diffusivity'
+    parfind=' '
+    realjunk=0.0_DP
+    CALL read_par(nout,lchar,parchar,parfind,realjunk,section)
+    IF (parfind/=' ') mpSupplyDiffusivity=realjunk
+    parchar='multiphase_supply_length'
+    parfind=' '
+    realjunk=0.0_DP
+    CALL read_par(nout,lchar,parchar,parfind,realjunk,section)
+    IF (parfind/=' ') mpSupplyLength=realjunk
+  END IF
+#endif
 
   parchar = 'generic_rates'
   parfind = ' '
@@ -3173,6 +3209,8 @@ IF (found) THEN
   parfind = ' '
   CALL read_logical(nout,lchar,parchar,parfind,MultiphaseFlow)
 END IF
+IF (mpSupplyImplicit .AND. .NOT.MultiphaseFlow) &
+    ERROR STOP 'multiphase_supply_implicit requires multiphase_flow.'
 #endif
 
 CALL find_condition(nin,nout,found,phfound,ncomp,     &
@@ -4866,11 +4904,12 @@ IF (MultiphaseFlow) THEN
             TYPE(LegacyAqueousDiagnostic) :: mpAqDiagnostic
             REAL(DP), ALLOCATABLE :: mpVolume(:,:,:,:),mpArea(:,:,:,:),mpPorFactor(:,:,:)
             INTEGER :: ix,iy,iz,icond
-            INTRINSIC :: SUM
+            INTEGER(I4B) :: supplyCell
+            INTRINSIC :: SUM,COUNT
             ! Only condition-based mineral inventories and initial bulk
             ! areas are supported here. No feedback to permeability,
-            ! porosity, mineral distribution files, or precipitation supply.
-            IF (ReadMineralFile .OR. UseDiffusionLimit .OR. PseudomorphicLogical .OR. &
+            ! porosity or mineral distribution files.
+            IF (ReadMineralFile .OR. PseudomorphicLogical .OR. &
                 PorosityDamp/=1.0_DP .OR. nrct/=nkin) &
                 ERROR STOP 'Unsupported mineral distribution or kinetic option for live reaction test.'
             IF (ANY(MineralMoles(:nrct,:nchem)/=0.0_DP)) &
@@ -4906,6 +4945,42 @@ IF (MultiphaseFlow) THEN
               WRITE(*,*) 'Mineral mapping:',mpStatus,' stage: ',TRIM(mpKinDiagnostic%FailedStage), &
                    ' cell:',mpKinDiagnostic%CellXYZ
               ERROR STOP 'Live mineral grid mapping failed.'
+            END IF
+            IF (UseDiffusionLimit) THEN
+              IF (mpSupplyDiffusivity<0.0_DP .OR. mpSupplyLength<=0.0_DP) &
+                   ERROR STOP 'UseDiffusionLimit requires multiphase_supply_diffusivity >= 0 and positive multiphase_supply_length.'
+              mpGrid%LaggedSupplyDiffusivity=mpSupplyDiffusivity
+              mpGrid%LaggedSupplyLength=mpSupplyLength
+              ALLOCATE(mpGrid%LaggedSupplyMask(ncomp),STAT=mpAlloc)
+              IF (mpAlloc/=0) ERROR STOP 'Cannot allocate precipitation supply mask.'
+              mpGrid%LaggedSupplyMask=.TRUE.
+              ! Legacy exclusions plus explicit water slot (normally slot 1).
+              mpGrid%LaggedSupplyMask(1)=.FALSE.
+              mpGrid%LaggedSupplyMask(mpState%Graph%Layout%Isothermal%Pressure)=.FALSE.
+              IF (ikph>=1 .AND. ikph<=ncomp) mpGrid%LaggedSupplyMask(ikph)=.FALSE.
+              IF (iko2>=1 .AND. iko2<=ncomp) mpGrid%LaggedSupplyMask(iko2)=.FALSE.
+              WRITE(*,*) 'Eligible supply components:',COUNT(mpGrid%LaggedSupplyMask)
+              IF (mpSupplyImplicit) THEN
+                CALL ConfigureImplicitMineralSupply(mpGrid,mpState,mpStatus,supplyCell, &
+                     Bidirectional=mpSupplyBidirectional)
+              ELSE
+                CALL RefreshLaggedMineralSupply(mpGrid,mpState,mpStatus,supplyCell)
+              END IF
+              IF (mpStatus/=TimeStepOK) THEN
+                WRITE(*,*) 'Precipitation supply initialization failed, cell:',supplyCell
+                ERROR STOP 'Invalid mineral diffusion supply.'
+              END IF
+              IF (mpSupplyImplicit) THEN
+                IF (mpSupplyBidirectional) THEN
+                  WRITE(*,*) 'MULTIPHASE IMPLICIT BIDIRECTIONAL DIFFUSION SUPPLY ENABLED'
+                ELSE
+                  WRITE(*,*) 'MULTIPHASE IMPLICIT DIFFUSION SUPPLY ENABLED'
+                END IF
+              ELSE
+                WRITE(*,*) 'MULTIPHASE LAGGED DIFFUSION SUPPLY ENABLED'
+              END IF
+              WRITE(*,*) 'Supply D (m2/s):',mpGrid%LaggedSupplyDiffusivity, &
+                   ' boundary layer (m):',mpGrid%LaggedSupplyLength
             END IF
             CALL CaptureResolvedLegacyAqueousKinetics(ncomp,nspec,nrct,ikin,REAL(secyr,DP), &
                  .FALSE.,mpAqueous,mpAqDiagnostic,mpStatus)

@@ -45,7 +45,14 @@ MODULE MultiphaseGridSolver
   USE MultiphaseAssembly
   USE MultiphasePETSc
   USE SolveMultiphase
+  USE MultiphaseCellChemistry, ONLY: CellChemistryResult,EvaluateCellChemistry,CellChemistryOK
+  USE MultiphaseCellReactions, ONLY: CellReactionResult,EvaluateCellReactions,CellReactionsOK
+  USE MultiphaseAqueousKinetics, ONLY: AqueousKineticsResult,EvaluateAqueousKinetics,AqueousKineticsOK
+  USE MultiphaseReactionKinetics, ONLY: EvaluateMineralSupplyLimit,ReactionKineticsOK, &
+       RateTST,RatePrecipitationOnly,RateTSTInhibition,RateTSTPassivation,RateDissolutionOnly
+  USE MultiphaseResidual, ONLY: EvaluateComponentInventoryDifferential,MultiphaseResidualOK
   USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
+  USE, INTRINSIC :: ISO_FORTRAN_ENV, ONLY: MP_OUTPUT_UNIT=>OUTPUT_UNIT
   IMPLICIT NONE
   PRIVATE
   ! Bridge between the standalone finite-volume assembler and the
@@ -425,8 +432,16 @@ CONTAINS
     INTEGER :: allocError
     LOGICAL :: initialAssembly,firstResidual,firstLinear,balanced,reuseEnabled
     LOGICAL, ALLOCATABLE :: priorGas(:),currentGas(:)
+    ! Diagnostic history only. Never feed this back into rates or the Jacobian.
+    LOGICAL, ALLOCATABLE :: tracePresent(:,:),traceDepleted(:,:)
+    LOGICAL :: mineralTraceEnabled
+    INTEGER :: traceEval
     CHARACTER(16) :: reuseEnvironment
     INTEGER :: envStatus,sgIndex,stride
+    ! Opt-in diagnostic only, local to one grid attempt.
+    INTEGER :: diagCell,diagComponent,diagIndex,diagIO,diagLinear
+    LOGICAL :: diagLargePrinted
+    CHARACTER(32) :: diagEnvironment
     REAL(DP) :: perfT
 
     stats=MultiphaseGridSolveStatistics()
@@ -440,11 +455,32 @@ CONTAINS
     ALLOCATE(work(SIZE(x)),attemptScale(SIZE(x)),attemptRoundoff(SIZE(x)),STAT=allocError)
     IF (allocError/=0) RETURN
     work=x
+    mineralTraceEnabled=options%TraceMinerals
+    traceEval=0
     CALL GET_ENVIRONMENT_VARIABLE('CRUNCHFLOW_MP_PC_REUSE',reuseEnvironment,STATUS=envStatus)
     reuseEnabled=.FALSE.
     IF (envStatus==0) reuseEnabled=TRIM(reuseEnvironment)=='1'
     sgIndex=graph%Layout%Isothermal%GasSaturation
     stride=graph%Layout%nEquation
+    diagCell=0
+    diagComponent=0
+    diagIndex=0
+    diagLinear=0
+    diagLargePrinted=.FALSE.
+    CALL GET_ENVIRONMENT_VARIABLE('CRUNCHFLOW_MP_DIAG_CELL',diagEnvironment,STATUS=envStatus)
+    IF (envStatus==0) THEN
+      READ(diagEnvironment,*,IOSTAT=diagIO) diagCell
+      IF (diagIO/=0) diagCell=0
+    END IF
+    CALL GET_ENVIRONMENT_VARIABLE('CRUNCHFLOW_MP_DIAG_COMPONENT',diagEnvironment,STATUS=envStatus)
+    IF (envStatus==0) THEN
+      READ(diagEnvironment,*,IOSTAT=diagIO) diagComponent
+      IF (diagIO/=0) diagComponent=0
+    END IF
+    IF (diagCell>=1 .AND. diagCell<=graph%nCell .AND. diagComponent>=1 .AND. &
+         diagComponent<=graph%Layout%Isothermal%nComponent) THEN
+      diagIndex=(diagCell-1)*stride+diagComponent
+    END IF
     IF (reuseEnabled) THEN
       IF (sgIndex<1 .OR. sgIndex>stride) RETURN
       ALLOCATE(priorGas(graph%nCell),currentGas(graph%nCell),STAT=allocError)
@@ -584,6 +620,85 @@ CONTAINS
       firstResidual=.FALSE.
       CALL RecordAssembly(trial,status)
       IF (status==AssemblyOK) R=trial%Residual
+      IF (mineralTraceEnabled) THEN
+        traceEval=traceEval+1
+        IF (status==AssemblyOK) CALL TraceMineralTrial(trial)
+      END IF
+    END SUBROUTINE
+
+    SUBROUTINE TraceMineralTrial(r)
+      ! Observe every valid residual evaluation, including rejected line
+      ! search trials. Compare with the preceding valid evaluated state.
+      ! The first evaluation is compared with the accepted old inventory.
+      ! Keep output bounded: global counts, first six switches, and all
+      ! switches in the cell of the largest scaled residual.
+      TYPE(MultiphaseAssemblyResult), INTENT(IN) :: r
+      INTEGER :: i,j,nm,nmax,ios,changed,appearing,disappearing,limitedEmpty,limitedStock,row,worstCell
+      REAL(DP) :: oldVF,newVF
+      LOGICAL :: presentNow,limitedNow,initial
+      initial=.NOT.ALLOCATED(tracePresent)
+      IF (initial) THEN
+        nmax=0
+        DO i=1,graph%nCell
+          nmax=MAX(nmax,SIZE(r%Minerals(i)%VolumeFraction))
+        END DO
+        ALLOCATE(tracePresent(nmax,graph%nCell),traceDepleted(nmax,graph%nCell),STAT=ios)
+        IF (ios/=0) THEN
+          mineralTraceEnabled=.FALSE.
+          WRITE(MP_OUTPUT_UNIT,'(A)') 'MP MINERAL TRACE disabled: diagnostic allocation failed'
+          RETURN
+        END IF
+        tracePresent=.FALSE.
+        traceDepleted=.FALSE.
+        DO i=1,graph%nCell
+          nm=SIZE(r%Minerals(i)%VolumeFraction)
+          DO j=1,nm
+            tracePresent(j,i)=g%Cell(i)%Minerals%Mineral(j)%OldVolumeFraction>0.0_DP
+          END DO
+        END DO
+      END IF
+      row=MAXLOC(ABS(r%Residual/attemptScale),DIM=1)
+      worstCell=(row-1)/stride+1
+      changed=0
+      appearing=0
+      disappearing=0
+      limitedEmpty=0
+      limitedStock=0
+      DO i=1,graph%nCell
+        DO j=1,SIZE(r%Minerals(i)%VolumeFraction)
+          oldVF=g%Cell(i)%Minerals%Mineral(j)%OldVolumeFraction
+          newVF=r%Minerals(i)%VolumeFraction(j)
+          presentNow=newVF>0.0_DP
+          limitedNow=r%Minerals(i)%Depleted(j)
+          IF (oldVF==0.0_DP .AND. presentNow) appearing=appearing+1
+          IF (oldVF>0.0_DP .AND. .NOT.presentNow) disappearing=disappearing+1
+          IF (limitedNow) THEN
+            IF (oldVF>0.0_DP) THEN
+              limitedStock=limitedStock+1
+            ELSE
+              limitedEmpty=limitedEmpty+1
+            END IF
+          END IF
+          IF ((presentNow .NEQV. tracePresent(j,i)) .OR. (limitedNow .NEQV. traceDepleted(j,i))) THEN
+            changed=changed+1
+            IF (changed<=6 .OR. i==worstCell) THEN
+              WRITE(MP_OUTPUT_UNIT,'(3(A,I0),2(A,ES18.10),4(A,L1))') &
+                   'MP MINERAL SWITCH eval=',traceEval,' cell=',i,' mineral=',j, &
+                   ' old_vf=',oldVF,' trial_vf=',newVF, &
+                   ' prior_present=',tracePresent(j,i),' trial_present=',presentNow, &
+                   ' prior_limited=',traceDepleted(j,i),' trial_limited=',limitedNow
+            END IF
+          END IF
+          tracePresent(j,i)=presentNow
+          traceDepleted(j,i)=limitedNow
+        END DO
+      END DO
+      IF (initial .OR. changed>0) THEN
+        WRITE(MP_OUTPUT_UNIT,'(7(A,I0))') &
+             'MP MINERAL BRANCHES eval=',traceEval,' switches=',changed,' residual_cell=',worstCell, &
+             ' appearing=',appearing,' disappearing=',disappearing,' limited_empty=',limitedEmpty, &
+             ' limited_stock=',limitedStock
+      END IF
     END SUBROUTINE
 
     SUBROUTINE LinearCallback(v,scaledR,rs,cs,dScaled,status)
@@ -624,6 +739,141 @@ CONTAINS
       IF (status/=MultiphasePETScOK) RETURN
       IF (reuseEnabled) priorGas=currentGas
       stats%MaxLinearResidual=MAX(stats%MaxLinearResidual,ksp%TrueResidualNorm)
+      IF (diagIndex>0) THEN
+        diagLinear=diagLinear+1
+        ! First two successful linear solves expose frozen versus current caps.
+        ! Also capture the first pathological correction in any later iteration.
+        IF (diagLinear<=2 .OR. (.NOT.diagLargePrinted .AND. &
+             ABS(cs(diagIndex)*dScaled(diagIndex))>=1.0E3_DP)) THEN
+          CALL TraceComponentRow(v,rs,cs,dScaled,ksp%TrueResidualNorm)
+          IF (ABS(cs(diagIndex)*dScaled(diagIndex))>=1.0E3_DP) diagLargePrinted=.TRUE.
+        END IF
+      END IF
     END SUBROUTINE
+
+    SUBROUTINE TraceComponentRow(v,rs,cs,dScaled,kspNorm)
+      ! Re-evaluate only the requested cell, at the exact state of the
+      ! assembled Jacobian. No change to trial, old, rates, PC or damping.
+      REAL(DP), INTENT(IN) :: v(:),rs(:),cs(:),dScaled(:),kspNorm
+      TYPE(CellChemistryResult) :: c
+      TYPE(CellReactionResult) :: m
+      TYPE(AqueousKineticsResult) :: a
+      INTEGER :: i,j,k,b,nc,off,nb,col,nd
+      INTEGER(I4B) :: code,lim
+      REAL(DP) :: vol,accum,faceOut,external,boundary,source,cap,candidate,nu
+      REAL(DP) :: jacDiag,jacMax,jstep,dStore,dMin,dAq,rowError,entry
+      REAL(DP) :: dMobile(graph%Layout%Isothermal%nComponent),dTotal(graph%Layout%Isothermal%nComponent)
+      LOGICAL :: eligible,available,implicitMode,laggedMode,reverse
+      i=diagCell
+      j=diagComponent
+      nc=graph%Layout%Isothermal%nComponent
+      nd=graph%Layout%nEquation
+      off=(i-1)*nd
+      vol=g%Cell(i)%Volume
+      implicitMode=ALLOCATED(g%Cell(i)%Minerals%ImplicitSupplyMask)
+      laggedMode=ALLOCATED(g%LaggedSupplyMask)
+      WRITE(MP_OUTPUT_UNIT,'(3(A,I0),2(A,L1),3(A,ES24.15E3))') &
+           'MP COMPONENT BEGIN cell=',i,' component=',j,' linear=',diagLinear, &
+           ' implicit_mask=',implicitMode,' lagged_mask=',laggedMode, &
+           ' dt=',dtSec,' state=',v(diagIndex),' raw_delta=',cs(diagIndex)*dScaled(diagIndex)
+      ! Use the already assembled balance rather than reconstructing the grid.
+      accum=vol*(trial%Current%Mobile(j,i)-old%Mobile(j,i))/dtSec
+      external=0.0_DP
+      IF (ALLOCATED(g%Cell(i)%ExternalComponent)) external=g%Cell(i)%ExternalComponent(j)
+      boundary=trial%BoundaryComponent(j,i)
+      faceOut=0.0_DP
+      DO k=1,graph%nFace
+        IF (g%Face(k)%Left==i) faceOut=faceOut+trial%FaceComponent(j,k)
+        IF (g%Face(k)%Right==i) faceOut=faceOut-trial%FaceComponent(j,k)
+      END DO
+      source=vol*trial%Transfer(j,i)
+      WRITE(MP_OUTPUT_UNIT,'(7(A,ES24.15E3))') 'MP COMPONENT BALANCE old_mobile=',old%Mobile(j,i), &
+           ' current_mobile=',trial%Current%Mobile(j,i),' accumulation=',accum,' outward=',faceOut, &
+           ' reaction_in=',source,' external_in=',external,' boundary_in=',boundary
+      ! Check the actual scaled linear equation J*d = -R for this row.
+      jacDiag=trial%Block(j,j,graph%Diagonal(i))
+      jacMax=0.0_DP
+      jstep=0.0_DP
+      DO b=graph%RowPointer(i),graph%RowPointer(i+1)-1
+        col=(graph%ColumnCell(b)-1)*nd
+        DO k=1,nd
+          entry=trial%Block(j,k,b)*cs(col+k)/rs(diagIndex)
+          jacMax=MAX(jacMax,ABS(entry))
+          jstep=jstep+entry*dScaled(col+k)
+        END DO
+      END DO
+      rowError=jstep+trial%Residual(diagIndex)/rs(diagIndex)
+      WRITE(MP_OUTPUT_UNIT,'(8(A,ES24.15E3))') 'MP COMPONENT LINEAR residual=',trial%Residual(diagIndex), &
+           ' row_scale=',rs(diagIndex),' scaled_R=',trial%Residual(diagIndex)/rs(diagIndex), &
+           ' Jdiag=',jacDiag,' scaled_Jdiag=',jacDiag*cs(diagIndex)/rs(diagIndex), &
+           ' scaled_Jrow_max=',jacMax,' scaled_Jd_plus_R=',rowError,' KSP_true_norm=',kspNorm
+      CALL EvaluateCellChemistry(g%Cell(i)%Chemistry,v(off+1:off+nd),c,code,BuildDerivatives=.TRUE.)
+      IF (code/=CellChemistryOK) THEN
+        WRITE(MP_OUTPUT_UNIT,'(A,I0)') 'MP COMPONENT DIAG chemistry_status=',code
+        RETURN
+      END IF
+      CALL EvaluateCellReactions(g%Cell(i)%Minerals,c,dtSec,m,code,BuildDerivatives=.TRUE.)
+      IF (code/=CellReactionsOK) THEN
+        WRITE(MP_OUTPUT_UNIT,'(A,I0)') 'MP COMPONENT DIAG mineral_status=',code
+        RETURN
+      END IF
+      CALL EvaluateAqueousKinetics(g%Cell(i)%Aqueous,c,a,code,BuildDerivatives=.TRUE.)
+      IF (code/=AqueousKineticsOK) THEN
+        WRITE(MP_OUTPUT_UNIT,'(A,I0)') 'MP COMPONENT DIAG aqueous_status=',code
+        RETURN
+      END IF
+      WRITE(MP_OUTPUT_UNIT,'(7(A,ES24.15E3))') 'MP COMPONENT CHEMISTRY primary=',c%SpeciesMolality(j), &
+           ' total=',c%ComponentMolality(j),' dtotal_dlnprimary=',c%dComponentMolality(j,j), &
+           ' mineral_source=',vol*m%Transfer(j),' aqueous_source=',vol*a%Transfer(j), &
+           ' mineral_dsource=',vol*m%dTransfer(j,j),' aqueous_dsource=',vol*a%dTransfer(j,j)
+      ASSOCIATE(d=>c%Direction(j),f=>c%Flow)
+        CALL EvaluateComponentInventoryDifferential(f%Porosity,f%GasSaturation,f%LiquidComponent,f%GasComponent, &
+             d%dPorosity,d%dGasSaturation,d%dLiquidComponent,d%dGasComponent,d%dStored,dMobile,dTotal,code)
+      END ASSOCIATE
+      IF (code==MultiphaseResidualOK) THEN
+        dStore=vol*dTotal(j)/dtSec
+        dMin=-vol*m%dTransfer(j,j)
+        dAq=-vol*a%dTransfer(j,j)
+        WRITE(MP_OUTPUT_UNIT,'(4(A,ES24.15E3))') 'MP COMPONENT JPART storage=',dStore, &
+             ' mineral=',dMin,' aqueous=',dAq,' transport_and_boundary=',jacDiag-dStore-dMin-dAq
+      END IF
+      DO k=1,SIZE(g%Cell(i)%Minerals%Mechanism)
+        ASSOCIATE(md=>g%Cell(i)%Minerals,mech=>g%Cell(i)%Minerals%Mechanism(k))
+          reverse=md%ImplicitSupplyBidirectional .AND. m%LnOmega(k)<0.0_DP
+          eligible=mech%Law%UseDiffusionLimit .AND. (ANY(mech%Law%RateType== &
+               [RateTST,RatePrecipitationOnly,RateTSTInhibition,RateTSTPassivation]) .OR. &
+               (reverse .AND. mech%Law%RateType==RateDissolutionOnly))
+          available=mech%SupplyAvailable
+          cap=mech%SupplyLimit
+          candidate=0.0_DP
+          lim=0
+          code=ReactionKineticsOK
+          IF (eligible .AND. implicitMode) THEN
+            CALL EvaluateMineralSupplyLimit(c%ComponentMolality,md%Stoich(k,:),md%ImplicitSupplyDiffusivity, &
+                 md%ImplicitSupplyLength,md%ImplicitSupplyMask,candidate,lim,code,Reverse=reverse)
+            cap=candidate
+            available=lim/=0 .AND. code==ReactionKineticsOK
+          ELSE IF (eligible .AND. laggedMode) THEN
+            CALL EvaluateMineralSupplyLimit(c%ComponentMolality,md%Stoich(k,:),g%LaggedSupplyDiffusivity, &
+                 g%LaggedSupplyLength,g%LaggedSupplyMask,candidate,lim,code)
+          END IF
+          nu=md%Stoich(k,j)
+          WRITE(MP_OUTPUT_UNIT,'(4(A,I0),4(A,L1),9(A,ES24.15E3))') 'MP COMPONENT MINERAL path=',k, &
+               ' mineral=',mech%MineralIndex,' current_limiter=',lim,' cap_status=',code, &
+               ' enabled=',eligible,' available=',available,' applied=',m%SupplyLimited(k),' reverse=',reverse, &
+               ' nu=',nu,' lnOmega=',m%LnOmega(k),' area=',m%ReactiveArea(k),' cap_used=',cap, &
+               ' cap_current=',candidate,' bulk_before_depletion=',m%RawRates(k),' bulk_rate=',m%Rates(k), &
+               ' source=',-vol*nu*m%Rates(k),' dsource=',-vol*nu*m%dRates(k,j)
+        END ASSOCIATE
+      END DO
+      DO k=1,SIZE(g%Cell(i)%Aqueous)
+        nu=g%Cell(i)%Aqueous(k)%Stoich(j)
+        IF (nu==0.0_DP) CYCLE
+        WRITE(MP_OUTPUT_UNIT,'(A,I0,5(A,ES24.15E3))') 'MP COMPONENT AQUEOUS reaction=',k, &
+             ' nu=',nu,' lnOmega=',a%LnOmega(k),' bulk_rate=',a%BulkRate(k), &
+             ' source=',vol*nu*a%BulkRate(k),' dsource=',vol*nu*a%dBulkRate(k,j)
+      END DO
+      WRITE(MP_OUTPUT_UNIT,'(A)') 'MP COMPONENT END'
+    END SUBROUTINE TraceComponentRow
   END SUBROUTINE SolveMultiphaseGrid
 END MODULE MultiphaseGridSolver
