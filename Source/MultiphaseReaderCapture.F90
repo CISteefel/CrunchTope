@@ -55,7 +55,7 @@ MODULE MultiphaseReaderCapture
   USE CapillaryProperties, ONLY: CapillaryParameterSet,ConvertRichardsVGMParameters,CapillaryOK
   USE InitializeMultiphaseChemistry, ONLY: MultiphaseConditionSeed,InitialChemistryOptions, &
        InitialChemistryDiagnostic,InitializeChemicalCondition,InitializeCellCondition,InitChemistryOK
-  USE, INTRINSIC :: ISO_FORTRAN_ENV, ONLY: INT64
+  USE, INTRINSIC :: ISO_FORTRAN_ENV, ONLY: INT64,IOSTAT_END
   USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
   IMPLICIT NONE
   PRIVATE
@@ -705,7 +705,7 @@ CONTAINS
   END SUBROUTINE WriteCapturedChemistryAudit
 
   SUBROUTINE ReadPhaseInitializationFile(path,names,gasNames,liquid,thermal,rock,gasCatalog, &
-       gas_reference_temperature_K,molecular_liquid,molecular_gas,phaseSpec,diagnostic,ierr)
+       gas_reference_temperature_K,molecular_liquid,molecular_gas,phaseSpec,cell_pressure_file,diagnostic,ierr)
     ! Development-only explicit SI references. Never interpret a legacy
     ! Richards head as an absolute phase pressure or assume an ambient gas.
     CHARACTER(*), INTENT(IN) :: path,names(:),gasNames(:)
@@ -715,6 +715,7 @@ CONTAINS
     TYPE(GasMaterialSpecies), INTENT(OUT) :: gasCatalog(:)
     REAL(DP), INTENT(OUT) :: gas_reference_temperature_K,molecular_liquid,molecular_gas
     TYPE(CapturedPhaseSpecification), INTENT(OUT) :: phaseSpec(:)
+    CHARACTER(*), INTENT(OUT) :: cell_pressure_file
     TYPE(LegacyInputDiagnostic), INTENT(OUT) :: diagnostic
     INTEGER(I4B), INTENT(OUT) :: ierr
     TYPE(GasMaterialSpecies) :: gas
@@ -723,7 +724,7 @@ CONTAINS
     LOGICAL :: seen(SIZE(names))
     INTEGER :: u,ios,cs,j,k,i,matches
     NAMELIST /multiphase_references/ gas_reference_temperature_K,liquid,thermal,rock, &
-         molecular_liquid,molecular_gas
+         molecular_liquid,molecular_gas,cell_pressure_file
     NAMELIST /gas_reference/ gas
     NAMELIST /condition_phase/ condition_name,mode,liquid_pressure_pa,gas_saturation
 
@@ -745,6 +746,7 @@ CONTAINS
     gas_reference_temperature_K=-1.0_DP
     molecular_liquid=-1.0_DP
     molecular_gas=-1.0_DP
+    cell_pressure_file=''
     diagnostic%FailedStage='read multiphase_references namelist'
     READ(u,NML=multiphase_references,IOSTAT=ios)
     IF (ios/=0) GOTO 900
@@ -814,6 +816,74 @@ CONTAINS
     END IF
   END SUBROUTINE ReadPhaseInitializationFile
 
+  ! Optional absolute liquid pressure initial field. The complete physical
+  ! grid is required, with one record per cell and no ghost cells. Pressure
+  ! entries are SI Pa; order is arbitrary. A supplied file is never ignored.
+  ! The map changes seeds only, not boundary conditions or a reference EOS.
+  SUBROUTINE ReadCellPressureField(path,nd,pressure,diagnostic,ierr)
+    CHARACTER(*), INTENT(IN) :: path
+    INTEGER(I4B), INTENT(IN) :: nd(3)
+    REAL(DP), ALLOCATABLE, INTENT(OUT) :: pressure(:,:,:)
+    TYPE(LegacyInputDiagnostic), INTENT(OUT) :: diagnostic
+    INTEGER(I4B), INTENT(OUT) :: ierr
+    INTEGER :: u,ios,cs,ix,iy,iz
+    REAL(DP) :: pw
+    CHARACTER(512) :: line
+    ierr=LegacyInputInvalid
+    diagnostic%FailedStage='allocate initial cell pressure field'
+    IF (ANY(nd<1)) RETURN
+    ALLOCATE(pressure(nd(1),nd(2),nd(3)),STAT=ios)
+    IF (ios/=0) THEN
+      ierr=LegacyInputAllocation
+      RETURN
+    END IF
+    pressure=0.0_DP
+    ierr=ReaderCaptureIO
+    diagnostic%FailedStage='open initial cell pressure field'
+    OPEN(NEWUNIT=u,FILE=path,STATUS='OLD',ACTION='READ',FORM='FORMATTED',IOSTAT=ios)
+    IF (ios/=0) RETURN
+    ierr=LegacyInputInvalid
+    diagnostic%FailedStage='initial cell pressure header: ix iy iz pressure_Pa'
+    READ(u,'(A)',IOSTAT=ios) line
+    IF (ios/=0) GOTO 900
+    IF (TRIM(ADJUSTL(line))/='ix iy iz pressure_Pa') GOTO 900
+    DO
+      diagnostic%FailedStage='read initial cell pressure row'
+      diagnostic%CellXYZ=0
+      READ(u,'(A)',IOSTAT=ios) line
+      IF (ios==IOSTAT_END) EXIT
+      IF (ios/=0) GOTO 900
+      IF (LEN_TRIM(line)==0) CYCLE
+      ix=0
+      iy=0
+      iz=0
+      pw=0.0_DP
+      READ(line,*,IOSTAT=ios) ix,iy,iz,pw
+      IF (ios/=0) GOTO 900
+      diagnostic%CellXYZ=[ix,iy,iz]
+      diagnostic%FailedStage='initial cell pressure coordinates outside grid'
+      IF (ANY([ix,iy,iz]<1) .OR. ANY([ix,iy,iz]>nd)) GOTO 900
+      diagnostic%FailedStage='duplicate initial cell pressure'
+      IF (pressure(ix,iy,iz)>0.0_DP) GOTO 900
+      diagnostic%FailedStage='nonfinite or nonpositive initial liquid pressure'
+      IF (.NOT.IEEE_IS_FINITE(pw)) GOTO 900
+      IF (pw<=0.0_DP) GOTO 900
+      pressure(ix,iy,iz)=pw
+    END DO
+    diagnostic%FailedStage='missing initial cell pressure'
+    IF (ANY(pressure<=0.0_DP)) THEN
+      diagnostic%CellXYZ=MINLOC(pressure)
+      GOTO 900
+    END IF
+    diagnostic=LegacyInputDiagnostic()
+    ierr=LegacyInputOK
+900 CLOSE(u,IOSTAT=cs)
+    IF (ierr==LegacyInputOK .AND. cs/=0) THEN
+      ierr=ReaderCaptureIO
+      diagnostic%FailedStage='close initial cell pressure field'
+    END IF
+  END SUBROUTINE ReadCellPressureField
+
   SUBROUTINE InitializeCapturedPhaseStateFromFile(path,referenceDensity,diagnostic,ierr)
     CHARACTER(*), INTENT(IN) :: path
     REAL(DP), INTENT(IN) :: referenceDensity
@@ -835,6 +905,8 @@ CONTAINS
     TYPE(InitialChemistryDiagnostic) :: initDiag
     INTEGER(I4B) :: nc,ng,nco,ncell,nd(3),ix,iy,iz,id,k,status,ios
     REAL(DP) :: tg,dmLiquid,dmGas,lnBubble
+    REAL(DP), ALLOCATABLE :: cellPressure(:,:,:)
+    CHARACTER(1024) :: cell_pressure_file
 
     ierr=LegacyInputInvalid
     diagnostic%FailedStage='chemistry and hydraulic materials must be mapped before phase initialization'
@@ -853,8 +925,12 @@ CONTAINS
         RETURN
       END IF
       CALL ReadPhaseInitializationFile(path,s%ConditionName,s%GasName,liquid,thermal,rock,catalog, &
-           tg,dmLiquid,dmGas,spec,diagnostic,ierr)
+           tg,dmLiquid,dmGas,spec,cell_pressure_file,diagnostic,ierr)
       IF (ierr/=LegacyInputOK) RETURN
+      IF (LEN_TRIM(cell_pressure_file)>0) THEN
+        CALL ReadCellPressureField(TRIM(cell_pressure_file),nd,cellPressure,diagnostic,ierr)
+        IF (ierr/=LegacyInputOK) RETURN
+      END IF
       ! One physical-property/chemistry reference, not one copy per cell.
       ! Actual porosity, capillary model and intrinsic permeability are
       ! overridden for each cell below. No averaging of material zones.
@@ -911,6 +987,14 @@ CONTAINS
             a%NormalPermeability=h%Kx(ix,iy,iz)
             a%Capillary=h%Capillary(ix,iy,iz)
             seed=work%Seed(k)
+            IF (ALLOCATED(cellPressure)) THEN
+              ! This first explicit map option targets fully saturated
+              ! pressure-mode interior cells, not bubble-mode or fixed cells.
+              ! Keep per-condition seeds for boundaries/reservoirs intact.
+              diagnostic%FailedStage='cell pressure map requires nonfixed saturated pressure-mode cells'
+              IF (seed%PressureFromBubble .OR. seed%GasSaturation/=0.0_DP .OR. g%FixedCell(ix,iy,iz)) RETURN
+              seed%LiquidPressurePa=cellPressure(ix,iy,iz)
+            END IF
             seed%LnPrimaryMolality=g%LnPrimaryMolality(:,id)
             seed%TemperatureK=g%ConditionTemperatureK(id)
             work%X(:,id)=0.0_DP
@@ -964,6 +1048,10 @@ CONTAINS
     ! selected ideal-gas model. No solid inventory or reaction is advanced.
     work%Ready=.TRUE.
     CapturedMultiphaseInput%InitialPhase=work
+    IF (ALLOCATED(cellPressure)) THEN
+      WRITE(*,'(A,1X,I0,A,2(1X,ES16.8))') 'MULTIPHASE INITIAL CELL PRESSURE MAP COMPLETE:', &
+           SIZE(cellPressure),' cells; min/max Pa:',MINVAL(cellPressure),MAXVAL(cellPressure)
+    END IF
     diagnostic=LegacyInputDiagnostic()
     ierr=LegacyInputOK
   END SUBROUTINE InitializeCapturedPhaseStateFromFile
