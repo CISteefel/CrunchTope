@@ -113,6 +113,16 @@ MODULE MultiphaseAqueousChemistry
     REAL(DP) :: dWaterMassPerLiquidM3=0.0_DP
   END TYPE
 
+  ! Prepared once for a cell Jacobian, not saved across Newton states.
+  ! Private fields prevent callers from bypassing validation of the
+  ! static stoichiometry and molecular weights.
+  TYPE, PUBLIC :: AqueousDerivativeData
+    PRIVATE
+    INTEGER(I4B) :: WaterIndex=0
+    REAL(DP), ALLOCATABLE :: StoichT(:,:),MassWeights(:)
+  END TYPE
+
+  PUBLIC :: PrepareAqueousDerivativeData, EvaluateAqueousComponentsDifferentialPrepared
   PUBLIC :: EvaluateWaterReferenceMolality
   PUBLIC :: EvaluateAqueousComponents
   PUBLIC :: EvaluateAqueousComponentsDifferential
@@ -277,6 +287,94 @@ CONTAINS
     END IF
     dComponentMolM3=Properties%WaterMassPerLiquidM3*dComponentMolality+ &
          Differential%dWaterMassPerLiquidM3*ComponentMolality
+    ierr=AqueousChemistryOK
+  END SUBROUTINE
+
+  PURE SUBROUTINE PrepareAqueousDerivativeData(WaterIndex,SpeciesWeightGramMol,SecondaryStoich,Prepared,ierr)
+    INTEGER(I4B), INTENT(IN) :: WaterIndex
+    REAL(DP), INTENT(IN) :: SpeciesWeightGramMol(:),SecondaryStoich(:,:)
+    TYPE(AqueousDerivativeData), INTENT(OUT) :: Prepared
+    INTEGER(I4B), INTENT(OUT) :: ierr
+    INTEGER :: nc,ns,allocError
+    nc=SIZE(SecondaryStoich,2)
+    ns=SIZE(SecondaryStoich,1)
+    ierr=AqueousChemistryInvalidSize
+    IF (nc<1 .OR. WaterIndex<1 .OR. WaterIndex>nc) RETURN
+    IF (SIZE(SpeciesWeightGramMol)/=nc+ns) RETURN
+    ierr=AqueousChemistryInvalidState
+    IF (.NOT.ALL(IEEE_IS_FINITE(SpeciesWeightGramMol))) RETURN
+    IF (.NOT.ALL(IEEE_IS_FINITE(SecondaryStoich))) RETURN
+    IF (ANY(SpeciesWeightGramMol<0.0_DP) .OR. SpeciesWeightGramMol(WaterIndex)<=0.0_DP) RETURN
+    ALLOCATE(Prepared%StoichT(nc,ns),Prepared%MassWeights(nc+ns),STAT=allocError)
+    IF (allocError/=0) RETURN
+    Prepared%StoichT=TRANSPOSE(SecondaryStoich)
+    Prepared%MassWeights=GramToKg*SpeciesWeightGramMol
+    Prepared%WaterIndex=WaterIndex
+    ierr=AqueousChemistryOK
+  END SUBROUTINE
+
+  PURE SUBROUTINE EvaluateAqueousComponentsDifferentialPrepared(Prepared,Properties,ComponentMolality, &
+       dSpeciesMolality,dSolutionDensity,Differential,dComponentMolality,dComponentMolM3,ierr)
+    TYPE(AqueousDerivativeData), INTENT(IN) :: Prepared
+    TYPE(AqueousComponentProperties), INTENT(IN) :: Properties
+    REAL(DP), INTENT(IN) :: ComponentMolality(:),dSpeciesMolality(:),dSolutionDensity
+    TYPE(AqueousComponentDifferential), INTENT(OUT) :: Differential
+    REAL(DP), INTENT(OUT) :: dComponentMolality(:),dComponentMolM3(:)
+    INTEGER(I4B), INTENT(OUT) :: ierr
+    INTEGER :: nc,ns,j,k,iw
+    REAL(DP) :: dMassSolute,dm
+
+    Differential=AqueousComponentDifferential()
+    dComponentMolality=0.0_DP
+    dComponentMolM3=0.0_DP
+    ierr=AqueousChemistryInvalidSize
+    IF (.NOT.ALLOCATED(Prepared%StoichT) .OR. .NOT.ALLOCATED(Prepared%MassWeights)) RETURN
+    nc=SIZE(Prepared%StoichT,1)
+    ns=SIZE(Prepared%StoichT,2)
+    iw=Prepared%WaterIndex
+    IF (iw<1 .OR. iw>nc) RETURN
+    IF (SIZE(ComponentMolality)/=nc .OR. SIZE(dSpeciesMolality)/=nc+ns) RETURN
+    IF (SIZE(dComponentMolality)/=nc .OR. SIZE(dComponentMolM3)/=nc) RETURN
+    ! Retain all current-state checks. Only static data were checked
+    ! and prepared outside the direction loop.
+    ierr=AqueousChemistryInvalidState
+    IF (.NOT.ALL(IEEE_IS_FINITE(ComponentMolality))) RETURN
+    IF (.NOT.ALL(IEEE_IS_FINITE(dSpeciesMolality))) RETURN
+    IF (.NOT.ALL(IEEE_IS_FINITE([Properties%WaterMassFraction,Properties%SolutionDensity, &
+        Properties%WaterMassPerLiquidM3,dSolutionDensity]))) RETURN
+    IF (Properties%WaterMassFraction<=0.0_DP .OR. Properties%WaterMassFraction>1.0_DP) RETURN
+    IF (Properties%SolutionDensity<=0.0_DP .OR. Properties%WaterMassPerLiquidM3<=0.0_DP) RETURN
+    IF (dSpeciesMolality(iw)/=0.0_DP) RETURN
+
+    ! Retain sequential accumulation of solute mass, including the
+    ! original weighting and free-solvent exclusion.
+    dMassSolute=0.0_DP
+    DO j=1,nc+ns
+      IF (j==iw) CYCLE
+      dMassSolute=dMassSolute+Prepared%MassWeights(j)*dSpeciesMolality(j)
+    END DO
+    Differential%dSoluteMassKgPerKgWater=dMassSolute
+    Differential%dWaterMassFraction=-Properties%WaterMassFraction**2*dMassSolute
+    Differential%dWaterMassPerLiquidM3=Properties%WaterMassFraction*dSolutionDensity+ &
+         Properties%SolutionDensity*Differential%dWaterMassFraction
+
+    ! Contiguous components; the signed secondary contributions to
+    ! EACH component remain in their original accumulation order.
+    dComponentMolality=dSpeciesMolality(1:nc)
+    DO k=1,ns
+      dm=dSpeciesMolality(nc+k)
+      !$OMP SIMD
+      DO j=1,nc
+        dComponentMolality(j)=dComponentMolality(j)+Prepared%StoichT(j,k)*dm
+      END DO
+      !$OMP END SIMD
+    END DO
+    dComponentMolM3=Properties%WaterMassPerLiquidM3*dComponentMolality+ &
+         Differential%dWaterMassPerLiquidM3*ComponentMolality
+    IF (.NOT.ALL(IEEE_IS_FINITE([Differential%dSoluteMassKgPerKgWater, &
+        Differential%dWaterMassFraction,Differential%dWaterMassPerLiquidM3]))) RETURN
+    IF (.NOT.ALL(IEEE_IS_FINITE(dComponentMolality))) RETURN
+    IF (.NOT.ALL(IEEE_IS_FINITE(dComponentMolM3))) RETURN
     ierr=AqueousChemistryOK
   END SUBROUTINE
 

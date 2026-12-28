@@ -295,7 +295,7 @@ CONTAINS
   END SUBROUTINE
 
   PURE SUBROUTINE EvaluateSpeciationDifferential(WaterIndex,SpeciesMolality,SecondaryStoich, &
-       dPrimaryLnMolality,dLnGamma,dLnKeqAq,dLnPrimaryActivity,dLnSpeciesMolality,dSpeciesMolality,ierr)
+       dPrimaryLnMolality,dLnGamma,dLnKeqAq,dLnPrimaryActivity,dLnSpeciesMolality,dSpeciesMolality,ierr,UseSIMD)
     ! One Newton direction. dLnGamma = dLnGamma/dlnI*dlnI +
     ! dLnGamma/dT*dT, plus the independent water slot dln(a_w).
     ! Other contributions from future property models can be added.
@@ -305,7 +305,9 @@ CONTAINS
     REAL(DP), INTENT(IN) :: SpeciesMolality(:),SecondaryStoich(:,:),dPrimaryLnMolality(:),dLnGamma(:),dLnKeqAq(:)
     REAL(DP), INTENT(OUT) :: dLnPrimaryActivity(:),dLnSpeciesMolality(:),dSpeciesMolality(:)
     INTEGER(I4B), INTENT(OUT) :: ierr
-    INTEGER :: nc,ns,j
+    LOGICAL, OPTIONAL, INTENT(IN) :: UseSIMD
+    LOGICAL :: simd
+    INTEGER :: nc,ns,j,k
     nc=SIZE(dPrimaryLnMolality)
     ns=SIZE(dLnKeqAq)
     dLnPrimaryActivity=0.0_DP
@@ -329,9 +331,29 @@ CONTAINS
         dLnPrimaryActivity(j)=dPrimaryLnMolality(j)+dLnGamma(j)
       END IF
     END DO
-    DO j=1,ns
-      dLnSpeciesMolality(nc+j)=dLnKeqAq(j)+DOT_PRODUCT(SecondaryStoich(j,:),dLnPrimaryActivity)-dLnGamma(nc+j)
-    END DO
+    simd=.FALSE.
+    IF (PRESENT(UseSIMD)) simd=UseSIMD
+    IF (simd) THEN
+      ! Accumulate the SAME signed dot product, in primary-species
+      ! order, but vectorize over independent contiguous secondary
+      ! species rather than reducing along a strided matrix row.
+      DO k=1,nc
+        !$OMP SIMD
+        DO j=1,ns
+          dLnSpeciesMolality(nc+j)=dLnSpeciesMolality(nc+j)+SecondaryStoich(j,k)*dLnPrimaryActivity(k)
+        END DO
+        !$OMP END SIMD
+      END DO
+      !$OMP SIMD
+      DO j=1,ns
+        dLnSpeciesMolality(nc+j)=dLnKeqAq(j)+dLnSpeciesMolality(nc+j)-dLnGamma(nc+j)
+      END DO
+      !$OMP END SIMD
+    ELSE
+      DO j=1,ns
+        dLnSpeciesMolality(nc+j)=dLnKeqAq(j)+DOT_PRODUCT(SecondaryStoich(j,:),dLnPrimaryActivity)-dLnGamma(nc+j)
+      END DO
+    END IF
     dSpeciesMolality=SpeciesMolality*dLnSpeciesMolality
     ierr=ThermochemistryNumericRange
     IF (.NOT.ALL(IEEE_IS_FINITE(dLnPrimaryActivity)) .OR. .NOT.ALL(IEEE_IS_FINITE(dLnSpeciesMolality)) .OR. &

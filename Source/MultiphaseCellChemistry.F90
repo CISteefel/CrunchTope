@@ -187,12 +187,14 @@ CONTAINS
   END SUBROUTINE
 
   PURE SUBROUTINE EvaluateChemicalClosureDifferential(Closure,dSpeciesMolality,Charge,WaterSoluteMask, &
-       dLnI,dLnAw,WaterCoefficient,dResidual,ierr)
+       dLnI,dLnAw,WaterCoefficient,dResidual,ierr,UseSIMD)
     TYPE(ChemicalClosureState), INTENT(IN) :: Closure
     REAL(DP), INTENT(IN) :: dSpeciesMolality(:),Charge(:),dLnI,dLnAw,WaterCoefficient
     LOGICAL, INTENT(IN) :: WaterSoluteMask(:)
     REAL(DP), INTENT(OUT) :: dResidual(2)
     INTEGER(I4B), INTENT(OUT) :: ierr
+    LOGICAL, OPTIONAL, INTENT(IN) :: UseSIMD
+    LOGICAL :: simd
     INTEGER :: n
     dResidual=0.0_DP
     ierr=CellChemistryInvalidInput
@@ -203,14 +205,62 @@ CONTAINS
                           Closure%CalculatedIonicStrength]))) RETURN
     IF (Closure%CalculatedWaterActivity<=0.0_DP .OR. WaterCoefficient<0.0_DP) RETURN
     IF (Closure%AllNeutral .NEQV. ALL(Charge==0.0_DP)) RETURN
+    ! The public entry point retains all input validation and the
+    ! original reduction order by default (also the reference path).
+    simd=.FALSE.
+    IF (PRESENT(UseSIMD)) simd=UseSIMD
+    CALL ChemicalClosureDifferentialKernel(Closure,dSpeciesMolality,Charge,WaterSoluteMask, &
+        dLnI,dLnAw,WaterCoefficient,dResidual,ierr,simd)
+  END SUBROUTINE
+
+  PURE SUBROUTINE ChemicalClosureDifferentialKernel(Closure,dSpeciesMolality,Charge,WaterSoluteMask, &
+       dLnI,dLnAw,WaterCoefficient,dResidual,ierr,UseSIMD)
+    ! Private hot path. The cell evaluator has already validated the
+    ! closure, species/charge/mask dimensions and finite species directions.
+    ! No fast-math assumptions; retain the neutral branch and reject
+    ! nonfinite outputs, including overflow in the derivative reduction.
+    TYPE(ChemicalClosureState), INTENT(IN) :: Closure
+    REAL(DP), INTENT(IN) :: dSpeciesMolality(:),Charge(:),dLnI,dLnAw,WaterCoefficient
+    LOGICAL, INTENT(IN) :: WaterSoluteMask(:),UseSIMD
+    REAL(DP), INTENT(OUT) :: dResidual(2)
+    INTEGER(I4B), INTENT(OUT) :: ierr
+    REAL(DP) :: sumI,sumAw
+    INTEGER :: k
+    ierr=CellChemistryInvalidInput
+    dResidual=0.0_DP
     dResidual(1)=-dLnI
     IF (.NOT.Closure%AllNeutral) THEN
       IF (Closure%CalculatedIonicStrength<=0.0_DP) RETURN
-      dResidual(1)=0.5_DP*DOT_PRODUCT(Charge**2,dSpeciesMolality)/Closure%CalculatedIonicStrength-dLnI
     END IF
-    ! Apply identical mask to residual AND all derivatives, including T.
-    dResidual(2)=-WaterCoefficient*SUM(dSpeciesMolality,MASK=WaterSoluteMask)/ &
-        Closure%CalculatedWaterActivity-dLnAw
+    IF (UseSIMD) THEN
+      sumI=0.0_DP
+      sumAw=0.0_DP
+      IF (Closure%AllNeutral) THEN
+        !$OMP SIMD REDUCTION(+:sumAw)
+        DO k=1,SIZE(dSpeciesMolality)
+          sumAw=sumAw+MERGE(dSpeciesMolality(k),0.0_DP,WaterSoluteMask(k))
+        END DO
+        !$OMP END SIMD
+      ELSE
+        ! One traversal of the contiguous species direction, with
+        ! independent reductions for the two closure equations.
+        !$OMP SIMD REDUCTION(+:sumI,sumAw)
+        DO k=1,SIZE(dSpeciesMolality)
+          sumI=sumI+(Charge(k)**2)*dSpeciesMolality(k)
+          sumAw=sumAw+MERGE(dSpeciesMolality(k),0.0_DP,WaterSoluteMask(k))
+        END DO
+        !$OMP END SIMD
+        dResidual(1)=0.5_DP*sumI/Closure%CalculatedIonicStrength-dLnI
+      END IF
+      dResidual(2)=-WaterCoefficient*sumAw/Closure%CalculatedWaterActivity-dLnAw
+    ELSE
+      IF (.NOT.Closure%AllNeutral) THEN
+        dResidual(1)=0.5_DP*DOT_PRODUCT(Charge**2,dSpeciesMolality)/Closure%CalculatedIonicStrength-dLnI
+      END IF
+      ! Reference: identical mask to residual AND all derivatives, including T.
+      dResidual(2)=-WaterCoefficient*SUM(dSpeciesMolality,MASK=WaterSoluteMask)/ &
+          Closure%CalculatedWaterActivity-dLnAw
+    END IF
     IF (.NOT.ALL(IEEE_IS_FINITE(dResidual))) RETURN
     ierr=CellChemistryOK
   END SUBROUTINE
@@ -284,6 +334,7 @@ CONTAINS
     TYPE(LiquidThermalPartials) :: ThermalPartials
     TYPE(EffectiveThermalConductivity) :: Conductivity
     TYPE(AqueousComponentDifferential) :: AqD
+    TYPE(AqueousDerivativeData) :: AqPrepared
     TYPE(PhaseEquilibriumDifferential) :: PhaseD
     TYPE(PhaseThermalProperties) :: UnusedGasThermal
     TYPE(RockThermalProperties) :: UnusedRockThermal
@@ -431,8 +482,13 @@ CONTAINS
         C%dComponentMolality(:,j)=C%dSpeciesMolality(:nc,j) + &
             MATMUL(TRANSPOSE(A%AqStoich),C%dSpeciesMolality(nc+1:n,j))
         IF (.NOT.ALL(IEEE_IS_FINITE(C%dComponentMolality(:,j)))) RETURN
-        CALL EvaluateChemicalClosureDifferential(C%Closure,C%dSpeciesMolality(:,j),A%Charge,A%WaterSoluteMask, &
-            dLi,dAw,A%WaterActivityCoefficient,C%Direction(j)%dAuxiliaryResidual,C%KernelError)
+        IF (structured) THEN
+          CALL ChemicalClosureDifferentialKernel(C%Closure,C%dSpeciesMolality(:,j),A%Charge,A%WaterSoluteMask, &
+              dLi,dAw,A%WaterActivityCoefficient,C%Direction(j)%dAuxiliaryResidual,C%KernelError,.TRUE.)
+        ELSE
+          CALL EvaluateChemicalClosureDifferential(C%Closure,C%dSpeciesMolality(:,j),A%Charge,A%WaterSoluteMask, &
+              dLi,dAw,A%WaterActivityCoefficient,C%Direction(j)%dAuxiliaryResidual,C%KernelError)
+        END IF
         IF (C%KernelError/=CellChemistryOK) RETURN
       END DO
       C%ChemicalReady=.TRUE.
@@ -472,6 +528,13 @@ CONTAINS
     IF (C%KernelError/=AqueousChemistryOK) RETURN
     C%Flow%WaterBasis=C%Aqueous%WaterMassPerLiquidM3
     C%Flow%LiquidDiffusionCoordinate=diffMol
+    IF (structured .AND. derivatives) THEN
+      ! Prepare a contiguous copy of static data once per cell Jacobian.
+      ! Residual-only assembly never allocates this derivative workspace.
+      C%FailedKernel='aqueous derivative preparation'
+      CALL PrepareAqueousDerivativeData(iw,A%SpeciesWeight,A%AqStoich,AqPrepared,C%KernelError)
+      IF (C%KernelError/=AqueousChemistryOK) RETURN
+    END IF
 
     C%FailedKernel='gas phase equilibrium'
     CALL EvaluatePhaseEquilibrium(GasEOSIdeal,Pg,Sg,T,C%LnPrimaryActivity,C%LnGasK,A%GasStoich,A%GasMW, &
@@ -572,7 +635,8 @@ CONTAINS
         IF (ALL(IEEE_IS_FINITE(C%dSpeciesMolality(:,j)))) C%KernelError=ThermochemistryOK
       ELSE
         CALL EvaluateSpeciationDifferential(iw,C%SpeciesMolality,A%AqStoich,dPrim,C%dLnGamma(:,j), &
-            C%dLnAqKdT*dT,C%dLnPrimaryActivity(:,j),C%dLnSpecies(:,j),C%dSpeciesMolality(:,j),C%KernelError)
+            C%dLnAqKdT*dT,C%dLnPrimaryActivity(:,j),C%dLnSpecies(:,j),C%dSpeciesMolality(:,j),C%KernelError, &
+            UseSIMD=structured)
       END IF
       IF (C%KernelError/=ThermochemistryOK) RETURN
       zeroGas=.FALSE.
@@ -588,15 +652,26 @@ CONTAINS
         dSalt=DOT_PRODUCT(A%SaltWeight,C%dSpeciesMolality(:,j))
         D%dLiquid%Fluid=EvaluateLiquidFlowDifferential(FlowPartials,dPw,dT,dSalt)
         C%FailedKernel='aqueous component derivatives'
-        CALL EvaluateAqueousComponentsDifferential(iw,C%Aqueous,C%ComponentMolality,A%SpeciesWeight, &
-            A%AqStoich,C%dSpeciesMolality(:,j),D%dLiquid%Fluid%dMassDensity,AqD,C%dComponentMolality(:,j), &
-            D%dLiquidComponent,C%KernelError)
+        IF (structured) THEN
+          CALL EvaluateAqueousComponentsDifferentialPrepared(AqPrepared,C%Aqueous,C%ComponentMolality, &
+              C%dSpeciesMolality(:,j),D%dLiquid%Fluid%dMassDensity,AqD,C%dComponentMolality(:,j), &
+              D%dLiquidComponent,C%KernelError)
+        ELSE
+          CALL EvaluateAqueousComponentsDifferential(iw,C%Aqueous,C%ComponentMolality,A%SpeciesWeight, &
+              A%AqStoich,C%dSpeciesMolality(:,j),D%dLiquid%Fluid%dMassDensity,AqD,C%dComponentMolality(:,j), &
+              D%dLiquidComponent,C%KernelError)
+        END IF
         IF (C%KernelError/=AqueousChemistryOK) RETURN
         D%dWaterBasis=AqD%dWaterMassPerLiquidM3
         D%dLiquidDiffusionCoordinate=C%dComponentMolality(:,j)
         C%FailedKernel='ionic strength and water activity derivatives'
-        CALL EvaluateChemicalClosureDifferential(C%Closure,C%dSpeciesMolality(:,j),A%Charge,A%WaterSoluteMask, &
-            dLi,dAw,A%WaterActivityCoefficient,D%dAuxiliaryResidual,C%KernelError)
+        IF (structured) THEN
+          CALL ChemicalClosureDifferentialKernel(C%Closure,C%dSpeciesMolality(:,j),A%Charge,A%WaterSoluteMask, &
+              dLi,dAw,A%WaterActivityCoefficient,D%dAuxiliaryResidual,C%KernelError,.TRUE.)
+        ELSE
+          CALL EvaluateChemicalClosureDifferential(C%Closure,C%dSpeciesMolality(:,j),A%Charge,A%WaterSoluteMask, &
+              dLi,dAw,A%WaterActivityCoefficient,D%dAuxiliaryResidual,C%KernelError)
+        END IF
         IF (C%KernelError/=CellChemistryOK) RETURN
         IF (zeroGas) THEN
           ! All gas fugacities, P_g, T and S_g are unchanged in this

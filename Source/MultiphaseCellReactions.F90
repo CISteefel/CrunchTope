@@ -211,13 +211,17 @@ CONTAINS
     ierr=CellReactionsOK
   END SUBROUTINE
 
-  SUBROUTINE EvaluateMechanismPrefactor(A,M,C,j,Prefactor,dPrefactor,ierr)
+  SUBROUTINE EvaluateMechanismPrefactor(A,M,C,j,Prefactor,dPrefactor,ierr,KnownPowerPrefactor)
     TYPE(CellReactionData), INTENT(IN) :: A
     TYPE(CellMineralMechanism), INTENT(IN) :: M
     TYPE(CellChemistryResult), INTENT(IN) :: C
     INTEGER, INTENT(IN) :: j
     REAL(DP), INTENT(OUT) :: Prefactor,dPrefactor
     INTEGER(I4B), INTENT(OUT) :: ierr
+    ! Only for a power-only mechanism whose value evaluation succeeded
+    ! at exactly this cell trial. Monod/inhibition keep the scalar product rule.
+    REAL(DP), OPTIONAL, INTENT(IN) :: KnownPowerPrefactor
+    REAL(DP) :: dLogPrefactor
     REAL(DP) :: lp(FactorCount(M%Power)),exponent(FactorCount(M%Power)),dlp(FactorCount(M%Power))
     REAL(DP) :: mc(FactorCount(M%Monod)),mk(FactorCount(M%Monod)),dmc(FactorCount(M%Monod))
     REAL(DP) :: ic(FactorCount(M%Inhibit)),ik(FactorCount(M%Inhibit)),dic(FactorCount(M%Inhibit))
@@ -229,6 +233,19 @@ CONTAINS
       IF (ierr/=CellReactionsOK) RETURN
       exponent(k)=M%Power(k)%Parameter
     END DO
+    IF (PRESENT(KnownPowerPrefactor)) THEN
+      ierr=ReactionKineticsInvalidState
+      IF (SIZE(mc)/=0 .OR. SIZE(ic)/=0) RETURN
+      IF (.NOT.IEEE_IS_FINITE(KnownPowerPrefactor) .OR. KnownPowerPrefactor<0.0_DP) RETURN
+      dLogPrefactor=DOT_PRODUCT(dlp,exponent)
+      ierr=ReactionKineticsNumericRange
+      IF (.NOT.IEEE_IS_FINITE(dLogPrefactor)) RETURN
+      Prefactor=KnownPowerPrefactor
+      dPrefactor=Prefactor*dLogPrefactor
+      IF (.NOT.IEEE_IS_FINITE(dPrefactor)) RETURN
+      ierr=ReactionKineticsOK
+      RETURN
+    END IF
     DO k=1,SIZE(mc)
       CALL EvaluateFactor(M%Monod(k),A,C,j,.FALSE.,mc(k),dmc(k),ierr)
       IF (ierr/=CellReactionsOK) RETURN
@@ -294,23 +311,29 @@ CONTAINS
     ok=.TRUE.
   END FUNCTION
 
-  SUBROUTINE EvaluateCellReactions(A,C,dtSec,R,ierr,BuildDerivatives)
+  SUBROUTINE EvaluateCellReactions(A,C,dtSec,R,ierr,BuildDerivatives,UseOptimizedDerivatives)
     TYPE(CellReactionData), INTENT(IN) :: A
     TYPE(CellChemistryResult), INTENT(IN) :: C
     REAL(DP), INTENT(IN) :: dtSec
     TYPE(CellReactionResult), INTENT(OUT) :: R
     INTEGER(I4B), INTENT(OUT) :: ierr
     LOGICAL, OPTIONAL, INTENT(IN) :: BuildDerivatives
+    ! General scalar derivative path retained for regression.
+    LOGICAL, OPTIONAL, INTENT(IN) :: UseOptimizedDerivatives
     TYPE(MineralRateResult) :: rate
     INTEGER :: nc,neq,nr,nm,nk,k,j,m,lk,ng,allocError
-    REAL(DP) :: T,Sw,dT,dSw,dArea,dOmega,pref,dPref,newVF,dVF
+    REAL(DP) :: T,Sw,dT,dSw,dArea,dOmega,pref,dPref,newVF,dVF,heatCp,volumeScale
+    INTEGER, PARAMETER :: colT=1,colSw=2,colArea=3,colOmega=4,colPref=5,colRate=6
+    REAL(DP), ALLOCATABLE :: directionWork(:,:)
     REAL(DP), ALLOCATABLE :: raw(:),dRaw(:),limited(:),dLimited(:),zero(:),unused(:)
     INTEGER, ALLOCATABLE :: idx(:)
-    LOGICAL :: depleted,derivatives
+    LOGICAL :: depleted,derivatives,optimized,powerOnly,emptyFactors
     ierr=CellReactionsInvalidInput
     R%FailedKernel='reaction data or cell not ready'
     derivatives=.TRUE.
     IF (PRESENT(BuildDerivatives)) derivatives=BuildDerivatives
+    optimized=derivatives
+    IF (PRESENT(UseOptimizedDerivatives)) optimized=derivatives .AND. UseOptimizedDerivatives
     IF (.NOT.ValidReactionData(A,C,dtSec,derivatives)) RETURN
     nc=C%Layout%Isothermal%nComponent
     neq=MERGE(C%Layout%nEquation,0,derivatives)
@@ -325,6 +348,14 @@ CONTAINS
       R%dTrialVolumeFraction(nm,neq),R%Depleted(nm),R%SupplyLimited(nr), &
       R%Transfer(nc),R%dTransfer(nc,neq),R%dReactionHeat(neq),zero(nr),unused(nc),STAT=allocError)
     IF (allocError/=0) RETURN
+    IF (optimized) THEN
+      ALLOCATE(directionWork(neq,6),STAT=allocError)
+      IF (allocError/=0) RETURN
+      DO j=1,neq
+        directionWork(j,colT)=C%EnergyDirection(j)%dTemperatureK
+        directionWork(j,colSw)=-C%Direction(j)%dGasSaturation
+      END DO
+    END IF
     ierr=CellReactionsKernelFailure
     R%FailedKernel='mineral equilibrium constants'
     CALL EvaluateEquilibriumConstants(T,A%UseEquilibriumFit,A%Log10K,A%Fit,EquilibriumMineral,R%LnK,R%dLnKdT,R%KernelError)
@@ -369,22 +400,55 @@ CONTAINS
         IF (R%KernelError/=ReactionKineticsOK) RETURN
         R%RawRates(k)=rate%BulkRate
         R%SupplyLimited(k)=rate%SupplyLimited
-        DO j=1,neq
-          dT=C%EnergyDirection(j)%dTemperatureK
-          dSw=-C%Direction(j)%dGasSaturation
-          dArea=0.0_DP
-          IF (Mech%WettingExponent>0.0_DP) dArea=R%ReactiveArea(k)*Mech%WettingExponent*dSw/Sw
-          R%FailedKernel='mineral affinity derivative'
-          CALL MineralLogSaturationDifferential(A%Stoich(k,:),C%dLnPrimaryActivity(:,j), &
-               R%dLnKdT(lk)*dT,dOmega,R%KernelError)
-          IF (R%KernelError/=ReactionKineticsOK) RETURN
-          R%FailedKernel='mineral kinetic prefactor derivative'
-          CALL EvaluateMechanismPrefactor(A,Mech,C,j,pref,dPref,R%KernelError)
-          IF (R%KernelError/=ReactionKineticsOK) RETURN
+        IF (optimized) THEN
+          ! Same per-direction physics. Cache the value-only prefactor
+          ! and batch the final linear chain rule across directions.
+          powerOnly=FactorCount(Mech%Monod)==0 .AND. FactorCount(Mech%Inhibit)==0
+          emptyFactors=powerOnly .AND. FactorCount(Mech%Power)==0
+          directionWork(:,colArea)=0.0_DP
+          IF (Mech%WettingExponent>0.0_DP) THEN
+            directionWork(:,colArea)=R%ReactiveArea(k)*Mech%WettingExponent*directionWork(:,colSw)/Sw
+          END IF
+          DO j=1,neq
+            R%FailedKernel='mineral affinity derivative'
+            CALL MineralLogSaturationDifferential(A%Stoich(k,:),C%dLnPrimaryActivity(:,j), &
+                R%dLnKdT(lk)*directionWork(j,colT),directionWork(j,colOmega),R%KernelError)
+            IF (R%KernelError/=ReactionKineticsOK) RETURN
+            R%FailedKernel='mineral kinetic prefactor derivative'
+            IF (emptyFactors) THEN
+              directionWork(j,colPref)=0.0_DP
+            ELSE IF (powerOnly) THEN
+              CALL EvaluateMechanismPrefactor(A,Mech,C,j,pref,directionWork(j,colPref),R%KernelError, &
+                  KnownPowerPrefactor=R%Prefactor(k))
+              IF (R%KernelError/=ReactionKineticsOK) RETURN
+            ELSE
+              CALL EvaluateMechanismPrefactor(A,Mech,C,j,pref,directionWork(j,colPref),R%KernelError)
+              IF (R%KernelError/=ReactionKineticsOK) RETURN
+            END IF
+          END DO
           R%FailedKernel='mineral rate derivative'
-          CALL MineralRateDifferential(rate,dT,dOmega,dArea,dPref,0.0_DP,R%dRawRates(k,j),R%KernelError)
+          CALL MineralRateDifferentialsLaggedSupply(rate,directionWork(:,colT),directionWork(:,colOmega), &
+              directionWork(:,colArea),directionWork(:,colPref),directionWork(:,colRate),R%KernelError)
           IF (R%KernelError/=ReactionKineticsOK) RETURN
-        END DO
+          R%dRawRates(k,:)=directionWork(:,colRate)
+        ELSE
+          DO j=1,neq
+            dT=C%EnergyDirection(j)%dTemperatureK
+            dSw=-C%Direction(j)%dGasSaturation
+            dArea=0.0_DP
+            IF (Mech%WettingExponent>0.0_DP) dArea=R%ReactiveArea(k)*Mech%WettingExponent*dSw/Sw
+            R%FailedKernel='mineral affinity derivative'
+            CALL MineralLogSaturationDifferential(A%Stoich(k,:),C%dLnPrimaryActivity(:,j), &
+                 R%dLnKdT(lk)*dT,dOmega,R%KernelError)
+            IF (R%KernelError/=ReactionKineticsOK) RETURN
+            R%FailedKernel='mineral kinetic prefactor derivative'
+            CALL EvaluateMechanismPrefactor(A,Mech,C,j,pref,dPref,R%KernelError)
+            IF (R%KernelError/=ReactionKineticsOK) RETURN
+            R%FailedKernel='mineral rate derivative'
+            CALL MineralRateDifferential(rate,dT,dOmega,dArea,dPref,0.0_DP,R%dRawRates(k,j),R%KernelError)
+            IF (R%KernelError/=ReactionKineticsOK) RETURN
+          END DO
+        END IF
       END ASSOCIATE
     END DO
 
@@ -407,26 +471,60 @@ CONTAINS
         RETURN
       END IF
       raw=R%RawRates(idx)
-      ! Even without derivatives, run the same physical depletion limiter
-      ! once with zero differential rates. Never skip its inventory update.
-      DO j=1,MAX(1,neq)
-        IF (derivatives) THEN
-          dRaw=R%dRawRates(idx,j)
-        ELSE
-          dRaw=0.0_DP
-        END IF
+      IF (optimized) THEN
+        ! Establish the active set and value update ONCE per mineral.
+        ! The limiter depends only on raw rates and accepted inventory.
+        dRaw=0.0_DP
         CALL LimitMineralDissolution(A%Mineral(m)%OldVolumeFraction,A%Mineral(m)%MolarVolume,dtSec, &
-             raw,dRaw,limited,dLimited,newVF,dVF,depleted,R%KernelError)
+            raw,dRaw,limited,dLimited,newVF,dVF,depleted,R%KernelError)
         IF (R%KernelError/=ReactionKineticsOK) RETURN
-        ! idx contains unique mechanism indices.
         R%Rates(idx)=limited
         R%TrialVolumeFraction(m)=newVF
-        IF (derivatives) THEN
-          R%dRates(idx,j)=dLimited
-          R%dTrialVolumeFraction(m,j)=dVF
-        END IF
         R%Depleted(m)=depleted
-      END DO
+        IF (.NOT.depleted) THEN
+          ! No rate clipping: dRates already equals dRawRates.
+          volumeScale=A%Mineral(m)%MolarVolume*dtSec
+          IF (ng==1) THEN
+            R%dTrialVolumeFraction(m,:)=volumeScale*R%dRawRates(idx(1),:)
+          ELSE
+            DO j=1,neq
+              R%dTrialVolumeFraction(m,j)=volumeScale*SUM(R%dRawRates(idx,j))
+            END DO
+          END IF
+        ELSE
+          ! Preserve the full scalar grouped depletion derivative for
+          ! the nonsmooth active branch, including mixed pathways.
+          DO j=1,neq
+            dRaw=R%dRawRates(idx,j)
+            CALL LimitMineralDissolution(A%Mineral(m)%OldVolumeFraction,A%Mineral(m)%MolarVolume,dtSec, &
+                raw,dRaw,limited,dLimited,newVF,dVF,depleted,R%KernelError)
+            IF (R%KernelError/=ReactionKineticsOK) RETURN
+            R%dRates(idx,j)=dLimited
+            R%dTrialVolumeFraction(m,j)=dVF
+          END DO
+        END IF
+      ELSE
+        ! Even without derivatives, run the same physical depletion limiter
+        ! once with zero differential rates. Never skip its inventory update.
+        DO j=1,MAX(1,neq)
+          IF (derivatives) THEN
+            dRaw=R%dRawRates(idx,j)
+          ELSE
+            dRaw=0.0_DP
+          END IF
+          CALL LimitMineralDissolution(A%Mineral(m)%OldVolumeFraction,A%Mineral(m)%MolarVolume,dtSec, &
+               raw,dRaw,limited,dLimited,newVF,dVF,depleted,R%KernelError)
+          IF (R%KernelError/=ReactionKineticsOK) RETURN
+          ! idx contains unique mechanism indices.
+          R%Rates(idx)=limited
+          R%TrialVolumeFraction(m)=newVF
+          IF (derivatives) THEN
+            R%dRates(idx,j)=dLimited
+            R%dTrialVolumeFraction(m,j)=dVF
+          END IF
+          R%Depleted(m)=depleted
+        END DO
+      END IF
       DEALLOCATE(raw,dRaw,limited,dLimited)
     END DO
 
@@ -435,16 +533,32 @@ CONTAINS
     zero=0.0_DP
     CALL BuildMineralComponentTransfer(A%Stoich,R%Rates,zero,R%Transfer,unused,R%KernelError)
     IF (R%KernelError/=ReactionKineticsOK) RETURN
-    DO j=1,neq
-      CALL BuildMineralComponentTransfer(A%Stoich,R%Rates,R%dRates(:,j),unused,R%dTransfer(:,j),R%KernelError)
-      IF (R%KernelError/=ReactionKineticsOK) RETURN
-    END DO
+    IF (optimized) THEN
+      ! The preceding value call already validated stoichiometry/rates.
+      ! Compute only the derivative transfer, with the same signed MATMUL.
+      IF (.NOT.ALL(IEEE_IS_FINITE(R%dRates))) RETURN
+      DO j=1,neq
+        R%dTransfer(:,j)=-MATMUL(TRANSPOSE(A%Stoich),R%dRates(:,j))
+      END DO
+    ELSE
+      DO j=1,neq
+        CALL BuildMineralComponentTransfer(A%Stoich,R%Rates,R%dRates(:,j),unused,R%dTransfer(:,j),R%KernelError)
+        IF (R%KernelError/=ReactionKineticsOK) RETURN
+      END DO
+    END IF
     R%FailedKernel='reaction heat and finite trial'
     R%ReactionHeat=-DOT_PRODUCT(R%ReactionEnthalpy,R%Rates)
-    DO j=1,neq
-      R%dReactionHeat(j)=-DOT_PRODUCT(R%ReactionEnthalpy,R%dRates(:,j))- &
-           DOT_PRODUCT(A%Mechanism%DeltaCp,R%Rates)*C%EnergyDirection(j)%dTemperatureK
-    END DO
+    IF (optimized) THEN
+      heatCp=DOT_PRODUCT(A%Mechanism%DeltaCp,R%Rates)
+      DO j=1,neq
+        R%dReactionHeat(j)=-DOT_PRODUCT(R%ReactionEnthalpy,R%dRates(:,j))-heatCp*directionWork(j,colT)
+      END DO
+    ELSE
+      DO j=1,neq
+        R%dReactionHeat(j)=-DOT_PRODUCT(R%ReactionEnthalpy,R%dRates(:,j))- &
+             DOT_PRODUCT(A%Mechanism%DeltaCp,R%Rates)*C%EnergyDirection(j)%dTemperatureK
+      END DO
+    END IF
     IF (.NOT.ALL(IEEE_IS_FINITE(R%Transfer)) .OR. .NOT.ALL(IEEE_IS_FINITE(R%dTransfer)) .OR. &
         .NOT.ALL(IEEE_IS_FINITE(R%TrialVolumeFraction)) .OR. .NOT.ALL(IEEE_IS_FINITE(R%dTrialVolumeFraction)) .OR. &
         .NOT.ALL(IEEE_IS_FINITE(R%dRates)) .OR. .NOT.ALL(IEEE_IS_FINITE(R%Rates)) .OR. &

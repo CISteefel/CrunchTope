@@ -94,7 +94,7 @@ MODULE MultiphaseReactionKinetics
 
   PUBLIC :: MineralLogSaturation,MineralLogSaturationDifferential
   PUBLIC :: EvaluateKineticPrefactor,EvaluateMineralAffinity
-  PUBLIC :: EvaluateMineralRate,MineralRateDifferential
+  PUBLIC :: EvaluateMineralRate,MineralRateDifferential,MineralRateDifferentialsLaggedSupply
   PUBLIC :: LimitMineralDissolution,BuildMineralComponentTransfer
 
 CONTAINS
@@ -352,6 +352,35 @@ CONTAINS
         Result%dRatedArea*dArea+Result%dRatedPrefactor*dPrefactor+Result%dRatedSupply*dSupply
     ierr=ReactionKineticsNumericRange
     IF (.NOT.IEEE_IS_FINITE(dRate)) RETURN
+    ierr=ReactionKineticsOK
+  END SUBROUTINE
+
+  PURE SUBROUTINE MineralRateDifferentialsLaggedSupply(Result,dTemperatureK,dLnOmega,dArea,dPrefactor,dRate,ierr)
+    ! Independent Newton directions, evaluated with the same partials
+    ! of the already-validated mineral rate. Supply is lagged (dSupply=0).
+    TYPE(MineralRateResult), INTENT(IN) :: Result
+    REAL(DP), INTENT(IN) :: dTemperatureK(:),dLnOmega(:),dArea(:),dPrefactor(:)
+    REAL(DP), INTENT(OUT) :: dRate(:)
+    INTEGER(I4B), INTENT(OUT) :: ierr
+    INTEGER :: n,j
+    dRate=0.0_DP
+    n=SIZE(dRate)
+    ierr=ReactionKineticsInvalidSize
+    IF (SIZE(dTemperatureK)/=n .OR. SIZE(dLnOmega)/=n .OR. &
+        SIZE(dArea)/=n .OR. SIZE(dPrefactor)/=n) RETURN
+    ierr=ReactionKineticsInvalidState
+    IF (.NOT.ALL(IEEE_IS_FINITE(dTemperatureK)) .OR. .NOT.ALL(IEEE_IS_FINITE(dLnOmega)) .OR. &
+        .NOT.ALL(IEEE_IS_FINITE(dArea)) .OR. .NOT.ALL(IEEE_IS_FINITE(dPrefactor))) RETURN
+    IF (.NOT.ALL(IEEE_IS_FINITE([Result%dRatedT,Result%dRatedLnOmega,Result%dRatedArea, &
+        Result%dRatedPrefactor,Result%dRatedSupply]))) RETURN
+    !$OMP SIMD
+    DO j=1,n
+      dRate(j)=Result%dRatedT*dTemperatureK(j)+Result%dRatedLnOmega*dLnOmega(j)+ &
+          Result%dRatedArea*dArea(j)+Result%dRatedPrefactor*dPrefactor(j)+Result%dRatedSupply*0.0_DP
+    END DO
+    !$OMP END SIMD
+    ierr=ReactionKineticsNumericRange
+    IF (.NOT.ALL(IEEE_IS_FINITE(dRate))) RETURN
     ierr=ReactionKineticsOK
   END SUBROUTINE
 

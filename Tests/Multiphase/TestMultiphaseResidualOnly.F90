@@ -292,7 +292,12 @@ PROGRAM TestMultiphaseResidualOnly
       CALL BuildThermalLocalJacobianBlock(ref%Layout,ref%Flow,ref%Direction,ref%Energy,ref%EnergyDirection, &
           1.0_DP,dtSec,blockRef,ierr)
       CALL require(ierr==ThermalJacobianOK,'general local Jacobian')
-      CALL require(ALL(block==blockRef),'identical coupled component/phase/energy Jacobian block')
+      ! Only the two closure reductions can change floating-point summation order.
+      CALL require(ALL(block(:nc,:)==blockRef(:nc,:)) .AND. &
+          ALL(block(nc+3:,:)==blockRef(nc+3:,:)),'identical component/phase/energy Jacobian rows')
+      CALL require(ALL(ABS(block(nc+1:nc+2,:)-blockRef(nc+1:nc+2,:))<= &
+          128.0_DP*EPSILON(1.0_DP)*MAX(1.0_DP,ABS(blockRef(nc+1:nc+2,:)))), &
+          'closure Jacobian rows agree to rounding tolerance')
       CALL CombineCellReactionSources(v,mv,rv,sv,ierr,BuildDerivatives=.FALSE.)
       CALL require(ierr==AqueousKineticsOK,'value-only combined sources')
       CALL require(ALL(s%Transfer==sv%Transfer) .AND. s%ReactionHeat==sv%ReactionHeat,'identical combined sources')
