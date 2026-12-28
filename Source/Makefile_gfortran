@@ -10,7 +10,7 @@ AssembleGlobal.o: private override FFLAGS += -fopt-info-vec-all=AssembleGlobal.g
 # Use make -f Makefile_gfortran MP_OPENMP=-fopenmp after a clean.
 # CRUNCHFLOW_MP_THREADS chooses the cell team at runtime (default 1).
 # Leave the legacy assembly and PETSc compilation flags unchanged.
-MP_OPENMP ?=
+MP_OPENMP ?= -fopenmp
 MP_OMP_OBJECTS = CapillaryProperties.o GasMixtureEOS.o FluidProperties.o PhaseEquilibrium.o \
     ThermalProperties.o MultiphaseAqueousChemistry.o MultiphaseThermochemistry.o \
     MultiphaseReactionKinetics.o MultiphaseFlux.o MultiphaseDiffusion.o MultiphaseResidual.o \
