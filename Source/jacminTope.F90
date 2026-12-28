@@ -243,7 +243,15 @@ blk_jacobian_initialize: BLOCK
     limit_component(1) = .FALSE.
     IF (ikph /= 0) limit_component(ikph) = .FALSE.
     IF (iko2 /= 0) limit_component(iko2) = .FALSE.
-    diff = dcoeff
+
+
+    IF (idiffus == 0) THEN
+      diff = dzero*EXP((activation/rgas)* &
+         (tk25 - 1.0_DP/(273.15_DP + t(jx,jy,jz))))
+    ELSE
+      diff = dcoeff
+    END IF
+
   END IF
 
   SetToAqueousMoleFraction = .FALSE.
