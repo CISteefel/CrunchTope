@@ -126,6 +126,10 @@ MODULE MultiphaseAssembly
     REAL(DP), ALLOCATABLE :: LiquidDiffusionHRef(:),LiquidDiffusionCp(:) ! optional, J/mol component, J/mol/K
     REAL(DP) :: LiquidDiffusionTRef=298.15_DP
     TYPE(SpeciesDiffusionOptions) :: Diffusion
+    ! Optional legacy precipitation supply derived from the accepted aqueous state.
+    ! Unallocated mask disables refresh (explicit fixed pathway caps still work).
+    LOGICAL, ALLOCATABLE :: LaggedSupplyMask(:)
+    REAL(DP) :: LaggedSupplyDiffusivity=0.0_DP,LaggedSupplyLength=0.0_DP ! m2/s, m
   END TYPE
 
   TYPE, PUBLIC :: MultiphaseAssemblyGraph
