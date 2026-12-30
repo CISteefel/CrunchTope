@@ -48,6 +48,7 @@ MODULE MultiphaseReaderCapture
        LegacyMineralEquilibria,BuildLegacyConditionSeed
   USE MultiphaseCellChemistry, ONLY: CellChemistryData,CellChemistryResult,EvaluateCellChemistry,CellChemistryOK
   USE PhaseEquilibrium, ONLY: GasFugacityReferencePa
+  USE GasMixtureEOS, ONLY: GasEOSIdeal,GasEOSPengRobinson
   USE FluidProperties, ONLY: LiquidReferenceState
   USE ThermalProperties, ONLY: LiquidThermalReference,RockThermalReference
   USE InitializeMultiphaseMaterials, ONLY: BuildLegacyMaterialTemplates,GasMaterialSpecies, &
@@ -705,7 +706,8 @@ CONTAINS
   END SUBROUTINE WriteCapturedChemistryAudit
 
   SUBROUTINE ReadPhaseInitializationFile(path,names,gasNames,liquid,thermal,rock,gasCatalog, &
-       gas_reference_temperature_K,molecular_liquid,molecular_gas,phaseSpec,cell_pressure_file,diagnostic,ierr)
+       gas_reference_temperature_K,molecular_liquid,molecular_gas,phaseSpec,cell_pressure_file,diagnostic,ierr, &
+       gasEOSModel,pr_binary_interaction)
     ! Development-only explicit SI references. Never interpret a legacy
     ! Richards head as an absolute phase pressure or assume an ambient gas.
     CHARACTER(*), INTENT(IN) :: path,names(:),gasNames(:)
@@ -718,13 +720,16 @@ CONTAINS
     CHARACTER(*), INTENT(OUT) :: cell_pressure_file
     TYPE(LegacyInputDiagnostic), INTENT(OUT) :: diagnostic
     INTEGER(I4B), INTENT(OUT) :: ierr
+    INTEGER(I4B), INTENT(OUT) :: gasEOSModel
+    REAL(DP), INTENT(OUT) :: pr_binary_interaction(:,:)
+    CHARACTER(32) :: gas_eos
     TYPE(GasMaterialSpecies) :: gas
     CHARACTER(80) :: condition_name,mode
     REAL(DP) :: liquid_pressure_pa,gas_saturation
     LOGICAL :: seen(SIZE(names))
     INTEGER :: u,ios,cs,j,k,i,matches
     NAMELIST /multiphase_references/ gas_reference_temperature_K,liquid,thermal,rock, &
-         molecular_liquid,molecular_gas,cell_pressure_file
+         molecular_liquid,molecular_gas,cell_pressure_file,gas_eos,pr_binary_interaction
     NAMELIST /gas_reference/ gas
     NAMELIST /condition_phase/ condition_name,mode,liquid_pressure_pa,gas_saturation
 
@@ -747,9 +752,21 @@ CONTAINS
     molecular_liquid=-1.0_DP
     molecular_gas=-1.0_DP
     cell_pressure_file=''
+    gas_eos='ideal'
+    gasEOSModel=GasEOSIdeal
+    pr_binary_interaction=0.0_DP
     diagnostic%FailedStage='read multiphase_references namelist'
     READ(u,NML=multiphase_references,IOSTAT=ios)
     IF (ios/=0) GOTO 900
+    diagnostic%FailedStage='unknown gas_eos (expected ideal or peng-robinson)'
+    SELECT CASE(TRIM(gas_eos))
+    CASE('ideal')
+      gasEOSModel=GasEOSIdeal
+    CASE('peng-robinson')
+      gasEOSModel=GasEOSPengRobinson
+    CASE DEFAULT
+      GOTO 900
+    END SELECT
     diagnostic%FailedStage='explicit initialization references (salinity effects not yet imported)'
     IF (.NOT.ALL(IEEE_IS_FINITE([liquid%SaltMolality,liquid%DensityLogMolalitySlope, &
          liquid%ViscosityLogMolalitySlope,thermal%EnthalpyMolalitySlope]))) GOTO 900
@@ -905,6 +922,8 @@ CONTAINS
     TYPE(InitialChemistryDiagnostic) :: initDiag
     INTEGER(I4B) :: nc,ng,nco,ncell,nd(3),ix,iy,iz,id,k,status,ios
     REAL(DP) :: tg,dmLiquid,dmGas,lnBubble
+    INTEGER(I4B) :: gasEOSModel
+    REAL(DP), ALLOCATABLE :: pr_binary_interaction(:,:)
     REAL(DP), ALLOCATABLE :: cellPressure(:,:,:)
     CHARACTER(1024) :: cell_pressure_file
 
@@ -919,13 +938,13 @@ CONTAINS
       nco=SIZE(s%ConditionName)
       nd=g%N
       ncell=SIZE(g%BulkVolumeM3)
-      ALLOCATE(spec(nco),catalog(ng),STAT=ios)
+      ALLOCATE(spec(nco),catalog(ng),pr_binary_interaction(ng,ng),STAT=ios)
       IF (ios/=0) THEN
         ierr=LegacyInputAllocation
         RETURN
       END IF
       CALL ReadPhaseInitializationFile(path,s%ConditionName,s%GasName,liquid,thermal,rock,catalog, &
-           tg,dmLiquid,dmGas,spec,cell_pressure_file,diagnostic,ierr)
+           tg,dmLiquid,dmGas,spec,cell_pressure_file,diagnostic,ierr,gasEOSModel,pr_binary_interaction)
       IF (ierr/=LegacyInputOK) RETURN
       IF (LEN_TRIM(cell_pressure_file)>0) THEN
         CALL ReadCellPressureField(TRIM(cell_pressure_file),nd,cellPressure,diagnostic,ierr)
@@ -942,7 +961,7 @@ CONTAINS
       materialSpec(1)%MolecularLiquid=dmLiquid
       materialSpec(1)%MolecularGas=dmGas
       CALL BuildLegacyMaterialTemplates(s%ChemicalBasis,s%GasName,catalog,tg,liquid,thermal, &
-           referenceDensity,materialSpec,materials,materialDiag,status)
+           referenceDensity,materialSpec,materials,materialDiag,status,gasEOSModel,pr_binary_interaction)
       ierr=LegacyInputInvalid
       IF (status/=MaterialOK) THEN
         diagnostic%FailedStage=materialDiag%FailedStage
@@ -951,6 +970,10 @@ CONTAINS
         RETURN
       END IF
       work%Reference=materials(1)
+      IF (gasEOSModel==GasEOSPengRobinson) THEN
+        WRITE(*,*) 'MULTIPHASE PENG-ROBINSON GAS EOS ENABLED'
+        WRITE(*,*) 'PR: bulk gas enthalpy/density; existing viscosity and molecular diffusion correlations'
+      END IF
       IF (work%Reference%IAPWSWaterGas>0) THEN
         ! The earlier condition solve precedes knowledge of local Pw.
         ! Water constrained by a gas fugacity would require re-solving

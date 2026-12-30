@@ -1,10 +1,10 @@
 MODULE MultiphaseBoundaryConditions
   USE crunchtype, ONLY: DP,I4B
-  USE MultiphaseCellChemistry, ONLY: CellChemistryData,CellChemistryResult
-  USE GasMixtureEOS, ONLY: GasMixtureProperties,GasEOSIdeal,GasEOSOK,EvaluateGasMixtureEOS
+  USE MultiphaseCellChemistry, ONLY: CellChemistryData,CellChemistryResult,ValidGasEOS
+  USE GasMixtureEOS, ONLY: GasMixtureProperties,GasEOSOK,EvaluateGasMixtureEOS
   USE ThermalProperties, ONLY: PhaseThermalProperties,ThermalPropertiesOK,EvaluateGasThermalProperties, &
        EvaluateLiquidThermalProperties,LiquidThermalPartials
-  USE FluidProperties, ONLY: LiquidPropertyPartials,EvaluatePureGasViscosities,EvaluateWilkeGasViscosity,FluidPropertiesOK
+  USE FluidProperties, ONLY: LiquidPropertyPartials,EvaluatePureGasViscosities,EvaluateGasFlowProperties,FluidPropertiesOK
   USE MultiphaseFlux, ONLY: DarcyFaceGeometry,DarcyPhaseState,DarcyPhaseDifferential,FaceTransmissibility, &
        PhaseDarcyFlux,PhaseDarcyFluxDifferential,MultiphaseFluxOK,FluxUpstreamLeft,FluxUpstreamRight, &
        ComputeFaceTransmissibility,EvaluatePhaseDarcyFlux,EvaluatePhaseDarcyFluxDifferential
@@ -113,15 +113,16 @@ CONTAINS
     ierr=BoundaryOK
   END SUBROUTINE
 
-  SUBROUTINE BuildGasBoundaryFeed(data,pressurePa,temperatureK,y,feed,ierr)
+  SUBROUTINE BuildGasBoundaryFeed(data,pressurePa,temperatureK,y,feed,ierr,EOSOut)
     ! Gas species in the same order as data%GasStoich and data%GasMW.
     ! A pure gas (including exact zero fractions), or an arbitrary
     ! normalized mixture, may be injected independently of liquid equilibrium.
-    ! The ideal EOS and caloric EOS are the same as the domain for now.
+    ! Use the same EOS and caloric reference as the domain.
     TYPE(CellChemistryData), INTENT(IN) :: data
     REAL(DP), INTENT(IN) :: pressurePa,temperatureK,y(:)
     TYPE(PhaseBoundaryFeed), INTENT(OUT) :: feed
     INTEGER(I4B), INTENT(OUT) :: ierr
+    TYPE(GasMixtureProperties), OPTIONAL, INTENT(OUT) :: EOSOut
     TYPE(GasMixtureProperties) :: eos
     TYPE(PhaseThermalProperties) :: thermal
     REAL(DP) :: lnPhi(SIZE(y)),fugacity(SIZE(y)),species(SIZE(y))
@@ -139,11 +140,12 @@ CONTAINS
     IF (.NOT.FiniteRange([pressurePa,temperatureK])) RETURN
     IF (.NOT.FiniteRange(y)) RETURN
     IF (.NOT.FiniteRange(RESHAPE(data%GasStoich,[ng*nc]))) RETURN
-    CALL EvaluateGasMixtureEOS(GasEOSIdeal,pressurePa,temperatureK,y,data%GasMW, &
-         eos,lnPhi,fugacity,species,status)
+    IF (.NOT.ValidGasEOS(data)) RETURN
+    CALL EvaluateGasMixtureEOS(data%GasEOSModel,pressurePa,temperatureK,y,data%GasMW, &
+         eos,lnPhi,fugacity,species,status,PRData=data%GasPR)
     ierr=BoundaryKernelFailure
     IF (status/=GasEOSOK) RETURN
-    CALL EvaluateGasThermalProperties(GasEOSIdeal,pressurePa,temperatureK,data%GasReferenceTemperature, &
+    CALL EvaluateGasThermalProperties(data%GasEOSModel,pressurePa,temperatureK,data%GasReferenceTemperature, &
          y,data%GasMW,data%GasEnthalpyRef,data%GasCp,data%GasConductivity,eos,thermal,status)
     IF (status/=ThermalPropertiesOK) RETURN
     IF (.NOT.FiniteRange(species)) RETURN
@@ -156,6 +158,7 @@ CONTAINS
       feed=PhaseBoundaryFeed()
       RETURN
     END IF
+    IF (PRESENT(EOSOut)) EOSOut=eos
     ierr=BoundaryOK
   END SUBROUTINE
 
@@ -199,20 +202,19 @@ CONTAINS
     TYPE(PhaseBoundaryFeed), INTENT(OUT) :: feed
     TYPE(DarcyPhaseState), INTENT(OUT) :: donor
     INTEGER(I4B), INTENT(OUT) :: ierr
+    TYPE(GasMixtureProperties) :: eos
     REAL(DP) :: mu(SIZE(y)),dmu(SIZE(y))
     INTEGER(I4B) :: status
     donor=DarcyPhaseState()
-    CALL BuildGasBoundaryFeed(data,pressurePa,temperatureK,y,feed,ierr)
+    CALL BuildGasBoundaryFeed(data,pressurePa,temperatureK,y,feed,ierr,EOSOut=eos)
     IF (ierr/=BoundaryOK) RETURN
     ierr=BoundaryKernelFailure
     IF (.NOT.ALLOCATED(data%GasViscosityRef) .OR. .NOT.ALLOCATED(data%GasViscosityExponent)) RETURN
     CALL EvaluatePureGasViscosities(temperatureK,data%GasReferenceTemperature,data%GasViscosityRef, &
          data%GasViscosityExponent,mu,dmu,status)
     IF (status/=FluidPropertiesOK) RETURN
-    CALL EvaluateWilkeGasViscosity(y,data%GasMW,mu,donor%Fluid%DynamicViscosity,status)
+    CALL EvaluateGasFlowProperties(data%GasEOSModel,pressurePa,eos,y,data%GasMW,mu,donor%Fluid,status)
     IF (status/=FluidPropertiesOK) RETURN
-    donor%Fluid%MassDensity=feed%MassDensity
-    donor%Fluid%IsothermalCompressibility=1.0_DP/pressurePa
     donor%PressureAbsPa=pressurePa
     donor%RelativePermeability=1.0_DP ! mobile external gas, even for gas-free receiver
     ierr=BoundaryOK

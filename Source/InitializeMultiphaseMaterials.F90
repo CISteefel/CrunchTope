@@ -43,7 +43,7 @@
 MODULE InitializeMultiphaseMaterials
   USE crunchtype, ONLY: DP,I4B
   USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
-  USE MultiphaseCellChemistry, ONLY: CellChemistryData
+  USE MultiphaseCellChemistry, ONLY: CellChemistryData,ValidGasEOS
   USE CapillaryProperties, ONLY: CapillaryParameterSet,ConvertRichardsVGMParameters, &
        EvaluateCapillaryProperties,CapillaryOK
   USE FluidProperties, ONLY: LiquidReferenceState,PhaseFlowProperties,LiquidPropertyPartials, &
@@ -52,7 +52,7 @@ MODULE InitializeMultiphaseMaterials
        LiquidThermalPartials,RockThermalProperties,EffectiveThermalConductivity, &
        EvaluateLiquidThermalProperties,EvaluateRockThermalProperties,EvaluateEffectiveThermalConductivity, &
        ThermalPropertiesOK,ThermalMixGeometric
-  USE GasMixtureEOS, ONLY: GasConstantSI
+  USE GasMixtureEOS, ONLY: GasConstantSI,GasEOSIdeal,GasEOSPengRobinson,GasPRParameters
   IMPLICIT NONE
   PRIVATE
 
@@ -94,6 +94,7 @@ MODULE InitializeMultiphaseMaterials
     REAL(DP) :: EnthalpyRefJMol=0.0_DP,CpJMolK=0.0_DP,ConductivityWmK=0.0_DP
     ! Optional in the H2O(g) &gas_reference record only.
     LOGICAL :: UseIAPWS95=.FALSE.
+    REAL(DP) :: CriticalTemperatureK=-1.0_DP,CriticalPressurePa=-1.0_DP,AcentricFactor=-3.0_DP
   END TYPE
 
   TYPE, PUBLIC :: MultiphaseMaterialSpec
@@ -190,7 +191,7 @@ CONTAINS
   END SUBROUTINE
 
   SUBROUTINE BuildLegacyMaterialTemplates(basis,gasNames,gasCatalog,gasReferenceTemperatureK, &
-       liquidFlow,liquidThermal,richardsReferenceDensity,spec,materials,diagnostic,ierr)
+       liquidFlow,liquidThermal,richardsReferenceDensity,spec,materials,diagnostic,ierr,gasEOSModel,prBinaryInteraction)
     TYPE(CellChemistryData), INTENT(IN) :: basis
     CHARACTER(*), INTENT(IN) :: gasNames(:)
     TYPE(GasMaterialSpecies), INTENT(IN) :: gasCatalog(:)
@@ -201,6 +202,8 @@ CONTAINS
     TYPE(CellChemistryData), ALLOCATABLE, INTENT(INOUT) :: materials(:)
     TYPE(MultiphaseMaterialDiagnostic), INTENT(OUT) :: diagnostic
     INTEGER(I4B), INTENT(OUT) :: ierr
+    INTEGER(I4B), OPTIONAL, INTENT(IN) :: gasEOSModel
+    REAL(DP), OPTIONAL, INTENT(IN) :: prBinaryInteraction(:,:)
     TYPE(CellChemistryData), ALLOCATABLE :: work(:)
     TYPE(CellChemistryData) :: sharedBasis
     TYPE(PhaseFlowProperties) :: flow
@@ -225,6 +228,26 @@ CONTAINS
     IF (gasReferenceTemperatureK<=0.0_DP) RETURN
     sharedBasis=basis
     sharedBasis%IAPWSWaterGas=0
+    sharedBasis%GasEOSModel=GasEOSIdeal
+    sharedBasis%GasPR=GasPRParameters()
+    IF (PRESENT(gasEOSModel)) sharedBasis%GasEOSModel=gasEOSModel
+    diagnostic%FailedStage='gas EOS model and PR interaction matrix'
+    IF (sharedBasis%GasEOSModel/=GasEOSIdeal .AND. sharedBasis%GasEOSModel/=GasEOSPengRobinson) RETURN
+    IF (PRESENT(prBinaryInteraction)) THEN
+      IF (ANY(SHAPE(prBinaryInteraction)/=[ng,ng])) RETURN
+      IF (.NOT.ALL(IEEE_IS_FINITE(prBinaryInteraction))) RETURN
+      IF (sharedBasis%GasEOSModel==GasEOSIdeal .AND. ANY(prBinaryInteraction/=0.0_DP)) RETURN
+    END IF
+    IF (sharedBasis%GasEOSModel==GasEOSPengRobinson) THEN
+      ALLOCATE(sharedBasis%GasPR%CriticalTemperatureK(ng),sharedBasis%GasPR%CriticalPressurePa(ng), &
+           sharedBasis%GasPR%AcentricFactor(ng),sharedBasis%GasPR%BinaryInteraction(ng,ng),STAT=allocError)
+      IF (allocError/=0) THEN
+        ierr=MaterialAllocation
+        RETURN
+      END IF
+      sharedBasis%GasPR%BinaryInteraction=0.0_DP
+      IF (PRESENT(prBinaryInteraction)) sharedBasis%GasPR%BinaryInteraction=prBinaryInteraction
+    END IF
     sharedBasis%LiquidFlow=liquidFlow
     sharedBasis%LiquidThermal=liquidThermal
     sharedBasis%GasReferenceTemperature=gasReferenceTemperatureK
@@ -279,6 +302,11 @@ CONTAINS
           IF (ANY(basis%GasStoich(i,basis%WaterIndex+1:)/=0.0_DP)) RETURN
           sharedBasis%IAPWSWaterGas=i
         END IF
+        IF (sharedBasis%GasEOSModel==GasEOSPengRobinson) THEN
+          sharedBasis%GasPR%CriticalTemperatureK(i)=p%CriticalTemperatureK
+          sharedBasis%GasPR%CriticalPressurePa(i)=p%CriticalPressurePa
+          sharedBasis%GasPR%AcentricFactor(i)=p%AcentricFactor
+        END IF
         sharedBasis%GasMW(i)=1.0E-3_DP*p%MolarMassGramMol
         sharedBasis%GasViscosityRef(i)=p%ViscosityRefPaS
         sharedBasis%GasViscosityExponent(i)=p%ViscosityExponent
@@ -289,6 +317,8 @@ CONTAINS
     END DO
 
     diagnostic%Gas=0
+    diagnostic%FailedStage='invalid or missing PR critical data or interaction coefficients'
+    IF (.NOT.ValidGasEOS(sharedBasis)) RETURN
     ierr=MaterialKernelFailure
     diagnostic%FailedStage='gas viscosity at reference temperature'
     CALL EvaluatePureGasViscosities(gasReferenceTemperatureK,gasReferenceTemperatureK, &

@@ -44,7 +44,8 @@ MODULE MultiphaseAssembly
   USE crunchtype, ONLY: DP,I4B
 !$ USE omp_lib, ONLY: omp_get_num_threads,omp_get_thread_limit
   USE, INTRINSIC :: ISO_FORTRAN_ENV, ONLY: int64
-  USE MultiphaseCellChemistry, ONLY: CellChemistryData,CellChemistryResult,EvaluateCellChemistry,CellChemistryOK
+  USE MultiphaseCellChemistry, ONLY: CellChemistryData,CellChemistryResult,EvaluateCellChemistry,CellChemistryOK, &
+       CompatibleGasEOS
   USE MultiphaseCellReactions, ONLY: CellReactionData,CellReactionResult,EvaluateCellReactions,CellReactionsOK
   USE MultiphaseAqueousKinetics, ONLY: AqueousKineticReaction,AqueousKineticsResult,CombinedCellReactionSources, &
        EvaluateAqueousKinetics,CombineCellReactionSources,AqueousKineticsOK,AqueousRateBiomass
@@ -334,6 +335,7 @@ CONTAINS
     TYPE(CellChemistryData), INTENT(IN) :: a,b
     ok=.FALSE.
     IF (a%WaterIndex/=b%WaterIndex) RETURN
+    IF (.NOT.CompatibleGasEOS(a,b)) RETURN
     IF (.NOT.ALLOCATED(a%AqStoich) .OR. .NOT.ALLOCATED(b%AqStoich) .OR. &
         .NOT.ALLOCATED(a%GasStoich) .OR. .NOT.ALLOCATED(b%GasStoich) .OR. &
         .NOT.ALLOCATED(a%SpeciesWeight) .OR. .NOT.ALLOCATED(b%SpeciesWeight) .OR. &

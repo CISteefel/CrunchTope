@@ -43,7 +43,7 @@
 MODULE FluidProperties
 
   USE crunchtype, ONLY: DP, I4B
-  USE GasMixtureEOS, ONLY: GasEOSIdeal, GasMixtureProperties, GasMixtureDifferential
+  USE GasMixtureEOS, ONLY: GasEOSIdeal, GasEOSPengRobinson, GasMixtureProperties, GasMixtureDifferential
   USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
   IMPLICIT NONE
   PRIVATE
@@ -391,7 +391,7 @@ CONTAINS
 
     ! EOSProperties must come from the same cell's successful
     ! EvaluateGasMixtureEOS or PhaseEquilibrium evaluation.
-    ! This first version is explicitly limited to the ideal gas model.
+    ! PR supplies density and isothermal compressibility; retain Wilke viscosity.
     ! One nonaqueous phase is assumed. For zero gas saturation these
     ! properties are virtual; the flow routine must use k_rg=0 there.
 
@@ -405,13 +405,19 @@ CONTAINS
 
     Properties = PhaseFlowProperties()
     ierr = FluidPropertiesUnsupported
-    IF (Model /= GasEOSIdeal) RETURN
+    IF (Model/=GasEOSIdeal .AND. Model/=GasEOSPengRobinson) RETURN
+    IF (Model/=EOSProperties%EOSModel) RETURN
     ierr = FluidPropertiesInvalidState
     IF (.NOT.ALL(IEEE_IS_FINITE([GasPressurePa,EOSProperties%MassDensity, &
                          EOSProperties%CompressibilityFactor,EOSProperties%MolarDensity]))) RETURN
     IF (GasPressurePa <= 0.0_DP .OR. EOSProperties%MassDensity <= 0.0_DP .OR. &
         EOSProperties%MolarDensity <= 0.0_DP) RETURN
-    IF (ABS(EOSProperties%CompressibilityFactor-1.0_DP) > CompositionTolerance) RETURN
+    IF (Model==GasEOSIdeal) THEN
+      IF (ABS(EOSProperties%CompressibilityFactor-1.0_DP)>CompositionTolerance) RETURN
+    ELSE
+      IF (.NOT.IEEE_IS_FINITE(EOSProperties%PRIsothermalCompressibility)) RETURN
+      IF (EOSProperties%CompressibilityFactor<=0.0_DP .OR. EOSProperties%PRIsothermalCompressibility<=0.0_DP) RETURN
+    END IF
     ierr = FluidPropertiesNumericRange
     IF (GasPressurePa < WideMin .OR. GasPressurePa > WideMax) RETURN
 
@@ -419,7 +425,11 @@ CONTAINS
     IF (ierr /= FluidPropertiesOK) RETURN
     Properties%MassDensity = EOSProperties%MassDensity
     Properties%DynamicViscosity = muMix
-    Properties%IsothermalCompressibility = 1.0_DP/GasPressurePa
+    IF (Model==GasEOSIdeal) THEN
+      Properties%IsothermalCompressibility = 1.0_DP/GasPressurePa
+    ELSE
+      Properties%IsothermalCompressibility = EOSProperties%PRIsothermalCompressibility
+    END IF
 
   END SUBROUTINE EvaluateGasFlowProperties
 
@@ -443,7 +453,8 @@ CONTAINS
 
     Differential = PhaseFlowDifferential()
     ierr = FluidPropertiesUnsupported
-    IF (Model /= GasEOSIdeal) RETURN
+    IF (Model/=GasEOSIdeal .AND. Model/=GasEOSPengRobinson) RETURN
+    IF (Model/=EOSDifferential%EOSModel) RETURN
     ierr = FluidPropertiesInvalidState
     IF (.NOT.ALL(IEEE_IS_FINITE([GasPressurePa,dGasPressurePa,EOSDifferential%dMassDensity]))) RETURN
     IF (GasPressurePa <= 0.0_DP) RETURN
@@ -455,7 +466,14 @@ CONTAINS
     IF (ierr /= FluidPropertiesOK) RETURN
     Differential%dMassDensity = EOSDifferential%dMassDensity
     Differential%dDynamicViscosity = dMuMix
-    Differential%dIsothermalCompressibility = -(dGasPressurePa/GasPressurePa)/GasPressurePa
+    IF (Model==GasEOSIdeal) THEN
+      Differential%dIsothermalCompressibility = -(dGasPressurePa/GasPressurePa)/GasPressurePa
+    ELSE
+      ierr=FluidPropertiesInvalidState
+      IF (.NOT.IEEE_IS_FINITE(EOSDifferential%dPRIsothermalCompressibility)) RETURN
+      Differential%dIsothermalCompressibility = EOSDifferential%dPRIsothermalCompressibility
+      ierr=FluidPropertiesOK
+    END IF
 
   END SUBROUTINE EvaluateGasFlowDifferential
 

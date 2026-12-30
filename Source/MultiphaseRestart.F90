@@ -45,7 +45,8 @@ MODULE MultiphaseRestart
   USE, INTRINSIC :: ISO_FORTRAN_ENV, ONLY: INT8,INT64,FILE_STORAGE_SIZE
   USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
   USE MultiphaseAssembly, ONLY: MultiphaseGrid
-  USE MultiphaseCellChemistry, ONLY: CellChemistryResult,EvaluateCellChemistry,CellChemistryOK
+  USE MultiphaseCellChemistry, ONLY: CellChemistryResult,EvaluateCellChemistry,CellChemistryOK,CompatibleGasEOS
+  USE GasMixtureEOS, ONLY: GasEOSPengRobinson
   USE MultiphaseBoundaryConditions, ONLY: PrescribedMultiphaseBoundary,PhaseBoundaryFeed, &
        EvaluateMultiphaseBoundary,BoundaryOK,PhasePressureBoundary
   USE MultiphaseFlux, ONLY: DarcyFaceGeometry
@@ -68,6 +69,7 @@ MODULE MultiphaseRestart
   ! Version 3 adds the preceding accepted primary vector when a temporal
   ! controller is active. Version 2 remains writable without that history;
   ! both earlier formats remain readable and bootstrap curvature control.
+  ! Versions 4/5 add PR metadata and retain the without/with-history distinction.
   ! Dynamic forcing, accepted inventories, mineral amounts and clock
   ! ARE serialized. Future forcing/output schedules remain caller-owned.
   ! Use unique filenames: STATUS='NEW' never replaces a good checkpoint.
@@ -78,6 +80,7 @@ MODULE MultiphaseRestart
        MPRestartCorrupt=3,MPRestartMismatch=4,MPRestartAllocation=5
   CHARACTER(*), PARAMETER :: Magic='CRUNCHFLOW_MULTIPHASE_RESTART',EndMagic='CF_MP_COMPLETE'
   INTEGER(I4B), PARAMETER :: FormatVersion=3,BoundaryFormatVersion=2,OldFormatVersion=1
+  INTEGER(I4B), PARAMETER :: PRFormatVersion=4,PRHistoryFormatVersion=5
   INTEGER(INT64), PARAMETER :: ModPrime=2147483647_INT64
   INTEGER, PARAMETER :: IdentityLength=128
   REAL(DP), PARAMETER :: MatchTolerance=2.0E-12_DP
@@ -168,6 +171,7 @@ CONTAINS
     IF (.NOT.ALLOCATED(g%Cell(1)%Chemistry%AqStoich) .OR. .NOT.ALLOCATED(g%Cell(1)%Chemistry%GasStoich) .OR. &
         .NOT.ALLOCATED(g%Cell(1)%Chemistry%SpeciesWeight)) RETURN
     DO i=1,n
+      IF (.NOT.CompatibleGasEOS(g%Cell(1)%Chemistry,g%Cell(i)%Chemistry)) RETURN
       IF (.NOT.ALLOCATED(g%Cell(i)%Minerals%Mineral)) RETURN
       IF (.NOT.ALLOCATED(g%Cell(i)%Chemistry%AqStoich) .OR. &
           .NOT.ALLOCATED(g%Cell(i)%Chemistry%GasStoich) .OR. &
@@ -178,6 +182,7 @@ CONTAINS
     END DO
     nr=NumberReservoirs(g)
     DO i=1,nr
+      IF (.NOT.CompatibleGasEOS(g%Cell(1)%Chemistry,g%Reservoir(i)%Chemistry)) RETURN
       IF (.NOT.ALLOCATED(g%Reservoir(i)%X)) RETURN
       IF (SIZE(g%Reservoir(i)%X)/=neq) RETURN
     END DO
@@ -384,10 +389,10 @@ CONTAINS
     CHARACTER(*), INTENT(IN) :: id
     INTEGER(I4B), INTENT(OUT) :: ierr
     INTEGER(I4B), INTENT(INOUT) :: format
-    INTEGER(I4B) :: header(12),h(12),version,face(3),count
+    INTEGER(I4B) :: header(12),h(12),version,face(3),count,waterGas
     INTEGER :: i,j,ios,nc,ns,ng,stat
     REAL(DP) :: v(6),expected(6),mv
-    REAL(DP), ALLOCATABLE :: aq(:,:),gas(:,:),mw(:)
+    REAL(DP), ALLOCATABLE :: aq(:,:),gas(:,:),mw(:),pr(:,:),savedPR(:,:),kij(:,:),savedKij(:,:)
     CHARACTER(LEN(Magic)) :: token
     CHARACTER(IdentityLength) :: identity,saved
     nc=state%Graph%Layout%Isothermal%nComponent
@@ -405,7 +410,10 @@ CONTAINS
       IF (ios/=0) RETURN
       ierr=MPRestartMismatch
       IF (token/=Magic .OR. saved/=identity .OR. ANY(h/=header)) RETURN
-      IF (format/=FormatVersion .AND. format/=BoundaryFormatVersion .AND. format/=OldFormatVersion) RETURN
+      IF (format/=FormatVersion .AND. format/=BoundaryFormatVersion .AND. format/=OldFormatVersion .AND. &
+          format/=PRFormatVersion .AND. format/=PRHistoryFormatVersion) RETURN
+      IF ((format==PRFormatVersion .OR. format==PRHistoryFormatVersion) .NEQV. &
+          (g%Cell(1)%Chemistry%GasEOSModel==GasEOSPengRobinson)) RETURN
       IF (format==OldFormatVersion) THEN
         IF (.NOT.OldFormatCompatible(g)) RETURN
       END IF
@@ -423,6 +431,28 @@ CONTAINS
       IF (ios/=0) RETURN
       WRITE(u,IOSTAT=ios) g%Cell(1)%Chemistry%AqStoich,g%Cell(1)%Chemistry%GasStoich,g%Cell(1)%Chemistry%SpeciesWeight
       IF (ios/=0) RETURN
+    END IF
+    IF (format==PRFormatVersion .OR. format==PRHistoryFormatVersion) THEN
+      ierr=MPRestartAllocation
+      ALLOCATE(pr(ng,3),savedPR(ng,3),kij(ng,ng),savedKij(ng,ng),STAT=stat)
+      IF (stat/=0) RETURN
+      ASSOCIATE(a=>g%Cell(1)%Chemistry)
+        pr(:,1)=a%GasPR%CriticalTemperatureK
+        pr(:,2)=a%GasPR%CriticalPressurePa
+        pr(:,3)=a%GasPR%AcentricFactor
+        kij=0.0_DP
+        IF (ALLOCATED(a%GasPR%BinaryInteraction)) kij=a%GasPR%BinaryInteraction
+        ierr=MPRestartIO
+        IF (reading) THEN
+          READ(u,IOSTAT=ios) savedPR,savedKij,waterGas
+          IF (ios/=0) RETURN
+          ierr=MPRestartMismatch
+          IF (ANY(savedPR/=pr) .OR. ANY(savedKij/=kij) .OR. waterGas/=a%IAPWSWaterGas) RETURN
+        ELSE
+          WRITE(u,IOSTAT=ios) pr,kij,a%IAPWSWaterGas
+          IF (ios/=0) RETURN
+        END IF
+      END ASSOCIATE
     END IF
     DO i=1,SIZE(g%Cell)
       count=SIZE(g%Cell(i)%Minerals%Mineral)
@@ -706,8 +736,8 @@ CONTAINS
       END IF
     END ASSOCIATE
     IF (ios/=0) RETURN
-    ! Appended only in format 3; format 1/2 payloads are unchanged.
-    IF (format==FormatVersion) THEN
+    ! Previous accepted primary vector: ideal format 3 or PR history format 5.
+    IF (format==FormatVersion .OR. format==PRHistoryFormatVersion) THEN
       IF (reading) THEN
         ALLOCATE(p%Clock%PreviousX(SIZE(p%X)),STAT=ios)
         IF (ios/=0) RETURN
@@ -798,6 +828,10 @@ CONTAINS
     IF (ios/=0) RETURN
     format=BoundaryFormatVersion
     IF (ALLOCATED(p%Clock%PreviousX)) format=FormatVersion
+    IF (g%Cell(1)%Chemistry%GasEOSModel==GasEOSPengRobinson) THEN
+      format=PRFormatVersion
+      IF (ALLOCATED(p%Clock%PreviousX)) format=PRHistoryFormatVersion
+    END IF
     CALL TransferHeader(u,.FALSE.,g,state,id,format,ierr)
     IF (ierr/=MPRestartOK) GOTO 900
     ierr=MPRestartIO

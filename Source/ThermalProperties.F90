@@ -44,7 +44,7 @@ MODULE ThermalProperties
   USE crunchtype, ONLY: DP,I4B
   USE FluidProperties, ONLY: LiquidReferenceState,PhaseFlowProperties,LiquidPropertyPartials, &
        EvaluateLiquidProperties,FluidPropertiesOK
-  USE GasMixtureEOS, ONLY: GasEOSIdeal,GasMixtureProperties,GasMixtureDifferential,GasConstantSI
+  USE GasMixtureEOS, ONLY: GasEOSIdeal,GasEOSPengRobinson,GasMixtureProperties,GasMixtureDifferential,GasConstantSI
   USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
   IMPLICIT NONE
   PRIVATE
@@ -70,8 +70,8 @@ MODULE ThermalProperties
   !
   ! Constant cp references, a scalar salt coordinate, and conductivity
   ! mixture laws are numerical development approximations. They are NOT
-  ! calibrated geothermal water/brine thermodynamics. PR gas is rejected
-  ! until a consistent residual/departure enthalpy is available.
+  ! calibrated geothermal water/brine thermodynamics. PR gas uses residual molar enthalpy and Cp
+  ! Gas enthalpy reference and Cp inputs remain ideal-gas reference properties.
 
   INTEGER(I4B), PARAMETER, PUBLIC :: ThermalPropertiesOK=0
   INTEGER(I4B), PARAMETER, PUBLIC :: ThermalPropertiesInvalidSize=1
@@ -302,7 +302,8 @@ CONTAINS
 
     Properties=PhaseThermalProperties()
     ierr=ThermalPropertiesUnsupported
-    IF (Model/=GasEOSIdeal) RETURN
+    IF (Model/=GasEOSIdeal .AND. Model/=GasEOSPengRobinson) RETURN
+    IF (Model/=EOS%EOSModel) RETURN
     n=SIZE(MoleFraction)
     ierr=ThermalPropertiesInvalidSize
     IF (n<1 .OR. SIZE(MolarMassKgMol)/=n .OR. SIZE(EnthalpyRefJmol)/=n .OR. &
@@ -318,18 +319,35 @@ CONTAINS
     IF (ABS(SUM(MoleFraction)-1.0_DP)>CompositionTolerance) RETURN
     IF (ANY(MolarMassKgMol<WideMin) .OR. ANY(CpJmolK<=GasConstantSI) .OR. ANY(ConductivityWmK<WideMin)) RETURN
 
-    ! Verify that caller supplied the same ideal EOS state.
+    ! Verify that caller supplied the same EOS state.
     mw=DOT_PRODUCT(MoleFraction,MolarMassKgMol)
     rho=EOS%MassDensity
     IF (ABS(mw-EOS%MixtureMolarMass)>CompositionTolerance*mw) RETURN
-    IF (ABS(EOS%CompressibilityFactor-1.0_DP)>CompositionTolerance) RETURN
+    IF (Model==GasEOSIdeal) THEN
+      IF (ABS(EOS%CompressibilityFactor-1.0_DP)>CompositionTolerance) RETURN
+    ELSE
+      IF (EOS%CompressibilityFactor<=0.0_DP) RETURN
+      IF (.NOT.ValidRange([EOS%ResidualMolarEnthalpyJMol,EOS%PRResidualMolarCpJMolK])) RETURN
+    END IF
     IF (ABS(rho-EOS%MolarDensity*mw)>CompositionTolerance*rho) RETURN
-    IF (ABS(PressureAbsPa-EOS%MolarDensity*GasConstantSI*TemperatureK)> &
+    IF (Model==GasEOSIdeal) THEN
+      IF (ABS(PressureAbsPa-EOS%MolarDensity*GasConstantSI*TemperatureK)> &
           CompositionTolerance*PressureAbsPa) RETURN
+    ELSE
+      IF (ABS(PressureAbsPa-EOS%MolarDensity*GasConstantSI*TemperatureK*EOS%CompressibilityFactor)> &
+          CompositionTolerance*PressureAbsPa) RETURN
+    END IF
 
     hMolar=EnthalpyRefJmol+CpJmolK*(TemperatureK-ReferenceTemperatureK)
     Properties%SpecificEnthalpy=DOT_PRODUCT(MoleFraction,hMolar)/mw
     Properties%SpecificHeatCapacityCp=DOT_PRODUCT(MoleFraction,CpJmolK)/mw
+    IF (Model==GasEOSPengRobinson) THEN
+      ! Reference enthalpies and Cp are IDEAL-GAS standard-state quantities.
+      ! Departure terms are mixture molar values, not chemical component totals.
+      Properties%SpecificEnthalpy=Properties%SpecificEnthalpy+EOS%ResidualMolarEnthalpyJMol/mw
+      Properties%SpecificHeatCapacityCp=Properties%SpecificHeatCapacityCp+EOS%PRResidualMolarCpJMolK/mw
+      IF (Properties%SpecificHeatCapacityCp<=0.0_DP) RETURN
+    END IF
     Properties%SpecificInternalEnergy=Properties%SpecificEnthalpy-PressureAbsPa/rho
     Properties%EnthalpyDensity=rho*Properties%SpecificEnthalpy
     Properties%InternalEnergyDensity=Properties%EnthalpyDensity-PressureAbsPa
@@ -363,6 +381,7 @@ CONTAINS
     IF (SIZE(dMoleFraction)/=SIZE(MoleFraction)) RETURN
     ierr=ThermalPropertiesInvalidState
     IF (.NOT.ValidRange([dPress,dTemp,dEOS%dMassDensity,dEOS%dMolarDensity,dEOS%dMixtureMolarMass])) RETURN
+    IF (Model/=dEOS%EOSModel) RETURN
     IF (.NOT.ValidRange(dMoleFraction)) RETURN
     IF (ABS(SUM(dMoleFraction))>CompositionTolerance*MAX(1.0_DP,SUM(ABS(dMoleFraction)))) RETURN
     mw=EOS%MixtureMolarMass
@@ -376,8 +395,13 @@ CONTAINS
          ABS(dEOS%dMolarDensity*mw),ABS(EOS%MolarDensity*dMass))) RETURN
     hMolar=EnthalpyRefJmol+CpJmolK*(TemperatureK-ReferenceTemperatureK)
     dHm=DOT_PRODUCT(dMoleFraction,hMolar)+DOT_PRODUCT(MoleFraction,CpJmolK)*dTemp
+    IF (Model==GasEOSPengRobinson) THEN
+      IF (.NOT.ValidRange([dEOS%dResidualMolarEnthalpyJMol,dEOS%dPRResidualMolarCpJMolK])) RETURN
+      dHm=dHm+dEOS%dResidualMolarEnthalpyJMol
+    END IF
     dH=(dHm-Properties%SpecificEnthalpy*dMass)/mw
     dCp=(DOT_PRODUCT(dMoleFraction,CpJmolK)-Properties%SpecificHeatCapacityCp*dMass)/mw
+    IF (Model==GasEOSPengRobinson) dCp=dCp+dEOS%dPRResidualMolarCpJMolK/mw
     dK=DOT_PRODUCT(dMoleFraction,ConductivityWmK)
     Differential=PhaseDifferential(PressureAbsPa,EOS%MassDensity,Properties,dPress,dEOS%dMassDensity,dH,dCp,dK)
     ierr=ThermalPropertiesOK
