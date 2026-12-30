@@ -207,12 +207,13 @@ REAL(DP)                                                        :: sat
 !!! Diffusion limitation of rate
 REAL(DP)             :: total(ncomp)
 REAL(DP)             :: nu(ncomp)
-REAL(DP)             :: diff
+REAL(DP)             :: diff,supply_coefficient
 LOGICAL              :: limit_component(ncomp)
 REAL(DP)             :: ks
 REAL(DP)             :: rsurf
 REAL(DP)             :: rmixed
 REAL(DP)             :: rdiffmax
+REAL(DP)             :: supply_draw,supply_dtotal
 INTEGER(I4B)         :: ilim
 
 !!! Diffusion limitation of rate
@@ -232,13 +233,20 @@ blk_reaction_initialize: BLOCK
   ! A negative index marks a rate entry whose limit was not evaluated for this cell.
   cache_ilim = -1
 
-  IF (UseDiffusionLimit) THEN
+  IF (UseDiffusionLimit .OR. UseBidirectionalDiffusionLimit) THEN
     limit_component = .TRUE.
     limit_component(1) = .FALSE.
     IF (ikph /= 0) limit_component(ikph) = .FALSE.
     IF (iko2 /= 0) limit_component(iko2) = .FALSE.
 
-    IF (idiffus == 0) THEN
+    IF (UseBidirectionalDiffusionLimit) THEN
+      ! Convert mineral-scale SI diffusivity to the legacy annual rate units.
+      ! Select total concentrations from the active Newton state, not sn.
+      IF (ikh2o >= 1 .AND. ikh2o <= ncomp) limit_component(ikh2o) = .FALSE.
+      supply_coefficient = LegacyBidirectionalSupplyCoefficient(BidirectionalSupplyDiffusivity, &
+                                                                 BidirectionalSupplyLength)
+      CALL LegacySupplyTotals(ncomp,nspec,jx,jy,jz,cache_nrate > 0,total)
+    ELSE IF (idiffus == 0) THEN
       diff = dzero*EXP((activation/rgas)* &
          (tk25 - 1.0_DP/(273.15_DP + t(jx,jy,jz))))
     ELSE
@@ -1080,8 +1088,18 @@ DO k = 1,nkin
           ELSE
 
             blk_diffusion_rate: BLOCK
-              IF (UseDiffusionLimit .AND. silog(np,k) > 0.0D0 .AND. &
-                  ANY(imintype(np,k) == [1, 4, 12, 13])) THEN
+              IF (UseBidirectionalDiffusionLimit .AND. &
+                  ANY(imintype(np,k) == [1, 4, 5, 12, 13])) THEN
+
+                nu = mumin(np,k,1:ncomp)
+                ks = rate0(np,k)*actenergy(np,k)*pre_rmin(np,k)
+                rsurf = ks*AffinityTerm
+                CALL LegacyBidirectionalSupply(ncomp,total,nu,limit_component,supply_coefficient,rsurf, &
+                  rmixed,supply_draw,supply_dtotal,ilim)
+                rmin(np,k) = MoleFractionMineral*surf(np,k)*rmixed
+
+              ELSE IF (UseDiffusionLimit .AND. .NOT. UseBidirectionalDiffusionLimit .AND. &
+                  silog(np,k) > 0.0D0 .AND. ANY(imintype(np,k) == [1, 4, 12, 13])) THEN
 
                 DO i = 1,ncomp
                   nu(i) = mumin(np,k,i)

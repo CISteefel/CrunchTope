@@ -1588,6 +1588,40 @@ IF (found) THEN
   parfind = ' '
   CALL read_logical(nout,lchar,parchar,parfind,UseDiffusionLimit)
 
+  ! Implicit bidirectional diffusion limitation
+UseBidirectionalDiffusionLimit = .FALSE.
+parchar = 'UseBidirectionalDiffusionLimit'
+parfind = ' '
+CALL read_logical(nout,lchar,parchar,parfind,UseBidirectionalDiffusionLimit)
+
+! Mineral-scale supply diffusivity (m**2/s)
+BidirectionalSupplyDiffusivity = 1.0E-10_DP
+parchar = 'BidirectionalSupplyDiffusivity'
+parfind = ' '
+realjunk = 0.0_DP
+CALL read_par(nout,lchar,parchar,parfind,realjunk,section)
+IF (parfind /= ' ') THEN
+  BidirectionalSupplyDiffusivity = realjunk
+END IF
+
+! Diffusive boundary layer thickness (m)
+blength = 1.0E-05_DP
+parchar = 'blength'
+parfind = ' '
+realjunk = 0.0_DP
+CALL read_par(nout,lchar,parchar,parfind,realjunk,section)
+IF (parfind /= ' ') THEN
+  blength = realjunk
+END IF
+
+BidirectionalSupplyLength = blength
+
+! Validate diffusion supply parameters
+IF (.NOT. ValidLegacyBidirectionalSupply( &
+    BidirectionalSupplyDiffusivity,BidirectionalSupplyLength)) THEN
+  ERROR STOP 'Invalid mineral supply diffusivity or boundary layer length.'
+END IF
+
   parchar = 'generic_rates'
   parfind = ' '
   realjunk = 0.0
@@ -4460,6 +4494,18 @@ IF (nx > 1 .AND. ny > 1 .AND. nz > 1) THEN               !  3D problem, use OS3D
     GIMRT = .FALSE.
     petscon = .FALSE.
   END IF
+END IF
+
+! Source-level opt-in; keep the legacy input flag and behavior otherwise.
+! Do this after final GIMRT/OS3D selection above.
+IF (UseBidirectionalDiffusionLimit) THEN
+  IF (.NOT. GIMRT) ERROR STOP 'Implicit bidirectional diffusion supply currently requires GIMRT.'
+  IF (.NOT. ValidLegacyBidirectionalSupply(BidirectionalSupplyDiffusivity,BidirectionalSupplyLength)) &
+    ERROR STOP 'Invalid bidirectional mineral supply diffusivity or boundary layer length.'
+  UseDiffusionLimit = .TRUE.
+  WRITE(*,*) ' LEGACY IMPLICIT BIDIRECTIONAL DIFFUSION SUPPLY ENABLED'
+  WRITE(*,*) ' Supply D (m2/s): ',BidirectionalSupplyDiffusivity, &
+    ' boundary layer (m): ',BidirectionalSupplyLength
 END IF
 
 CALL REALLOCATE(ncomp,nspec,nrct,nkin,ngas,nsurf,nexchange,ikin,nexch_sec,nsurf_sec)

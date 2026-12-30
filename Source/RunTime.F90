@@ -109,6 +109,12 @@ MODULE runtime
   LOGICAL(LGT)                                                :: ReadGridVolumes
   
   LOGICAL(LGT)                                                :: UseDiffusionLimit
+
+  ! Source-level opt-in until these controls are exposed to the input reader.
+  ! FALSE preserves the original precipitation-only, lagged UseDiffusionLimit.
+  LOGICAL(LGT) :: UseBidirectionalDiffusionLimit = .FALSE.
+  REAL(DP) :: BidirectionalSupplyDiffusivity = 1.0E-10_DP  ! m^2/s; independent of transport
+  REAL(DP) :: BidirectionalSupplyLength = 1.0E-5_DP       ! m
   
   REAL(DP)                                                    :: PorosityDamp
   REAL(DP)                                                    :: OutputTimeScale
@@ -174,5 +180,127 @@ MODULE runtime
   LOGICAL(LGT)                                   :: biomassfixed ! Lucien Stolze 20220731
   LOGICAL(LGT)                                   :: TS_1year !Cyclic repetition of 1 year time series
   LOGICAL(LGT)                                   :: generate_velocity_vector !Generate velocity vector individually in output file for velocity read
+
+CONTAINS
+
+  PURE REAL(DP) FUNCTION LegacyBidirectionalSupplyCoefficient(diffusivity,length) RESULT(coefficient)
+    ! Input D is in m^2/s; read98 converts intrinsic mineral rates to mol/m^2/yr.
+    ! Convert both the time units and mol/kg-water ~= mol/L to mol/m^3.
+    REAL(DP), INTENT(IN) :: diffusivity,length
+    coefficient = (1000.0_DP*secyr)*diffusivity/length
+  END FUNCTION LegacyBidirectionalSupplyCoefficient
+
+  PURE LOGICAL FUNCTION ValidLegacyBidirectionalSupply(diffusivity,length)
+    USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
+    REAL(DP), INTENT(IN) :: diffusivity,length
+    ValidLegacyBidirectionalSupply = .FALSE.
+    IF (.NOT. ALL(IEEE_IS_FINITE([diffusivity,length]))) RETURN
+    IF (diffusivity < 0.0_DP .OR. length <= 0.0_DP) RETURN
+    IF (diffusivity > HUGE(1.0_DP)/(1000.0_DP*secyr)) RETURN
+    IF (length < 1.0_DP) THEN
+      IF ((1000.0_DP*secyr)*diffusivity > HUGE(1.0_DP)*length) RETURN
+    END IF
+    ValidLegacyBidirectionalSupply = .TRUE.
+  END FUNCTION ValidLegacyBidirectionalSupply
+
+  PURE SUBROUTINE LegacyBidirectionalSupply(nc,totals,stoich,mask,coefficient, &
+                                           raw,mixed,dRaw,dTotal,ilim)
+    ! Mineral stoichiometry is written in the dissolution direction.
+    ! Positive raw rate = precipitation; negative raw rate = dissolution.
+    ! coefficient = 1000*secyr*D/L for D in m^2/s; rates are per year.
+    ! dTotal is d(mixed surface rate)/d(total of selected component).
+    ! Choose the first minimum at ties and the inactive derivative at C <= 0.
+    ! This kernel is shared by reaction and jacmin, including active-set selection.
+    INTEGER(I4B), INTENT(IN) :: nc
+    REAL(DP), INTENT(IN) :: totals(nc),stoich(nc),coefficient,raw
+    LOGICAL, INTENT(IN) :: mask(nc)
+    REAL(DP), INTENT(OUT) :: mixed,dRaw,dTotal
+    INTEGER(I4B), INTENT(OUT) :: ilim
+    INTEGER(I4B) :: j
+    REAL(DP) :: direction,demand,cap,candidate,mag,ratio,dCap,product,logRate
+
+    mixed = raw
+    dRaw = 1.0_DP
+    dTotal = 0.0_DP
+    ilim = 0
+    ! Retain the original TST derivative at exact equilibrium.
+    IF (raw == 0.0_DP) RETURN
+    direction = SIGN(1.0_DP,raw)
+    cap = HUGE(1.0_DP)
+    DO j = 1,nc
+      demand = direction*stoich(j)
+      IF (.NOT. mask(j) .OR. demand <= 0.0_DP) CYCLE
+      IF (coefficient == 0.0_DP .OR. totals(j) <= 0.0_DP) THEN
+        candidate = 0.0_DP
+      ELSE
+        ! Normal arithmetic, with a log-domain fallback only for extreme products.
+        IF (totals(j) > 1.0_DP) THEN
+          IF (coefficient > HUGE(1.0_DP)/totals(j)) THEN
+            logRate = LOG(coefficient) + LOG(totals(j)) - LOG(demand)
+            IF (logRate >= LOG(HUGE(1.0_DP))) CYCLE
+            candidate = EXP(logRate)
+          ELSE
+            product = coefficient*totals(j)
+            IF (demand < 1.0_DP) THEN
+              IF (product > HUGE(1.0_DP)*demand) CYCLE
+            END IF
+            candidate = product/demand
+          END IF
+        ELSE
+          product = coefficient*totals(j)
+          IF (demand < 1.0_DP) THEN
+            IF (product > HUGE(1.0_DP)*demand) CYCLE
+          END IF
+          candidate = product/demand
+        END IF
+      END IF
+      IF (candidate < cap) THEN
+        cap = candidate
+        ilim = j
+      END IF
+    END DO
+    ! No eligible aqueous reactant: the intrinsic rate is unchanged.
+    IF (ilim == 0) RETURN
+
+    mag = ABS(raw)
+    IF (cap == 0.0_DP) THEN
+      mixed = 0.0_DP
+      dRaw = 0.0_DP
+      dCap = 1.0_DP
+    ELSE IF (mag <= cap) THEN
+      ratio = mag/cap
+      mixed = direction*mag/(1.0_DP + ratio)
+      dRaw = 1.0_DP/(1.0_DP + ratio)**2
+      dCap = (ratio/(1.0_DP + ratio))**2
+    ELSE
+      ratio = cap/mag
+      mixed = direction*cap/(1.0_DP + ratio)
+      dRaw = (ratio/(1.0_DP + ratio))**2
+      dCap = 1.0_DP/(1.0_DP + ratio)**2
+    END IF
+    ! Chain rule through the current aqueous total (signed for dissolution).
+    IF (totals(ilim) > 0.0_DP) THEN
+      dTotal = direction*dCap*(coefficient/ABS(stoich(ilim)))
+    END IF
+  END SUBROUTINE LegacyBidirectionalSupply
+
+  PURE SUBROUTINE LegacySupplyTotals(nc,ns,jx,jy,jz,assembled,totals)
+    ! AssembleGlobal has already updated s and fjac. Standalone calls to
+    ! reaction (including the final rate refresh and a rejected-step retry)
+    ! may see an older s. In that case use the current sp10, in totconc order.
+    INTEGER(I4B), INTENT(IN) :: nc,ns,jx,jy,jz
+    LOGICAL, INTENT(IN) :: assembled
+    REAL(DP), INTENT(OUT) :: totals(nc)
+    INTEGER(I4B) :: ksp
+    IF (assembled) THEN
+      totals = s(1:nc,jx,jy,jz)
+    ELSE
+      totals = 0.0_DP
+      DO ksp = 1,ns
+        totals = totals + muaq(ksp,1:nc)*sp10(ksp+nc,jx,jy,jz)
+      END DO
+      totals = totals + sp10(1:nc,jx,jy,jz)
+    END IF
+  END SUBROUTINE LegacySupplyTotals
 
 END MODULE runtime

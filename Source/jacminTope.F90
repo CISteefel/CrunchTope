@@ -217,11 +217,12 @@ REAL(DP), INTENT(IN) :: cache_rdiffmax(cache_nrate,nkin)
 INTEGER(I4B), INTENT(IN) :: cache_ilim(cache_nrate,nkin)
 REAL(DP)             :: total(ncomp)
 REAL(DP)             :: nu(ncomp)
-REAL(DP)             :: diff
+REAL(DP)             :: diff,supply_coefficient
 LOGICAL              :: limit_component(ncomp)
 REAL(DP)             :: ks
 REAL(DP)             :: rsurf
 REAL(DP)             :: rdiffmax
+REAL(DP)             :: supply_draw,supply_dtotal,rmixed
 REAL(DP)             :: diffjacfactor
 REAL(DP)             :: ratio
 INTEGER(I4B)         :: ilim
@@ -238,14 +239,21 @@ blk_jacobian_initialize: BLOCK
 
   !!!NoFractionationDissolution = .false.
 
-  IF (UseDiffusionLimit) THEN
+  IF (UseDiffusionLimit .OR. UseBidirectionalDiffusionLimit) THEN
     limit_component = .TRUE.
     limit_component(1) = .FALSE.
     IF (ikph /= 0) limit_component(ikph) = .FALSE.
     IF (iko2 /= 0) limit_component(iko2) = .FALSE.
 
 
-    IF (idiffus == 0) THEN
+    IF (UseBidirectionalDiffusionLimit) THEN
+      ! Convert mineral-scale SI diffusivity to the legacy annual rate units.
+      ! Select total concentrations from the active Newton state, not sn.
+      IF (ikh2o >= 1 .AND. ikh2o <= ncomp) limit_component(ikh2o) = .FALSE.
+      supply_coefficient = LegacyBidirectionalSupplyCoefficient(BidirectionalSupplyDiffusivity, &
+                                                                 BidirectionalSupplyLength)
+      CALL LegacySupplyTotals(ncomp,nspec,jx,jy,jz,cache_nrate > 0,total)
+    ELSE IF (idiffus == 0) THEN
       diff = dzero*EXP((activation/rgas)* &
          (tk25 - 1.0_DP/(273.15_DP + t(jx,jy,jz))))
     ELSE
@@ -917,9 +925,20 @@ DO k = 1,nkin
 
             blk_diffusion_jacobian: BLOCK
               DiffJacFactor = 1.0D0
+              supply_dtotal = 0.0_DP
 
-              IF (UseDiffusionLimit .AND. silog(np,k) > 0.0D0 .AND. &
-                  ANY(imintype(np,k) == [1, 4, 12, 13])) THEN
+              IF (UseBidirectionalDiffusionLimit .AND. &
+                  ANY(imintype(np,k) == [1, 4, 5, 12, 13])) THEN
+
+                nu = mumin(np,k,1:ncomp)
+                ks = rate0(np,k)*actenergy(np,k)*pre_rmin(np,k)
+                rsurf = ks*AffinityTerm
+                CALL LegacyBidirectionalSupply(ncomp,total,nu,limit_component,supply_coefficient,rsurf, &
+                  rmixed,supply_draw,supply_dtotal,ilim)
+                DiffJacFactor = supply_draw
+
+              ELSE IF (UseDiffusionLimit .AND. .NOT. UseBidirectionalDiffusionLimit .AND. &
+                  silog(np,k) > 0.0D0 .AND. ANY(imintype(np,k) == [1, 4, 12, 13])) THEN
 
                 ilim = -1
                 IF (cache_nrate > 0) THEN
@@ -957,6 +976,16 @@ DO k = 1,nkin
                 jac_rmin(i,np,k) = surf(np,k)*actenergy(np,k)*rate0(np,k)* &
                   (pre_rmin(np,k)*jac_sat(i) + jac_pre(i,np)*AffinityTerm)*DiffJacFactor
               END DO
+
+              ! The first term above is dR/dRsurf * dRsurf/dln(m).
+              ! Add the implicit supply derivative using the same limiting
+              ! component as the residual. fjac(i,ilim) is dC_ilim/dln(m_i).
+              IF (supply_dtotal /= 0.0_DP) THEN
+                DO i = 1,ncomp
+                  jac_rmin(i,np,k) = jac_rmin(i,np,k) + &
+                    surf(np,k)*supply_dtotal*fjac(i,ilim,jx,jy,jz)
+                END DO
+              END IF
             END BLOCK blk_diffusion_jacobian
 
           END IF
