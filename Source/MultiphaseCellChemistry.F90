@@ -46,7 +46,7 @@ MODULE MultiphaseCellChemistry
   USE MultiphaseThermochemistry
   USE MultiphaseAqueousChemistry
   USE CapillaryProperties, ONLY: CapillaryParameterSet,EvaluateCapillaryProperties,CapillaryOK
-  USE GasMixtureEOS, ONLY: GasEOSIdeal
+  USE GasMixtureEOS, ONLY: GasEOSIdeal,GasEOSPengRobinson,GasPRParameters
   USE PhaseEquilibrium, ONLY: PhaseEquilibriumResult,PhaseEquilibriumDifferential, &
        EvaluatePhaseEquilibrium,EvaluatePhaseEquilibriumDifferential,PhaseEquilibriumOK
   USE FluidProperties
@@ -81,7 +81,7 @@ MODULE MultiphaseCellChemistry
   ! for reference liquid properties, not a sum of signed component totals.
   !
   ! This stage assumes fixed material porosity, rock properties, normal
-  ! permeability, diffusivities and dispersion. Ideal gas only. No rate
+  ! permeability, diffusivities and dispersion. Optional PR gas. No rate
   ! or solid-inventory evaluation yet; direction%dTransfer, dStored,
   ! dExternal and dReactionHeatDensity are initialized to zero for the
   ! nonreacting test. The later reaction adapter fills them explicitly.
@@ -99,6 +99,8 @@ MODULE MultiphaseCellChemistry
     INTEGER(I4B) :: WaterIndex=0,ActivityModel=ActivityUnity
     ! Exact gas row for H2O(g), zero keeps the legacy database active.
     INTEGER(I4B) :: IAPWSWaterGas=0
+    INTEGER(I4B) :: GasEOSModel=GasEOSIdeal
+    TYPE(GasPRParameters) :: GasPR
     LOGICAL :: UseEquilibriumFit=.FALSE.,UseDHFit=.FALSE.
     REAL(DP) :: DHConstant(3)=0.0_DP,DHFit(3,5)=0.0_DP
     ! For a genuinely all-neutral species set, retain log-I row and
@@ -154,7 +156,7 @@ MODULE MultiphaseCellChemistry
   END TYPE
 
   PUBLIC :: EvaluateChemicalClosures,EvaluateChemicalClosureDifferential
-  PUBLIC :: EvaluateCellChemistry
+  PUBLIC :: EvaluateCellChemistry,CompatibleGasEOS,ValidGasEOS
 
 CONTAINS
 
@@ -268,6 +270,65 @@ CONTAINS
     ierr=CellChemistryOK
   END SUBROUTINE
 
+  PURE LOGICAL FUNCTION ValidGasEOS(A) RESULT(ok)
+    TYPE(CellChemistryData), INTENT(IN) :: A
+    INTEGER :: ng,i
+    ok=.FALSE.
+    IF (A%GasEOSModel==GasEOSIdeal) THEN
+      ok=.TRUE.
+      RETURN
+    END IF
+    IF (A%GasEOSModel/=GasEOSPengRobinson .OR. .NOT.ALLOCATED(A%GasStoich)) RETURN
+    ng=SIZE(A%GasStoich,1)
+    IF (ng<1) RETURN
+    ASSOCIATE(p=>A%GasPR)
+      IF (.NOT.ALLOCATED(p%CriticalTemperatureK) .OR. .NOT.ALLOCATED(p%CriticalPressurePa) .OR. &
+          .NOT.ALLOCATED(p%AcentricFactor)) RETURN
+      IF (SIZE(p%CriticalTemperatureK)/=ng .OR. SIZE(p%CriticalPressurePa)/=ng .OR. SIZE(p%AcentricFactor)/=ng) RETURN
+      IF (.NOT.ALL(IEEE_IS_FINITE(p%CriticalTemperatureK)) .OR. .NOT.ALL(IEEE_IS_FINITE(p%CriticalPressurePa)) .OR. &
+          .NOT.ALL(IEEE_IS_FINITE(p%AcentricFactor))) RETURN
+      IF (ANY(p%CriticalTemperatureK<1.0_DP) .OR. ANY(p%CriticalTemperatureK>3000.0_DP) .OR. &
+          ANY(p%CriticalPressurePa<1.0E4_DP) .OR. ANY(p%CriticalPressurePa>1.0E9_DP) .OR. &
+          ANY(ABS(p%AcentricFactor)>2.0_DP)) RETURN
+      IF (ALLOCATED(p%BinaryInteraction)) THEN
+        IF (ANY(SHAPE(p%BinaryInteraction)/=[ng,ng])) RETURN
+        IF (.NOT.ALL(IEEE_IS_FINITE(p%BinaryInteraction))) RETURN
+        IF (ANY(p%BinaryInteraction/=TRANSPOSE(p%BinaryInteraction))) RETURN
+        IF (ANY(p%BinaryInteraction>1.0_DP) .OR. ANY(p%BinaryInteraction< -10.0_DP)) RETURN
+        DO i=1,ng
+          IF (p%BinaryInteraction(i,i)/=0.0_DP) RETURN
+        END DO
+      END IF
+    END ASSOCIATE
+    ok=.TRUE.
+  END FUNCTION
+
+  PURE LOGICAL FUNCTION CompatibleGasEOS(A,B) RESULT(ok)
+    TYPE(CellChemistryData), INTENT(IN) :: A,B
+    ok=.FALSE.
+    IF (A%GasEOSModel/=B%GasEOSModel) RETURN
+    IF (.NOT.ValidGasEOS(A) .OR. .NOT.ValidGasEOS(B)) RETURN
+    IF (A%GasEOSModel==GasEOSIdeal) THEN
+      ok=.TRUE.
+      RETURN
+    END IF
+    ASSOCIATE(p=>A%GasPR,q=>B%GasPR)
+      IF (SIZE(p%CriticalTemperatureK)/=SIZE(q%CriticalTemperatureK)) RETURN
+      IF (ANY(p%CriticalTemperatureK/=q%CriticalTemperatureK) .OR. &
+          ANY(p%CriticalPressurePa/=q%CriticalPressurePa) .OR. ANY(p%AcentricFactor/=q%AcentricFactor)) RETURN
+      IF (ALLOCATED(p%BinaryInteraction)) THEN
+        IF (ALLOCATED(q%BinaryInteraction)) THEN
+          IF (ANY(p%BinaryInteraction/=q%BinaryInteraction)) RETURN
+        ELSE
+          IF (ANY(p%BinaryInteraction/=0.0_DP)) RETURN
+        END IF
+      ELSE IF (ALLOCATED(q%BinaryInteraction)) THEN
+        IF (ANY(q%BinaryInteraction/=0.0_DP)) RETURN
+      END IF
+    END ASSOCIATE
+    ok=.TRUE.
+  END FUNCTION
+
   PURE LOGICAL FUNCTION ValidData(A,chemicalOnly) RESULT(ok)
     TYPE(CellChemistryData), INTENT(IN) :: A
     LOGICAL, INTENT(IN) :: chemicalOnly
@@ -299,6 +360,7 @@ CONTAINS
     IF (ANY(A%SaltWeight<0.0_DP) .OR. A%WaterSoluteMask(iw) .OR. A%SaltWeight(iw)/=0.0_DP .OR. &
         A%Charge(iw)/=0.0_DP) RETURN
     ! The condition solve needs no physical gas, rock or liquid transport data.
+    IF (.NOT.ValidGasEOS(A)) RETURN
     IF (chemicalOnly) THEN
       ok=.TRUE.
       RETURN
@@ -567,9 +629,9 @@ CONTAINS
     END IF
 
     C%FailedKernel='gas phase equilibrium'
-    CALL EvaluatePhaseEquilibrium(GasEOSIdeal,Pg,Sg,T,C%LnPrimaryActivity,C%LnGasK,A%GasStoich,A%GasMW, &
+    CALL EvaluatePhaseEquilibrium(A%GasEOSModel,Pg,Sg,T,C%LnPrimaryActivity,C%LnGasK,A%GasStoich,A%GasMW, &
         C%Phase,C%LnEquilibriumFugacity,C%Flow%GasMoleFraction,C%EOSFugacityPa,C%GasSpeciesMolM3, &
-        C%Flow%GasComponent,C%KernelError)
+        C%Flow%GasComponent,C%KernelError,PRData=A%GasPR,CachePRDerivatives=derivatives)
     IF (C%KernelError/=PhaseEquilibriumOK) RETURN
     C%Flow%GasMolarDensity=C%Phase%Gas%MolarDensity
     C%FailedKernel='pure gas viscosities'
@@ -577,11 +639,11 @@ CONTAINS
         gasMu,gasMuT,C%KernelError)
     IF (C%KernelError/=FluidPropertiesOK) RETURN
     C%FailedKernel='gas flow properties'
-    CALL EvaluateGasFlowProperties(GasEOSIdeal,Pg,C%Phase%Gas,C%Flow%GasMoleFraction,A%GasMW,gasMu, &
+    CALL EvaluateGasFlowProperties(A%GasEOSModel,Pg,C%Phase%Gas,C%Flow%GasMoleFraction,A%GasMW,gasMu, &
         C%Flow%Gas%Fluid,C%KernelError)
     IF (C%KernelError/=FluidPropertiesOK) RETURN
     C%FailedKernel='gas thermal properties'
-    CALL EvaluateGasThermalProperties(GasEOSIdeal,Pg,T,A%GasReferenceTemperature,C%Flow%GasMoleFraction, &
+    CALL EvaluateGasThermalProperties(A%GasEOSModel,Pg,T,A%GasReferenceTemperature,C%Flow%GasMoleFraction, &
         A%GasMW,A%GasEnthalpyRef,A%GasCp,A%GasConductivity,C%Phase%Gas,C%Energy%Gas,C%KernelError)
     IF (C%KernelError/=ThermalPropertiesOK) RETURN
     C%FailedKernel='rock thermal properties'
@@ -717,19 +779,19 @@ CONTAINS
           IF (A%IAPWSWaterGas>0) THEN
             dGasK=C%dLnGasKdT*dT
             dGasK(A%IAPWSWaterGas)=dGasK(A%IAPWSWaterGas)+C%dLnWaterGasKdP*dPw
-            CALL EvaluatePhaseEquilibriumDifferential(GasEOSIdeal,Pg,T,A%GasStoich,A%GasMW,C%Phase, &
+            CALL EvaluatePhaseEquilibriumDifferential(A%GasEOSModel,Pg,T,A%GasStoich,A%GasMW,C%Phase, &
                 C%Flow%GasMoleFraction,dPg,dT,dSg,C%dLnPrimaryActivity(:,j),dGasK,PhaseD,dlf, &
-                D%dGasMoleFraction,df,dgasMol,D%dGasComponent,C%KernelError)
+                D%dGasMoleFraction,df,dgasMol,D%dGasComponent,C%KernelError,PRData=A%GasPR)
           ELSE
-            CALL EvaluatePhaseEquilibriumDifferential(GasEOSIdeal,Pg,T,A%GasStoich,A%GasMW,C%Phase, &
+            CALL EvaluatePhaseEquilibriumDifferential(A%GasEOSModel,Pg,T,A%GasStoich,A%GasMW,C%Phase, &
                 C%Flow%GasMoleFraction,dPg,dT,dSg,C%dLnPrimaryActivity(:,j),C%dLnGasKdT*dT,PhaseD,dlf, &
-                D%dGasMoleFraction,df,dgasMol,D%dGasComponent,C%KernelError)
+                D%dGasMoleFraction,df,dgasMol,D%dGasComponent,C%KernelError,PRData=A%GasPR)
           END IF
           IF (C%KernelError/=PhaseEquilibriumOK) RETURN
           D%dPhaseResidual=PhaseD%dConstraintResidual
           D%dGasMolarDensity=PhaseD%Gas%dMolarDensity
           C%FailedKernel='gas flow property derivatives'
-          CALL EvaluateGasFlowDifferential(GasEOSIdeal,Pg,PhaseD%Gas,C%Flow%GasMoleFraction,A%GasMW,gasMu, &
+          CALL EvaluateGasFlowDifferential(A%GasEOSModel,Pg,PhaseD%Gas,C%Flow%GasMoleFraction,A%GasMW,gasMu, &
               dPg,D%dGasMoleFraction,gasMuT*dT,D%dGas%Fluid,C%KernelError)
           IF (C%KernelError/=FluidPropertiesOK) RETURN
         END IF
@@ -741,7 +803,7 @@ CONTAINS
           E%Gas=PhaseThermalDifferential()
         ELSE
           C%FailedKernel='gas thermal derivatives'
-          CALL EvaluateGasThermalDifferential(GasEOSIdeal,Pg,T,A%GasReferenceTemperature,C%Flow%GasMoleFraction, &
+          CALL EvaluateGasThermalDifferential(A%GasEOSModel,Pg,T,A%GasReferenceTemperature,C%Flow%GasMoleFraction, &
               A%GasMW,A%GasEnthalpyRef,A%GasCp,A%GasConductivity,C%Phase%Gas,PhaseD%Gas,dPg,dT, &
               D%dGasMoleFraction,UnusedGasThermal,E%Gas,C%KernelError)
           IF (C%KernelError/=ThermalPropertiesOK) RETURN

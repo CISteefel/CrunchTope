@@ -63,6 +63,8 @@ MODULE GasMixtureEOS
   REAL(DP), PARAMETER, PUBLIC :: GasConstantSI = 8.31446261815324_DP
   REAL(DP), PARAMETER :: CompositionTolerance = 1.0E-10_DP
   REAL(DP), PARAMETER :: PRSqrt2 = 1.4142135623730950488_DP
+  REAL(DP), PARAMETER, PUBLIC :: GasPRMinimumPressurePa = 1.0E-6_DP
+  REAL(DP), PARAMETER, PUBLIC :: GasPRMaximumPressurePa = 1.0E9_DP
 
   INTEGER(I4B), PARAMETER, PUBLIC :: GasEOSIdeal = 1
   INTEGER(I4B), PARAMETER, PUBLIC :: GasEOSPengRobinson = 2
@@ -81,7 +83,7 @@ MODULE GasMixtureEOS
   END TYPE GasPRParameters
 
   TYPE :: PRKernelState
-    REAL(DP) :: A=0.0_DP,B=0.0_DP,AT=0.0_DP,ATT=0.0_DP
+    REAL(DP) :: A=0.0_DP,B=0.0_DP,AT=0.0_DP,ATT=0.0_DP,ATTT=0.0_DP
     REAL(DP) :: U=0.0_DP,Z=0.0_DP,D=0.0_DP,Fu=0.0_DP,ZMinusOne=0.0_DP,LogU=0.0_DP
     REAL(DP) :: Den=0.0_DP,X=0.0_DP,W=0.0_DP,WX=0.0_DP,L=0.0_DP
   END TYPE PRKernelState
@@ -93,6 +95,9 @@ MODULE GasMixtureEOS
      REAL(DP) :: MixtureMolarMass = 0.0_DP       ! kg/mol
      REAL(DP) :: ResidualMolarEnthalpyJMol = 0.0_DP
      REAL(DP) :: ResidualMolarInternalEnergyJMol = 0.0_DP
+     INTEGER(I4B) :: EOSModel = GasEOSIdeal
+     REAL(DP) :: PRIsothermalCompressibility = 0.0_DP ! 1/Pa
+     REAL(DP) :: PRResidualMolarCpJMolK = 0.0_DP       ! at constant P,y
   END TYPE GasMixtureProperties
 
   TYPE, PUBLIC :: GasMixtureDifferential
@@ -102,10 +107,27 @@ MODULE GasMixtureEOS
      REAL(DP) :: dMixtureMolarMass = 0.0_DP
      REAL(DP) :: dResidualMolarEnthalpyJMol = 0.0_DP
      REAL(DP) :: dResidualMolarInternalEnergyJMol = 0.0_DP
+     INTEGER(I4B) :: EOSModel = GasEOSIdeal
+     REAL(DP) :: dPRIsothermalCompressibility = 0.0_DP
+     REAL(DP) :: dPRResidualMolarCpJMolK = 0.0_DP
   END TYPE GasMixtureDifferential
+
+  TYPE, PUBLIC :: GasPRDerivativeState
+    ! Prepared EOS data for exactly one mechanical P,T,y state.
+    ! Private components: only a successful value evaluation can create
+    ! a valid state. Owned by the cell result, never shared across cells.
+    PRIVATE
+    LOGICAL :: valid=.FALSE.
+    REAL(DP) :: P=0.0_DP,T=0.0_DP
+    TYPE(PRKernelState) :: S
+    TYPE(GasMixtureProperties) :: properties
+    REAL(DP), ALLOCATABLE :: Y(:),MW(:),BI(:),AIJ(:,:),G(:),GT(:),GTT(:),lnphi(:),f(:)
+  END TYPE GasPRDerivativeState
 
   PUBLIC :: EvaluateGasMixtureEOS
   PUBLIC :: EvaluateGasEOSDirectionalDerivative
+  PUBLIC :: EvaluatePRLogPartialPressureJacobian
+  PUBLIC :: EvaluatePRMixtureAndPrepare, EvaluatePRPreparedDifferential
 
 CONTAINS
 
@@ -261,15 +283,15 @@ CONTAINS
   ! linear covolume mixing. The caller supplies species in molecular gas
   ! order. No names, aqueous species, empirical fits or implicit defaults
   ! for critical properties are hidden in this numerical kernel.
-  PURE SUBROUTINE PreparePR(P,T,Y,MW,Par,S,BI,AIJ,G,GT,ierr)
+  PURE SUBROUTINE PreparePR(P,T,Y,MW,Par,S,BI,AIJ,G,GT,GTT,ierr)
     REAL(DP), INTENT(IN) :: P,T,Y(:),MW(:)
     TYPE(GasPRParameters), INTENT(IN) :: Par
     TYPE(PRKernelState), INTENT(OUT) :: S
-    REAL(DP), INTENT(OUT) :: BI(:),AIJ(:,:),G(:),GT(:)
+    REAL(DP), INTENT(OUT) :: BI(:),AIJ(:,:),G(:),GT(:),GTT(:)
     INTEGER(I4B), INTENT(OUT) :: ierr
     REAL(DP) :: kap(SIZE(Y)),sqtr(SIZE(Y)),base(SIZE(Y)),root(SIZE(Y))
-    REAL(DP) :: Q(SIZE(Y)),QT(SIZE(Y)),QTT(SIZE(Y)),ITT(SIZE(Y))
-    REAL(DP) :: kij,mix,atij,attij,dummy,arg
+    REAL(DP) :: Q(SIZE(Y)),QT(SIZE(Y)),QTT(SIZE(Y)),QTTT(SIZE(Y)),ITTT(SIZE(Y))
+    REAL(DP) :: kij,mix,atij,attij,atttij,dummy,arg
     INTEGER :: n,i,j
 
     S=PRKernelState()
@@ -307,7 +329,7 @@ CONTAINS
     ! Explicit numerical envelope for this implementation, not an
     ! assertion of accuracy of PR76 at every point in that envelope.
     ierr=GasEOSOutOfRange
-    IF (P<1.0E-6_DP .OR. P>1.0E9_DP .OR. T<10.0_DP .OR. T>3000.0_DP) RETURN
+    IF (P<GasPRMinimumPressurePa .OR. P>GasPRMaximumPressurePa .OR. T<10.0_DP .OR. T>3000.0_DP) RETURN
     IF (ANY(MW<1.0E-8_DP) .OR. ANY(MW>10.0_DP)) RETURN
     IF (ANY(Par%CriticalTemperatureK<1.0_DP) .OR. ANY(Par%CriticalTemperatureK>3000.0_DP) .OR. &
         ANY(Par%CriticalPressurePa<1.0E4_DP) .OR. ANY(Par%CriticalPressurePa>1.0E9_DP) .OR. &
@@ -325,10 +347,12 @@ CONTAINS
     ! the common sqrt(P)/(R*T) factor fixed when differentiating a_i.
     QT=-base*kap*sqtr/(2.0_DP*T)
     QTT=-QT/(2.0_DP*T)
+    QTTT=-1.5_DP*QTT/T
     BI=0.07780_DP*(P/Par%CriticalPressurePa)*(Par%CriticalTemperatureK/T)
     G=0.0_DP
     GT=0.0_DP
-    ITT=0.0_DP
+    GTT=0.0_DP
+    ITTT=0.0_DP
     DO j=1,n
       DO i=1,n
         kij=0.0_DP
@@ -339,13 +363,16 @@ CONTAINS
         attij=(QTT(i)*Q(j)+2.0_DP*QT(i)*QT(j)+Q(i)*QTT(j))*mix
         G(i)=G(i)+AIJ(i,j)*Y(j)
         GT(i)=GT(i)+atij*Y(j)
-        ITT(i)=ITT(i)+attij*Y(j)
+        GTT(i)=GTT(i)+attij*Y(j)
+        atttij=(QTTT(i)*Q(j)+3.0_DP*QTT(i)*QT(j)+3.0_DP*QT(i)*QTT(j)+Q(i)*QTTT(j))*mix
+        ITTT(i)=ITTT(i)+atttij*Y(j)
       END DO
     END DO
     S%A=DOT_PRODUCT(Y,G)
     S%B=DOT_PRODUCT(Y,BI)
     S%AT=DOT_PRODUCT(Y,GT)
-    S%ATT=DOT_PRODUCT(Y,ITT)
+    S%ATT=DOT_PRODUCT(Y,GTT)
+    S%ATTT=DOT_PRODUCT(Y,ITTT)
     ! A=a_m P/(R*T)^2, B=b_m P/(R*T); AT and ATT are the
     ! dimensional a_m's T derivatives with that same factor.
     IF (S%A<=0.0_DP .OR. S%B<=0.0_DP) RETURN
@@ -391,6 +418,7 @@ CONTAINS
     INTEGER(I4B), INTENT(OUT) :: ierr
     REAL(DP) :: c2,c1,disc,umin,lo,hi,trial
     INTEGER :: it
+    LOGICAL :: fastOK
     lo=0.0_DP
     hi=1.0_DP
     c2=4.0_DP*B-1.0_DP
@@ -401,6 +429,16 @@ CONTAINS
       IF (umin>0.0_DP .AND. umin<1.0_DP) THEN
         IF (PRPolynomial(umin,A,B)<=0.0_DP) lo=umin
       END IF
+    END IF
+    ! Most gas states admit a much cheaper Newton shortcut. It is
+    ! allowed to return only after certifying a sign-changing bracket
+    ! of the original bisection width. The bracket and root selection
+    ! above are unchanged. The fallback starts from that original
+    ! bracket, not from a potentially ill-conditioned Newton iterate.
+    CALL PRVaporRootNewton(A,B,lo,U,fastOK)
+    IF (fastOK) THEN
+      ierr=GasEOSOK
+      RETURN
     END IF
     ierr=GasEOSIllConditioned
     U=0.0_DP
@@ -419,6 +457,79 @@ CONTAINS
     END DO
   END SUBROUTINE PRVaporRoot
 
+  PURE SUBROUTINE PRVaporRootNewton(A,B,loInitial,U,ok)
+    ! Safeguarded Newton attempt within the SAME selected root bracket.
+    ! Never accept a small polynomial residual alone: it can be small
+    ! at a spinodal even when the pressure/volume error is substantial.
+    ! If the derivative is small, a proposal is outside the bracket,
+    ! or the bracket cannot be certified, use the original bisection.
+    REAL(DP), INTENT(IN) :: A,B,loInitial
+    REAL(DP), INTENT(OUT) :: U
+    LOGICAL, INTENT(OUT) :: ok
+    REAL(DP), PARAMETER :: eps=EPSILON(1.0_DP),tinyDP=TINY(1.0_DP)
+    REAL(DP) :: lo,hi,trial,f,d,ft,fu,step,xnew,center,radius,left,right,test
+    INTEGER :: it,j
+    U=0.0_DP
+    ok=.FALSE.
+    lo=loInitial
+    hi=1.0_DP
+    trial=hi
+    DO it=1,16
+      f=PRPolynomial(trial,A,B)
+      IF (f>0.0_DP) THEN
+        hi=trial
+      ELSE
+        lo=trial
+      END IF
+      d=trial*trial+4.0_DP*B*trial+2.0_DP*B*B
+      ft=(trial-1.0_DP)*(2.0_DP*trial+4.0_DP*B)
+      fu=d+ft+A
+      ! This stronger bound applies ONLY to the optional fast method.
+      ! The original accepted EOS stability threshold is not changed.
+      IF (fu<=1.0E-6_DP*MAX(d,A,ABS(ft))) RETURN
+      IF (hi-lo<=4.0_DP*eps*MAX(hi,tinyDP)) EXIT
+      ! Reject a potentially very large Newton step before division.
+      IF (ABS(f)>fu*MAX(hi-lo,4.0_DP*eps*MAX(trial,tinyDP))) RETURN
+      step=f/fu
+      xnew=trial-step
+      IF (ABS(step)<=4.0_DP*eps*MAX(trial,tinyDP)) THEN
+        ! Try evaluated endpoints a few roundoff units around the
+        ! Newton estimate. Do not assume a Newton error bound.
+        center=MAX(lo,MIN(hi,xnew))
+        radius=2.0_DP*eps*MAX(center,tinyDP)
+        left=MAX(lo,center-radius)
+        right=MIN(hi,center+radius)
+        IF (left>lo) THEN
+          IF (PRPolynomial(left,A,B)<=0.0_DP) lo=left
+        END IF
+        IF (right<hi) THEN
+          IF (PRPolynomial(right,A,B)>0.0_DP) hi=right
+        END IF
+        ! A few additional bisections may resolve a small bracket.
+        IF (hi-lo>4.0_DP*eps*MAX(hi,tinyDP) .AND. &
+            hi-lo<=32.0_DP*eps*MAX(center,tinyDP)) THEN
+          DO j=1,5
+            test=lo+0.5_DP*(hi-lo)
+            IF (PRPolynomial(test,A,B)>0.0_DP) THEN
+              hi=test
+            ELSE
+              lo=test
+            END IF
+            IF (hi-lo<=4.0_DP*eps*MAX(hi,tinyDP)) EXIT
+          END DO
+        END IF
+        EXIT
+      END IF
+      IF (xnew<=lo .OR. xnew>=hi) RETURN
+      trial=xnew
+    END DO
+    ! Exact same relative bracket-width criterion as the old solver.
+    ! Falling through here with a wide bracket requests the fallback.
+    IF (hi-lo>4.0_DP*eps*MAX(hi,tinyDP)) RETURN
+    U=lo+0.5_DP*(hi-lo)
+    ok=(U>0.0_DP)
+  END SUBROUTINE PRVaporRootNewton
+
   PURE SUBROUTINE LogOnePlusOverX(X,W,WX)
     ! W=log(1+x)/x; derivative with a series where direct formulas
     ! lose precision. Also used for the dilute limiting log(U).
@@ -433,13 +544,77 @@ CONTAINS
     END IF
   END SUBROUTINE LogOnePlusOverX
 
+  PURE SUBROUTINE PRResponses(S,P,T,dPress,dT,dA,dB,dAT,dATT,Kappa,Cp,dKappa,dCp)
+    ! Fixed-composition response functions and their directional derivatives.
+    ! Exactly differentiate the same implicit cubic root and caloric law.
+    TYPE(PRKernelState), INTENT(IN) :: S
+    REAL(DP), INTENT(IN) :: P,T,dPress,dT,dA,dB,dAT,dATT
+    REAL(DP), INTENT(OUT) :: Kappa,Cp,dKappa,dCp
+    REAL(DP) :: fa,fb,fu,dfb,dfu,du,dz,up,ut,zp,zt,ap,bp,at,bt
+    REAL(DP) :: dap,dbp,dATotalT,dbt,dup,dut,dzp,dzt
+    REAL(DP) :: denT,xT,lT,dDen,dX,dL,dDenT,dXT,dLT,wxx,C,dC,CT,dCT,htPart,dhtPart
+
+    fa=S%U
+    fb=4.0_DP*(S%U-1.0_DP)*(S%U+S%B)
+    fu=S%Fu
+    du=-(fa*dA+fb*dB)/fu
+    dz=du+dB
+    dfb=4.0_DP*(du*(S%U+S%B)+(S%U-1.0_DP)*(du+dB))
+    dfu=(2.0_DP*S%U+4.0_DP*S%B)*du+4.0_DP*(S%U+S%B)*dB+ &
+        du*(2.0_DP*S%U+4.0_DP*S%B)+(S%U-1.0_DP)*(2.0_DP*du+4.0_DP*dB)+dA
+
+    ap=S%A/P
+    bp=S%B/P
+    at=S%AT-2.0_DP*S%A/T
+    bt=-S%B/T
+    up=-(fa*ap+fb*bp)/fu
+    ut=-(fa*at+fb*bt)/fu
+    zp=up+bp
+    zt=ut+bt
+
+    dap=(dA-ap*dPress)/P
+    dbp=(dB-bp*dPress)/P
+    dATotalT=dAT-2.0_DP*dA/T+2.0_DP*S%A*dT/(T*T)
+    dbt=(-dB-bt*dT)/T
+    dup=-(du*ap+fa*dap+dfb*bp+fb*dbp+dfu*up)/fu
+    dut=-(du*at+fa*dATotalT+dfb*bt+fb*dbt+dfu*ut)/fu
+    dzp=dup+dbp
+    dzt=dut+dbt
+    Kappa=1.0_DP/P-zp/S%Z
+    dKappa=-dPress/(P*P)-dzp/S%Z+zp*dz/(S%Z*S%Z)
+
+    denT=ut+(2.0_DP-PRSqrt2)*bt
+    xT=(2.0_DP*PRSqrt2*bt-S%X*denT)/S%Den
+    lT=(S%WX*xT-S%L*denT)/S%Den
+    dDen=du+(2.0_DP-PRSqrt2)*dB
+    dX=(2.0_DP*PRSqrt2*dB-S%X*dDen)/S%Den
+    dL=(S%WX*dX-S%L*dDen)/S%Den
+    dDenT=dut+(2.0_DP-PRSqrt2)*dbt
+    dXT=(2.0_DP*PRSqrt2*dbt-dX*denT-S%X*dDenT-xT*dDen)/S%Den
+    IF (ABS(S%X)<1.0E-4_DP) THEN
+      wxx=2.0_DP/3.0_DP+S%X*(-1.5_DP+S%X*(2.4_DP-S%X*10.0_DP/3.0_DP))
+    ELSE
+      wxx=-(1.0_DP/(1.0_DP+S%X)**2+2.0_DP*S%WX)/S%X
+    END IF
+    dLT=(wxx*dX*xT+S%WX*dXT-dL*denT-S%L*dDenT-lT*dDen)/S%Den
+
+    C=T*S%AT-S%A
+    dC=dT*S%AT+T*dAT-dA
+    CT=T*S%ATT-2.0_DP*C/T
+    dCT=dT*S%ATT+T*dATT-2.0_DP*dC/T+2.0_DP*C*dT/(T*T)
+    htPart=zt+CT*S%L+C*lT
+    dhtPart=dzt+dCT*S%L+CT*dL+dC*lT+C*dLT
+    Cp=GasConstantSI*(S%ZMinusOne+C*S%L+T*htPart)
+    dCp=GasConstantSI*(dz+dC*S%L+C*dL+dT*htPart+T*dhtPart)
+  END SUBROUTINE PRResponses
+
   PURE SUBROUTINE PRValues(P,T,Y,MW,S,BI,G,Properties,LnPhi,Fugacity,Species,ierr)
     REAL(DP), INTENT(IN) :: P,T,Y(:),MW(:),BI(:),G(:)
     TYPE(PRKernelState), INTENT(IN) :: S
     TYPE(GasMixtureProperties), INTENT(OUT) :: Properties
     REAL(DP), INTENT(OUT) :: LnPhi(:),Fugacity(:),Species(:)
     INTEGER(I4B), INTENT(OUT) :: ierr
-    REAL(DP) :: br(SIZE(Y)),lnPPhi(SIZE(Y)),pphi(SIZE(Y)),C
+    REAL(DP) :: br(SIZE(Y)),lnPPhi(SIZE(Y)),pphi(SIZE(Y)),C,dkappa,dcp
     Properties=GasMixtureProperties()
     LnPhi=0.0_DP
     Fugacity=0.0_DP
@@ -465,6 +640,11 @@ CONTAINS
     Properties%MassDensity=Properties%MolarDensity*Properties%MixtureMolarMass
     Properties%ResidualMolarInternalEnergyJMol=GasConstantSI*T*C*S%L
     Properties%ResidualMolarEnthalpyJMol=GasConstantSI*T*(S%ZMinusOne+C*S%L)
+    Properties%EOSModel=GasEOSPengRobinson
+    CALL PRResponses(S,P,T,0.0_DP,0.0_DP,0.0_DP,0.0_DP,0.0_DP,0.0_DP, &
+        Properties%PRIsothermalCompressibility,Properties%PRResidualMolarCpJMolK,dkappa,dcp)
+    IF (.NOT.ALL(IEEE_IS_FINITE([Properties%PRIsothermalCompressibility,Properties%PRResidualMolarCpJMolK]))) RETURN
+    IF (Properties%PRIsothermalCompressibility<=0.0_DP) RETURN
     Fugacity=Y*pphi
     Species=Y*Properties%MolarDensity
     ierr=GasEOSOK
@@ -477,14 +657,14 @@ CONTAINS
     REAL(DP), INTENT(OUT) :: LnPhi(:),Fugacity(:),Species(:)
     INTEGER(I4B), INTENT(OUT) :: ierr
     TYPE(PRKernelState) :: S
-    REAL(DP) :: BI(SIZE(Y)),AIJ(SIZE(Y),SIZE(Y)),G(SIZE(Y)),GT(SIZE(Y))
+    REAL(DP) :: BI(SIZE(Y)),AIJ(SIZE(Y),SIZE(Y)),G(SIZE(Y)),GT(SIZE(Y)),GTT(SIZE(Y))
     Properties=GasMixtureProperties()
     LnPhi=0.0_DP
     Fugacity=0.0_DP
     Species=0.0_DP
     ierr=GasEOSInvalidSize
     IF (SIZE(LnPhi)/=SIZE(Y) .OR. SIZE(Fugacity)/=SIZE(Y) .OR. SIZE(Species)/=SIZE(Y)) RETURN
-    CALL PreparePR(P,T,Y,MW,Par,S,BI,AIJ,G,GT,ierr)
+    CALL PreparePR(P,T,Y,MW,Par,S,BI,AIJ,G,GT,GTT,ierr)
     IF (ierr/=GasEOSOK) RETURN
     CALL PRValues(P,T,Y,MW,S,BI,G,Properties,LnPhi,Fugacity,Species,ierr)
     IF (ierr/=GasEOSOK) THEN
@@ -495,44 +675,17 @@ CONTAINS
     END IF
   END SUBROUTINE EvaluatePRMixture
 
-  PURE SUBROUTINE EvaluatePRDifferential(P,T,Y,MW,Par,dPress,dT,dY,Differential,dLnPhi,dF,dSpecies,ierr)
-    REAL(DP), INTENT(IN) :: P,T,Y(:),MW(:),dPress,dT,dY(:)
-    TYPE(GasPRParameters), INTENT(IN) :: Par
-    TYPE(GasMixtureDifferential), INTENT(OUT) :: Differential
-    REAL(DP), INTENT(OUT) :: dLnPhi(:),dF(:),dSpecies(:)
-    INTEGER(I4B), INTENT(OUT) :: ierr
-    TYPE(PRKernelState) :: S
-    TYPE(GasMixtureProperties) :: Properties
-    REAL(DP) :: BI(SIZE(Y)),AIJ(SIZE(Y),SIZE(Y)),G(SIZE(Y)),GT(SIZE(Y))
-    REAL(DP) :: lnphi(SIZE(Y)),f(SIZE(Y)),species(SIZE(Y)),pphi(SIZE(Y)),lnPPhi(SIZE(Y))
-    REAL(DP) :: dG(SIZE(Y)),br(SIZE(Y)),dbr(SIZE(Y))
-    REAL(DP) :: ds,dbmix,dA,dB,dAT,dU,dZ,dDen,dX,dL,C,dC,directionScale,duTerm
-    INTEGER :: n
-    Differential=GasMixtureDifferential()
-    dLnPhi=0.0_DP
-    dF=0.0_DP
-    dSpecies=0.0_DP
-    n=SIZE(Y)
-    ierr=GasEOSInvalidSize
-    IF (SIZE(dY)/=n .OR. SIZE(dLnPhi)/=n .OR. SIZE(dF)/=n .OR. SIZE(dSpecies)/=n) RETURN
-    CALL PreparePR(P,T,Y,MW,Par,S,BI,AIJ,G,GT,ierr)
-    IF (ierr/=GasEOSOK) RETURN
-    CALL PRValues(P,T,Y,MW,S,BI,G,Properties,lnphi,f,species,ierr)
-    IF (ierr/=GasEOSOK) RETURN
-    ierr=GasEOSInvalidDirection
-    IF (.NOT.IEEE_IS_FINITE(dPress) .OR. .NOT.IEEE_IS_FINITE(dT) .OR. &
-        .NOT.ALL(IEEE_IS_FINITE(dY))) RETURN
-    directionScale=MAX(1.0_DP,MAXVAL(ABS(dY)))
-    IF (ABS(SUM(dY/directionScale))>CompositionTolerance) RETURN
-    ! A scaled physical directional perturbation, not arbitrary
-    ! floating-point amplification. Guard even malformed callers.
-    IF (MAX(ABS(dPress),ABS(dT),directionScale)>1.0E30_DP) RETURN
-
+  PURE SUBROUTINE PRLogPhiDirection(P,T,S,BI,AIJ,G,GT,dPress,dT,dY,dLnPhi,dZ,dA,dB,dL,ds)
+    ! Shared analytical derivative at a prepared PR state. All input
+    ! state validation is performed by PreparePR/PRValues before entry.
+    REAL(DP), INTENT(IN) :: P,T,BI(:),AIJ(:,:),G(:),GT(:),dPress,dT,dY(:)
+    TYPE(PRKernelState), INTENT(IN) :: S
+    REAL(DP), INTENT(OUT) :: dLnPhi(:),dZ,dA,dB,dL,ds
+    REAL(DP) :: dG(SIZE(G)),br(SIZE(G)),dbr(SIZE(G)),dbmix,dU,dDen,dX
     ds=dPress/P-2.0_DP*dT/T
     dbmix=DOT_PRODUCT(BI,dY)
     dB=dbmix+S%B*(dPress/P-dT/T)
     dA=2.0_DP*DOT_PRODUCT(G,dY)+S%AT*dT+S%A*ds
-    dAT=2.0_DP*DOT_PRODUCT(GT,dY)+S%ATT*dT+S%AT*ds
     dG=MATMUL(AIJ,dY)+GT*dT+G*ds
     br=BI/S%B
     dbr=-br*dbmix/S%B ! common P/T factor cancels from b_i/b_m
@@ -544,6 +697,171 @@ CONTAINS
     dL=(S%WX*dX-S%L*dDen)/S%Den
     dLnPhi=dbr*S%ZMinusOne+br*dZ-dU/S%U- &
         (2.0_DP*dG-dA*br-S%A*dbr)*S%L-(2.0_DP*G-S%A*br)*dL
+  END SUBROUTINE PRLogPhiDirection
+
+  PURE SUBROUTINE EvaluatePRLogPartialPressureJacobian(P,T,Y,MW,Par,JAC,dLnPhi_dT,ierr)
+    ! Derivatives of ln(phi_i) with respect to x_j=ln(y_j*P/P_ref)
+    ! and T at fixed x. The identity contribution of x itself is NOT
+    ! included here. The local bubble equations add that identity.
+    ! Reuse one prepared state for every direction. Keep all base-state
+    ! EOS validity and mechanical-stability checks, but do not evaluate
+    ! unneeded caloric directional derivatives of this virtual state.
+    ! The full EOS directional API is unchanged for real gas properties.
+    REAL(DP), INTENT(IN) :: P,T,Y(:),MW(:)
+    TYPE(GasPRParameters), INTENT(IN) :: Par
+    REAL(DP), INTENT(OUT) :: JAC(:,:),dLnPhi_dT(:)
+    INTEGER(I4B), INTENT(OUT) :: ierr
+    TYPE(PRKernelState) :: S
+    TYPE(GasMixtureProperties) :: Properties
+    REAL(DP) :: BI(SIZE(Y)),AIJ(SIZE(Y),SIZE(Y)),G(SIZE(Y)),GT(SIZE(Y)),GTT(SIZE(Y))
+    REAL(DP) :: lnphi(SIZE(Y)),f(SIZE(Y)),species(SIZE(Y)),dy(SIZE(Y))
+    REAL(DP) :: dZ,dA,dB,dL,ds
+    INTEGER :: n,k
+
+    n=SIZE(Y)
+    JAC=0.0_DP
+    dLnPhi_dT=0.0_DP
+    ierr=GasEOSInvalidSize
+    IF (ANY(SHAPE(JAC)/=[n,n]) .OR. SIZE(dLnPhi_dT)/=n) RETURN
+    CALL PreparePR(P,T,Y,MW,Par,S,BI,AIJ,G,GT,GTT,ierr)
+    IF (ierr/=GasEOSOK) RETURN
+    CALL PRValues(P,T,Y,MW,S,BI,G,Properties,lnphi,f,species,ierr)
+    IF (ierr/=GasEOSOK) RETURN
+    DO k=1,n
+      dy=-Y*Y(k)
+      dy(k)=dy(k)+Y(k)
+      CALL PRLogPhiDirection(P,T,S,BI,AIJ,G,GT,P*Y(k),0.0_DP,dy,JAC(:,k),dZ,dA,dB,dL,ds)
+    END DO
+    dy=0.0_DP
+    CALL PRLogPhiDirection(P,T,S,BI,AIJ,G,GT,0.0_DP,1.0_DP,dy,dLnPhi_dT,dZ,dA,dB,dL,ds)
+    ierr=GasEOSInvalidDirection
+    IF (.NOT.ALL(IEEE_IS_FINITE(JAC)) .OR. .NOT.ALL(IEEE_IS_FINITE(dLnPhi_dT))) RETURN
+    ierr=GasEOSOK
+  END SUBROUTINE EvaluatePRLogPartialPressureJacobian
+
+  PURE SUBROUTINE EvaluatePRMixtureAndPrepare(P,T,Y,MW,Par,Properties,LnPhi,Fugacity,Species,Cache,ierr)
+    REAL(DP), INTENT(IN) :: P,T,Y(:),MW(:)
+    TYPE(GasPRParameters), INTENT(IN) :: Par
+    TYPE(GasMixtureProperties), INTENT(OUT) :: Properties
+    REAL(DP), INTENT(OUT) :: LnPhi(:),Fugacity(:),Species(:)
+    TYPE(GasPRDerivativeState), INTENT(OUT) :: Cache
+    INTEGER(I4B), INTENT(OUT) :: ierr
+    INTEGER :: n
+    Properties=GasMixtureProperties()
+    LnPhi=0.0_DP
+    Fugacity=0.0_DP
+    Species=0.0_DP
+    Cache%valid=.FALSE.
+    n=SIZE(Y)
+    ierr=GasEOSInvalidSize
+    IF (n<1 .OR. SIZE(LnPhi)/=n .OR. SIZE(Fugacity)/=n .OR. SIZE(Species)/=n) RETURN
+    ALLOCATE(Cache%BI(n),Cache%AIJ(n,n),Cache%G(n),Cache%GT(n),Cache%GTT(n))
+    CALL PreparePR(P,T,Y,MW,Par,Cache%S,Cache%BI,Cache%AIJ,Cache%G,Cache%GT,Cache%GTT,ierr)
+    IF (ierr/=GasEOSOK) RETURN
+    CALL PRValues(P,T,Y,MW,Cache%S,Cache%BI,Cache%G,Properties,LnPhi,Fugacity,Species,ierr)
+    IF (ierr/=GasEOSOK) THEN
+      Properties=GasMixtureProperties()
+      LnPhi=0.0_DP
+      Fugacity=0.0_DP
+      Species=0.0_DP
+      RETURN
+    END IF
+    Cache%P=P
+    Cache%T=T
+    Cache%Y=Y
+    Cache%MW=MW
+    Cache%properties=Properties
+    Cache%lnphi=LnPhi
+    Cache%f=Fugacity
+    Cache%valid=.TRUE.
+  END SUBROUTINE EvaluatePRMixtureAndPrepare
+
+  PURE SUBROUTINE EvaluatePRPreparedDifferential(P,T,Y,MW,Cache,dPress,dT,dY,Differential,dLnPhi,dF,dSpecies,ierr)
+    ! Cache is valid for exactly the supplied base state. Check its
+    ! identity before consuming; never silently evaluate stale slopes.
+    ! As with the phase derivative API, the PR parameters and gas basis
+    ! must be unchanged from the preceding successful value evaluation.
+    REAL(DP), INTENT(IN) :: P,T,Y(:),MW(:),dPress,dT,dY(:)
+    TYPE(GasPRDerivativeState), INTENT(IN) :: Cache
+    TYPE(GasMixtureDifferential), INTENT(OUT) :: Differential
+    REAL(DP), INTENT(OUT) :: dLnPhi(:),dF(:),dSpecies(:)
+    INTEGER(I4B), INTENT(OUT) :: ierr
+    Differential=GasMixtureDifferential()
+    dLnPhi=0.0_DP
+    dF=0.0_DP
+    dSpecies=0.0_DP
+    ierr=GasEOSInvalidState
+    IF (.NOT.Cache%valid) RETURN
+    IF (.NOT.ALL(IEEE_IS_FINITE([P,T])) .OR. .NOT.ALL(IEEE_IS_FINITE(Y)) .OR. &
+        .NOT.ALL(IEEE_IS_FINITE(MW))) RETURN
+    IF (P/=Cache%P .OR. T/=Cache%T) RETURN
+    ierr=GasEOSInvalidSize
+    IF (SIZE(Y)/=SIZE(Cache%Y) .OR. SIZE(MW)/=SIZE(Cache%MW)) RETURN
+    ierr=GasEOSInvalidState
+    IF (ANY(Y/=Cache%Y) .OR. ANY(MW/=Cache%MW)) RETURN
+    CALL PRDifferentialPrepared(P,T,Y,MW,Cache%S,Cache%BI,Cache%AIJ,Cache%G,Cache%GT,Cache%GTT, &
+        Cache%properties,Cache%lnphi,Cache%f,dPress,dT,dY,Differential,dLnPhi,dF,dSpecies,ierr)
+  END SUBROUTINE EvaluatePRPreparedDifferential
+
+  PURE SUBROUTINE EvaluatePRDifferential(P,T,Y,MW,Par,dPress,dT,dY,Differential,dLnPhi,dF,dSpecies,ierr)
+    REAL(DP), INTENT(IN) :: P,T,Y(:),MW(:),dPress,dT,dY(:)
+    TYPE(GasPRParameters), INTENT(IN) :: Par
+    TYPE(GasMixtureDifferential), INTENT(OUT) :: Differential
+    REAL(DP), INTENT(OUT) :: dLnPhi(:),dF(:),dSpecies(:)
+    INTEGER(I4B), INTENT(OUT) :: ierr
+    TYPE(PRKernelState) :: S
+    TYPE(GasMixtureProperties) :: Properties
+    REAL(DP) :: BI(SIZE(Y)),AIJ(SIZE(Y),SIZE(Y)),G(SIZE(Y)),GT(SIZE(Y)),GTT(SIZE(Y))
+    REAL(DP) :: lnphi(SIZE(Y)),f(SIZE(Y)),species(SIZE(Y))
+    INTEGER :: n
+    Differential=GasMixtureDifferential()
+    dLnPhi=0.0_DP
+    dF=0.0_DP
+    dSpecies=0.0_DP
+    n=SIZE(Y)
+    ierr=GasEOSInvalidSize
+    IF (SIZE(dY)/=n .OR. SIZE(dLnPhi)/=n .OR. SIZE(dF)/=n .OR. SIZE(dSpecies)/=n) RETURN
+    CALL PreparePR(P,T,Y,MW,Par,S,BI,AIJ,G,GT,GTT,ierr)
+    IF (ierr/=GasEOSOK) RETURN
+    CALL PRValues(P,T,Y,MW,S,BI,G,Properties,lnphi,f,species,ierr)
+    IF (ierr/=GasEOSOK) RETURN
+    CALL PRDifferentialPrepared(P,T,Y,MW,S,BI,AIJ,G,GT,GTT,Properties,lnphi,f, &
+        dPress,dT,dY,Differential,dLnPhi,dF,dSpecies,ierr)
+  END SUBROUTINE EvaluatePRDifferential
+
+  PURE SUBROUTINE PRDifferentialPrepared(P,T,Y,MW,S,BI,AIJ,G,GT,GTT,Properties,lnphi,f, &
+      dPress,dT,dY,Differential,dLnPhi,dF,dSpecies,ierr)
+    ! Full analytical derivative; same kernel used by the public
+    ! standalone EOS API and the state-local cached evaluation.
+    REAL(DP), INTENT(IN) :: P,T,Y(:),MW(:),BI(:),AIJ(:,:),G(:),GT(:),GTT(:),lnphi(:),f(:)
+    TYPE(PRKernelState), INTENT(IN) :: S
+    TYPE(GasMixtureProperties), INTENT(IN) :: Properties
+    REAL(DP), INTENT(IN) :: dPress,dT,dY(:)
+    TYPE(GasMixtureDifferential), INTENT(OUT) :: Differential
+    REAL(DP), INTENT(OUT) :: dLnPhi(:),dF(:),dSpecies(:)
+    INTEGER(I4B), INTENT(OUT) :: ierr
+    REAL(DP) :: pphi(SIZE(Y)),lnPPhi(SIZE(Y))
+    REAL(DP) :: ds,dA,dB,dAT,dATT,dZ,dL,C,dC,directionScale,duTerm,kappa,cp
+    INTEGER :: n
+    Differential=GasMixtureDifferential()
+    dLnPhi=0.0_DP
+    dF=0.0_DP
+    dSpecies=0.0_DP
+    n=SIZE(Y)
+    ierr=GasEOSInvalidSize
+    IF (SIZE(dY)/=n .OR. SIZE(dLnPhi)/=n .OR. SIZE(dF)/=n .OR. SIZE(dSpecies)/=n) RETURN
+    ierr=GasEOSInvalidDirection
+    IF (.NOT.IEEE_IS_FINITE(dPress) .OR. .NOT.IEEE_IS_FINITE(dT) .OR. &
+        .NOT.ALL(IEEE_IS_FINITE(dY))) RETURN
+    directionScale=MAX(1.0_DP,MAXVAL(ABS(dY)))
+    IF (ABS(SUM(dY/directionScale))>CompositionTolerance) RETURN
+    ! A scaled physical directional perturbation, not arbitrary
+    ! floating-point amplification. Guard even malformed callers.
+    IF (MAX(ABS(dPress),ABS(dT),directionScale)>1.0E30_DP) RETURN
+
+    CALL PRLogPhiDirection(P,T,S,BI,AIJ,G,GT,dPress,dT,dY,dLnPhi,dZ,dA,dB,dL,ds)
+    dAT=2.0_DP*DOT_PRODUCT(GT,dY)+S%ATT*dT+S%AT*ds
+    dATT=2.0_DP*DOT_PRODUCT(GTT,dY)+S%ATTT*dT+S%ATT*ds
 
     Differential%dCompressibilityFactor=dZ
     Differential%dMolarDensity=Properties%MolarDensity*(dPress/P-dT/T-dZ/S%Z)
@@ -555,6 +873,12 @@ CONTAINS
     duTerm=GasConstantSI*(dT*C*S%L+T*(dC*S%L+C*dL))
     Differential%dResidualMolarInternalEnergyJMol=duTerm
     Differential%dResidualMolarEnthalpyJMol=duTerm+GasConstantSI*(dT*S%ZMinusOne+T*dZ)
+    Differential%EOSModel=GasEOSPengRobinson
+    CALL PRResponses(S,P,T,dPress,dT,dA,dB,dAT,dATT,kappa,cp, &
+        Differential%dPRIsothermalCompressibility,Differential%dPRResidualMolarCpJMolK)
+    ierr=GasEOSInvalidDirection
+    IF (.NOT.ALL(IEEE_IS_FINITE([Differential%dPRIsothermalCompressibility, &
+        Differential%dPRResidualMolarCpJMolK]))) RETURN
     lnPPhi=LOG(P)+lnphi
     WHERE (lnPPhi>LOG(TINY(1.0_DP)))
       pphi=EXP(lnPPhi)
@@ -566,6 +890,6 @@ CONTAINS
     dF=dY*pphi+f*(dPress/P+dLnPhi)
     dSpecies=dY*Properties%MolarDensity+Y*Differential%dMolarDensity
     ierr=GasEOSOK
-  END SUBROUTINE EvaluatePRDifferential
+  END SUBROUTINE PRDifferentialPrepared
 
 END MODULE GasMixtureEOS

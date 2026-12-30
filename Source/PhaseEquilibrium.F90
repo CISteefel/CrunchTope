@@ -43,16 +43,20 @@
 MODULE PhaseEquilibrium
 
   USE crunchtype, ONLY: DP, I4B
-  USE GasMixtureEOS, ONLY: GasEOSIdeal, GasEOSOK, GasMixtureProperties, &
-      GasMixtureDifferential, EvaluateGasMixtureEOS, EvaluateGasEOSDirectionalDerivative
+  USE GasMixtureEOS, ONLY: GasEOSIdeal, GasEOSPengRobinson, GasEOSOK, GasMixtureProperties, &
+      GasPRParameters, GasPRMinimumPressurePa, GasPRMaximumPressurePa, &
+      GasMixtureDifferential, EvaluateGasMixtureEOS, EvaluateGasEOSDirectionalDerivative, &
+      EvaluatePRLogPartialPressureJacobian, GasPRDerivativeState, &
+      EvaluatePRMixtureAndPrepare, EvaluatePRPreparedDifferential
   USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
   IMPLICIT NONE
   PRIVATE
 
-  ! First implementation: one aqueous phase (always present) and at
-  ! most one ideal mixed gas phase, with local gas-aqueous equilibrium.
-  ! No gas-specific primary variable, mini-Newton iteration, phase
-  ! switching of chemical unknowns, or modification of legacy storage.
+  ! One aqueous phase (always present) and at most one mixed gas phase,
+  ! with local gas-aqueous equilibrium. Ideal bubble pressure is explicit;
+  ! Peng-Robinson uses a small local log-partial-pressure Newton solve.
+  ! No gas-specific global primary variables, phase switching of
+  ! chemical unknowns, or modification of legacy storage.
   !
   ! Chemical basis and mass action follow gases.F90/totgas.F90:
   !   L_j = keqgas_j + SUM_i(mugas(j,i)*ln(a_i))
@@ -70,12 +74,13 @@ MODULE PhaseEquilibrium
   ! later become an additional unknown. Gas composition is eliminated
   ! locally. All component quantities use the existing chemical basis.
   !
-  ! IMPORTANT: use this ideal stability criterion ONLY with GasEOSIdeal.
-  ! Adding a nonideal EOS by itself does not generalize phase equilibrium.
-  ! A mixture stability/partitioning calculation must be added for PR.
+  ! PR computes the thermodynamic bubble state on the chosen single
+  ! gas branch. The ideal sum of fugacities is only an initial guess.
+  ! No global multi-phase stability/flash or second nonaqueous phase.
 
   REAL(DP), PARAMETER, PUBLIC :: GasFugacityReferencePa = 1.0E5_DP
   REAL(DP), PARAMETER :: CompositionTolerance = 1.0E-10_DP
+  REAL(DP), PARAMETER :: PRBubbleTolerance = 1.0E-11_DP
 
   INTEGER(I4B), PARAMETER, PUBLIC :: PhaseEquilibriumOK = 0
   INTEGER(I4B), PARAMETER, PUBLIC :: PhaseEquilibriumUnsupported = 1
@@ -83,6 +88,7 @@ MODULE PhaseEquilibrium
   INTEGER(I4B), PARAMETER, PUBLIC :: PhaseEquilibriumInvalidState = 3
   INTEGER(I4B), PARAMETER, PUBLIC :: PhaseEquilibriumEOSFailure = 4
   INTEGER(I4B), PARAMETER, PUBLIC :: PhaseEquilibriumNumericRange = 5
+  INTEGER(I4B), PARAMETER, PUBLIC :: PhaseEquilibriumLocalSolveFailure = 6
 
   INTEGER(I4B), PARAMETER, PUBLIC :: PhaseConstraintUnset = 0
   INTEGER(I4B), PARAMETER, PUBLIC :: PhaseConstraintSaturation = 1
@@ -95,6 +101,13 @@ MODULE PhaseEquilibrium
     INTEGER(I4B) :: ActiveConstraint = PhaseConstraintUnset
     LOGICAL :: HasGas = .FALSE.                ! based on S_g, not active constraint
     TYPE(GasMixtureProperties) :: Gas = GasMixtureProperties()
+    ! PR-only bubble state, separate from Gas evaluated at mechanical P.
+    INTEGER(I4B) :: EOSModel = GasEOSIdeal
+    INTEGER(I4B) :: PRBubbleIterations = 0
+    LOGICAL :: PRDiluteBubble = .FALSE.
+    REAL(DP) :: PRBubblePressurePa = 0.0_DP, PRBubbleZ = 0.0_DP, PRBubbleResidual = 0.0_DP
+    REAL(DP), ALLOCATABLE :: PRBubbleJacobian(:,:), PRBubbleTemperatureDerivative(:)
+    TYPE(GasPRDerivativeState), ALLOCATABLE :: PRMechanicalDerivativeState
   END TYPE PhaseEquilibriumResult
 
   TYPE, PUBLIC :: PhaseEquilibriumDifferential
@@ -156,10 +169,10 @@ CONTAINS
 
   PURE SUBROUTINE EvaluatePhaseEquilibrium(Model, GasPressurePa, SatGas, TemperatureK, &
       PrimaryLnActivity, LnKeqGas, GasStoichiometry, MolarMassKgMol, State, &
-      LnEquilibriumFugacity, MoleFraction, EOSFugacityPa, SpeciesMolM3, ComponentMolM3, ierr)
+      LnEquilibriumFugacity, MoleFraction, EOSFugacityPa, SpeciesMolM3, ComponentMolM3, ierr, PRData, CachePRDerivatives)
 
-    ! Use the ideal bubble pressure p_b = SUM(f_j^eq), represented in
-    ! logarithmic form. Stable log-sum-exp handles very small redox gas
+    ! Ideal: p_b = SUM(f_j^eq). PR: solve y_j*phi_j(p_b,T,y)*p_b=f_j^eq.
+    ! Both use the log of p_b. Stable log-sum-exp handles very small redox gas
     ! fugacities and avoids overflow for trial supersaturation states.
     !
     ! Define G = ln(p_g / p_b). The complementarity conditions are
@@ -174,10 +187,12 @@ CONTAINS
     ! The future nonlinear solver must enforce the saturation bounds
     ! and handle active-set changes with globalization as needed.
     !
-    ! OFF the equilibrium manifold, the proposed mole fractions are
-    ! y_j=f_j^eq/p_b, and EOS properties are evaluated at mechanical p_g.
-    ! Thus EOSFugacityPa_j=y_j*p_g need not equal f_j^eq until G=0.
-    ! This choice gives a normalized, mechanically consistent trial gas.
+    ! OFF the equilibrium manifold, use the composition at the bubble
+    ! state (ideal y_j=f_j^eq/p_b). Evaluate EOS properties at mechanical
+    ! p_g, as before; these fugacities need not be f_j^eq until G=0.
+    ! Virtual gas storage remains zero when S_g=0. The virtual EOS can
+    ! be dense/liquid-like at high p_g; it is never used to decide
+    ! stability. The PR bubble-pressure branch defines that decision.
     !
     ! ComponentMolM3_i = SUM_j(mugas(j,i)*SpeciesMolM3_j).
     ! Species and component concentrations are PER GAS VOLUME even for
@@ -194,7 +209,12 @@ CONTAINS
     REAL(DP), INTENT(OUT) :: LnEquilibriumFugacity(:), MoleFraction(:)
     REAL(DP), INTENT(OUT) :: EOSFugacityPa(:), SpeciesMolM3(:), ComponentMolM3(:)
     INTEGER(I4B), INTENT(OUT) :: ierr
+    TYPE(GasPRParameters), OPTIONAL, INTENT(IN) :: PRData
+    ! The standard standalone call prepares derivatives. Cell assembly
+    ! explicitly opts out for residual-only evaluations.
+    LOGICAL, OPTIONAL, INTENT(IN) :: CachePRDerivatives
 
+    LOGICAL :: cacheMechanical
     INTEGER :: ng,nc,j
     INTEGER(I4B) :: eosError
     REAL(DP) :: MaxLog, WeightSum, Offset, LnPhiWork(SIZE(LnKeqGas))
@@ -206,7 +226,10 @@ CONTAINS
     SpeciesMolM3 = 0.0_DP
     ComponentMolM3 = 0.0_DP
     ierr = PhaseEquilibriumUnsupported
-    IF (Model /= GasEOSIdeal) RETURN
+    IF (Model/=GasEOSIdeal .AND. Model/=GasEOSPengRobinson) RETURN
+    IF (Model==GasEOSPengRobinson) THEN
+      IF (.NOT.PRESENT(PRData)) RETURN
+    END IF
 
     ng = SIZE(LnKeqGas)
     nc = SIZE(PrimaryLnActivity)
@@ -246,16 +269,34 @@ CONTAINS
     WeightSum = SUM(MoleFraction)
     MoleFraction = MoleFraction/WeightSum
     State%LnBubblePressureRatio = MaxLog + LOG(WeightSum)
+    IF (Model==GasEOSPengRobinson) THEN
+      CALL SolvePengRobinsonBubble(LnEquilibriumFugacity,TemperatureK,MolarMassKgMol,PRData,State,MoleFraction,ierr)
+      IF (ierr/=PhaseEquilibriumOK) RETURN
+    END IF
     State%LogPressureGap = LOG(GasPressurePa)-LOG(GasFugacityReferencePa) &
                          - State%LnBubblePressureRatio
 
-    CALL EvaluateGasMixtureEOS(Model,GasPressurePa,TemperatureK,MoleFraction, &
-        MolarMassKgMol,State%Gas,LnPhiWork,EOSFugacityPa,SpeciesMolM3,eosError)
+    IF (Model==GasEOSPengRobinson) THEN
+      cacheMechanical=.TRUE.
+      IF (PRESENT(CachePRDerivatives)) cacheMechanical=CachePRDerivatives
+      IF (cacheMechanical) THEN
+        ALLOCATE(State%PRMechanicalDerivativeState)
+        CALL EvaluatePRMixtureAndPrepare(GasPressurePa,TemperatureK,MoleFraction,MolarMassKgMol,PRData, &
+            State%Gas,LnPhiWork,EOSFugacityPa,SpeciesMolM3,State%PRMechanicalDerivativeState,eosError)
+      ELSE
+        CALL EvaluateGasMixtureEOS(Model,GasPressurePa,TemperatureK,MoleFraction, &
+            MolarMassKgMol,State%Gas,LnPhiWork,EOSFugacityPa,SpeciesMolM3,eosError,PRData=PRData)
+      END IF
+    ELSE
+      CALL EvaluateGasMixtureEOS(Model,GasPressurePa,TemperatureK,MoleFraction, &
+          MolarMassKgMol,State%Gas,LnPhiWork,EOSFugacityPa,SpeciesMolM3,eosError)
+    END IF
     ierr = PhaseEquilibriumEOSFailure
     IF (eosError /= GasEOSOK) RETURN
 
     ComponentMolM3 = MATMUL(TRANSPOSE(GasStoichiometry),SpeciesMolM3)
 
+    State%EOSModel=Model
     State%HasGas = SatGas > 0.0_DP
     IF (SatGas <= State%LogPressureGap) THEN
       State%ActiveConstraint = PhaseConstraintSaturation
@@ -272,7 +313,7 @@ CONTAINS
   PURE SUBROUTINE EvaluatePhaseEquilibriumDifferential(Model, GasPressurePa, TemperatureK, &
       GasStoichiometry, MolarMassKgMol, State, MoleFraction, dGasPressurePa, dTemperatureK, &
       dSatGas, dPrimaryLnActivity, dLnKeqGas, Differential, dLnEquilibriumFugacity, &
-      dMoleFraction, dEOSFugacityPa, dSpeciesMolM3, dComponentMolM3, ierr)
+      dMoleFraction, dEOSFugacityPa, dSpeciesMolM3, dComponentMolM3, ierr, PRData)
 
     ! Directional derivative at the SAME base state returned by a
     ! successful EvaluatePhaseEquilibrium call. The caller supplies
@@ -284,8 +325,10 @@ CONTAINS
     !
     ! Let L_j=ln(f_j^eq/f_ref), B=ln(p_b/f_ref). Then
     !   dL_j = dkeqgas_j + SUM_i(mugas(j,i)*dln(a_i))
-    !   dB   = SUM_j(y_j*dL_j)
-    !   dy_j = y_j*(dL_j-dB)
+    !   dB   = SUM_j(y_j*dL_j)      (ideal only)
+    !   dy_j = y_j*(dL_j-dB)        (ideal only)
+    ! For PR use the implicit derivative of the bubble Newton system
+    ! W+ln(phi(p_b,T,y))=0, as implemented by PRBubbleDifferential.
     !   dG   = d(p_g)/p_g-dB
     ! The MIN residual uses the selected branch; at a tie this is a
     ! generalized derivative, not a unique classical derivative.
@@ -302,6 +345,7 @@ CONTAINS
     REAL(DP), INTENT(OUT) :: dLnEquilibriumFugacity(:), dMoleFraction(:)
     REAL(DP), INTENT(OUT) :: dEOSFugacityPa(:), dSpeciesMolM3(:), dComponentMolM3(:)
     INTEGER(I4B), INTENT(OUT) :: ierr
+    TYPE(GasPRParameters), OPTIONAL, INTENT(IN) :: PRData
 
     INTEGER :: ng,nc
     INTEGER(I4B) :: eosError
@@ -314,7 +358,10 @@ CONTAINS
     dSpeciesMolM3 = 0.0_DP
     dComponentMolM3 = 0.0_DP
     ierr = PhaseEquilibriumUnsupported
-    IF (Model /= GasEOSIdeal) RETURN
+    IF (Model/=GasEOSIdeal .AND. Model/=GasEOSPengRobinson) RETURN
+    IF (Model==GasEOSPengRobinson) THEN
+      IF (.NOT.PRESENT(PRData)) RETURN
+    END IF
 
     ng = SIZE(MoleFraction)
     nc = SIZE(dPrimaryLnActivity)
@@ -326,6 +373,7 @@ CONTAINS
         SIZE(dSpeciesMolM3) /= ng .OR. SIZE(dComponentMolM3) /= nc) RETURN
 
     ierr = PhaseEquilibriumInvalidState
+    IF (State%EOSModel/=Model) RETURN
     IF (State%ActiveConstraint /= PhaseConstraintSaturation .AND. &
         State%ActiveConstraint /= PhaseConstraintPressure) RETURN
     IF (.NOT.ALL(IEEE_IS_FINITE([GasPressurePa,TemperatureK,dGasPressurePa, &
@@ -343,8 +391,14 @@ CONTAINS
         MAXVAL(ABS(GasStoichiometry)) > 1.0E100_DP) RETURN
 
     dLnEquilibriumFugacity = dLnKeqGas + MATMUL(GasStoichiometry,dPrimaryLnActivity)
-    Differential%dLnBubblePressureRatio = DOT_PRODUCT(MoleFraction,dLnEquilibriumFugacity)
-    dMoleFraction = MoleFraction*(dLnEquilibriumFugacity-Differential%dLnBubblePressureRatio)
+    IF (Model==GasEOSPengRobinson) THEN
+      CALL PRBubbleDifferential(MoleFraction,State,dLnEquilibriumFugacity, &
+          dTemperatureK,Differential%dLnBubblePressureRatio,dMoleFraction,ierr)
+      IF (ierr/=PhaseEquilibriumOK) RETURN
+    ELSE
+      Differential%dLnBubblePressureRatio = DOT_PRODUCT(MoleFraction,dLnEquilibriumFugacity)
+      dMoleFraction = MoleFraction*(dLnEquilibriumFugacity-Differential%dLnBubblePressureRatio)
+    END IF
 
     Differential%dLogPressureGap = dGasPressurePa/GasPressurePa - Differential%dLnBubblePressureRatio
     IF (State%ActiveConstraint == PhaseConstraintSaturation) THEN
@@ -353,9 +407,21 @@ CONTAINS
       Differential%dConstraintResidual = Differential%dLogPressureGap
     END IF
 
-    CALL EvaluateGasEOSDirectionalDerivative(Model,GasPressurePa,TemperatureK, &
-        MoleFraction,MolarMassKgMol,dGasPressurePa,dTemperatureK,dMoleFraction, &
-        Differential%Gas,dLnPhiWork,dEOSFugacityPa,dSpeciesMolM3,eosError)
+    IF (Model==GasEOSPengRobinson) THEN
+      IF (ALLOCATED(State%PRMechanicalDerivativeState)) THEN
+        CALL EvaluatePRPreparedDifferential(GasPressurePa,TemperatureK,MoleFraction,MolarMassKgMol, &
+            State%PRMechanicalDerivativeState,dGasPressurePa,dTemperatureK,dMoleFraction, &
+            Differential%Gas,dLnPhiWork,dEOSFugacityPa,dSpeciesMolM3,eosError)
+      ELSE
+        CALL EvaluateGasEOSDirectionalDerivative(Model,GasPressurePa,TemperatureK, &
+            MoleFraction,MolarMassKgMol,dGasPressurePa,dTemperatureK,dMoleFraction, &
+            Differential%Gas,dLnPhiWork,dEOSFugacityPa,dSpeciesMolM3,eosError,PRData=PRData)
+      END IF
+    ELSE
+      CALL EvaluateGasEOSDirectionalDerivative(Model,GasPressurePa,TemperatureK, &
+          MoleFraction,MolarMassKgMol,dGasPressurePa,dTemperatureK,dMoleFraction, &
+          Differential%Gas,dLnPhiWork,dEOSFugacityPa,dSpeciesMolM3,eosError)
+    END IF
     ierr = PhaseEquilibriumEOSFailure
     IF (eosError /= GasEOSOK) RETURN
 
@@ -364,6 +430,259 @@ CONTAINS
 
   END SUBROUTINE EvaluatePhaseEquilibriumDifferential
 
+
+  PURE SUBROUTINE PRBubbleTrial(L,W,T,MW,PR,LogB,Y,LnPhi,PB,Z,ierr)
+    ! W_i is the correction to the log of the ideal partial pressure.
+    ! Thus ln(y_i*PB/P_ref)=L_i+W_i, with no log of a zero trace y_i.
+    ! Normalize by log-sum-exp; the only ill-scaled variable is avoided.
+    REAL(DP), INTENT(IN) :: L(:),W(:),T,MW(:)
+    TYPE(GasPRParameters), INTENT(IN) :: PR
+    REAL(DP), INTENT(OUT) :: LogB,Y(:),LnPhi(:),PB,Z
+    INTEGER(I4B), INTENT(OUT) :: ierr
+    REAL(DP) :: weights(SIZE(L)),maxL,maxW,off,sw,logP,f(SIZE(L)),c(SIZE(L))
+    TYPE(GasMixtureProperties) :: gas
+    INTEGER :: j
+    INTEGER(I4B) :: status
+    ierr=PhaseEquilibriumNumericRange
+    LogB=0.0_DP
+    PB=0.0_DP
+    Z=0.0_DP
+    Y=0.0_DP
+    LnPhi=0.0_DP
+    IF (.NOT.ALL(IEEE_IS_FINITE(W))) RETURN
+    IF (MAXVAL(ABS(W))>1.0E6_DP) RETURN
+    maxL=MAXVAL(L)
+    weights=(L-maxL)+W
+    maxW=MAXVAL(weights)
+    DO j=1,SIZE(L)
+      off=weights(j)-maxW
+      IF (off>=LOG(TINY(1.0_DP))) Y(j)=EXP(off)
+    END DO
+    sw=SUM(Y)
+    Y=Y/sw
+    LogB=maxL+maxW+LOG(sw)
+    logP=LogB+LOG(GasFugacityReferencePa)
+    IF (logP<LOG(GasPRMinimumPressurePa) .OR. logP>LOG(GasPRMaximumPressurePa)) RETURN
+    PB=EXP(logP)
+    ! Avoid one-ulp boundary roundoff after the logarithmic range test.
+    PB=MAX(GasPRMinimumPressurePa,MIN(GasPRMaximumPressurePa,PB))
+    CALL EvaluateGasMixtureEOS(GasEOSPengRobinson,PB,T,Y,MW,gas,LnPhi,f,c,status,PRData=PR)
+    ierr=PhaseEquilibriumEOSFailure
+    IF (status/=GasEOSOK) RETURN
+    Z=gas%CompressibilityFactor
+    ierr=PhaseEquilibriumOK
+  END SUBROUTINE PRBubbleTrial
+
+  PURE SUBROUTINE PRBubbleJacobian(PB,T,Y,MW,PR,JAC,phiT,ierr)
+    REAL(DP), INTENT(IN) :: PB,T,Y(:),MW(:)
+    TYPE(GasPRParameters), INTENT(IN) :: PR
+    REAL(DP), INTENT(OUT) :: JAC(:,:),phiT(:)
+    INTEGER(I4B), INTENT(OUT) :: ierr
+    INTEGER :: k
+    INTEGER(I4B) :: status
+    ! x=L+W denotes log partial pressures. At fixed L, dx=dW.
+    ! J=I+d ln(phi)/dx; the extra column is d ln(phi)/dT at fixed x.
+    ierr=PhaseEquilibriumEOSFailure
+    CALL EvaluatePRLogPartialPressureJacobian(PB,T,Y,MW,PR,JAC,phiT,status)
+    IF (status/=GasEOSOK) RETURN
+    DO k=1,SIZE(Y)
+      JAC(k,k)=JAC(k,k)+1.0_DP
+    END DO
+    ierr=PhaseEquilibriumOK
+  END SUBROUTINE PRBubbleJacobian
+
+  PURE SUBROUTINE SolvePRSmallSystem(JAC,RHS,X,ok)
+    ! Small local gas system, independent of PETSc and the grid solver.
+    ! Scaled partial pivoting; fail on a poorly conditioned pivot rather
+    ! than perturbing the mass-action equations or returning a bad slope.
+    REAL(DP), INTENT(IN) :: JAC(:,:),RHS(:)
+    REAL(DP), INTENT(OUT) :: X(:)
+    LOGICAL, INTENT(OUT) :: ok
+    REAL(DP) :: A(SIZE(RHS),SIZE(RHS)),b(SIZE(RHS)),scale(SIZE(RHS))
+    REAL(DP) :: row(SIZE(RHS)),tmp,mult,r
+    INTEGER :: n,k,i,piv
+    n=SIZE(RHS)
+    X=0.0_DP
+    ok=.FALSE.
+    IF (n<1) RETURN
+    IF (.NOT.ALL(IEEE_IS_FINITE(JAC)) .OR. .NOT.ALL(IEEE_IS_FINITE(RHS))) RETURN
+    A=JAC
+    b=RHS
+    DO i=1,n
+      scale(i)=MAXVAL(ABS(A(i,:)))
+    END DO
+    IF (MINVAL(scale)<=1.0E-14_DP) RETURN
+    DO k=1,n
+      piv=k
+      r=ABS(A(k,k))/scale(k)
+      DO i=k+1,n
+        IF (ABS(A(i,k))/scale(i)>r) THEN
+          r=ABS(A(i,k))/scale(i)
+          piv=i
+        END IF
+      END DO
+      IF (r<=1.0E-12_DP) RETURN
+      IF (piv/=k) THEN
+        row=A(k,:)
+        A(k,:)=A(piv,:)
+        A(piv,:)=row
+        tmp=b(k)
+        b(k)=b(piv)
+        b(piv)=tmp
+        tmp=scale(k)
+        scale(k)=scale(piv)
+        scale(piv)=tmp
+      END IF
+      DO i=k+1,n
+        mult=A(i,k)/A(k,k)
+        A(i,k)=0.0_DP
+        A(i,k+1:n)=A(i,k+1:n)-mult*A(k,k+1:n)
+        b(i)=b(i)-mult*b(k)
+      END DO
+    END DO
+    DO i=n,1,-1
+      X(i)=(b(i)-DOT_PRODUCT(A(i,i+1:n),X(i+1:n)))/A(i,i)
+    END DO
+    ok=ALL(IEEE_IS_FINITE(X))
+  END SUBROUTINE SolvePRSmallSystem
+
+  PURE SUBROUTINE SolvePengRobinsonBubble(L,T,MW,PR,State,Y,ierr)
+    ! Exact (within local tolerance) bubble-point pressure on the
+    ! selected PR single-gas branch. Start from the ideal bubble state,
+    ! then solve W_i+ln(phi_i)=0 at the *bubble* pressure, not the
+    ! mechanical gas pressure. The chosen local root is not a global
+    ! Gibbs stability/flash calculation; no second nonaqueous phase.
+    REAL(DP), INTENT(IN) :: L(:),T,MW(:)
+    TYPE(GasPRParameters), INTENT(IN) :: PR
+    TYPE(PhaseEquilibriumResult), INTENT(INOUT) :: State
+    REAL(DP), INTENT(INOUT) :: Y(:)
+    INTEGER(I4B), INTENT(OUT) :: ierr
+    REAL(DP) :: W(SIZE(L)),Wt(SIZE(L)),lnphi(SIZE(L)),lnt(SIZE(L))
+    REAL(DP) :: yt(SIZE(L)),r(SIZE(L)),rt(SIZE(L)),dw(SIZE(L)),jac(SIZE(L),SIZE(L)),phiT(SIZE(L))
+    REAL(DP) :: f(SIZE(L)),c(SIZE(L)),pb,pbt,z,zt,logB,logBt,norm,normt,alpha
+    TYPE(GasMixtureProperties) :: gas
+    INTEGER :: it,bt
+    INTEGER(I4B) :: status
+    LOGICAL :: ok,accepted
+
+    ! A bubble below the PR numerical pressure envelope is possible
+    ! (e.g. H2 or O2 only, with minute aqueous activity). Use the
+    ! dilute limit only if the EOS itself verifies negligible
+    ! corrections at its minimum supported pressure. Never send a
+    ! water-rich virtual gas at high mechanical P into the stability
+    ! check, and never silently use ideal at high supersaturation.
+    IF (State%LnBubblePressureRatio+LOG(GasFugacityReferencePa)<LOG(GasPRMinimumPressurePa)) THEN
+      CALL EvaluateGasMixtureEOS(GasEOSPengRobinson,GasPRMinimumPressurePa,T,Y,MW,gas, &
+           lnphi,f,c,status,PRData=PR)
+      ierr=PhaseEquilibriumEOSFailure
+      IF (status/=GasEOSOK) RETURN
+      ierr=PhaseEquilibriumNumericRange
+      IF (MAXVAL(ABS(lnphi))>1.0E-10_DP) RETURN
+      State%PRDiluteBubble=.TRUE.
+      State%PRBubbleZ=1.0_DP
+      ierr=PhaseEquilibriumOK
+      RETURN
+    END IF
+
+    W=0.0_DP
+    CALL PRBubbleTrial(L,W,T,MW,PR,logB,Y,lnphi,pb,z,ierr)
+    IF (ierr/=PhaseEquilibriumOK) RETURN
+    r=W+lnphi
+    norm=MAXVAL(ABS(r))
+    DO it=0,40
+      IF (norm<=PRBubbleTolerance) THEN
+        ! Cache the local analytical Jacobian; the full cell Jacobian
+        ! has many activity directions at this same state.
+        CALL PRBubbleJacobian(pb,T,Y,MW,PR,jac,phiT,ierr)
+        IF (ierr/=PhaseEquilibriumOK) RETURN
+        CALL SolvePRSmallSystem(jac,-r,dw,ok)
+        ierr=PhaseEquilibriumLocalSolveFailure
+        IF (.NOT.ok) RETURN
+        State%PRBubbleJacobian=jac
+        State%PRBubbleTemperatureDerivative=phiT
+        State%PRBubblePressurePa=pb
+        State%PRBubbleZ=z
+        State%PRBubbleIterations=it
+        State%PRBubbleResidual=norm
+        State%LnBubblePressureRatio=logB
+        ierr=PhaseEquilibriumOK
+        RETURN
+      END IF
+      IF (it==40) EXIT
+      CALL PRBubbleJacobian(pb,T,Y,MW,PR,jac,phiT,ierr)
+      IF (ierr/=PhaseEquilibriumOK) RETURN
+      CALL SolvePRSmallSystem(jac,-r,dw,ok)
+      ierr=PhaseEquilibriumLocalSolveFailure
+      IF (.NOT.ok) RETURN
+      accepted=.FALSE.
+      alpha=1.0_DP
+      DO bt=0,24
+        Wt=W+alpha*dw
+        CALL PRBubbleTrial(L,Wt,T,MW,PR,logBt,yt,lnt,pbt,zt,status)
+        IF (status==PhaseEquilibriumOK) THEN
+          rt=Wt+lnt
+          normt=MAXVAL(ABS(rt))
+          IF (normt<=PRBubbleTolerance .OR. normt<=(1.0_DP-1.0E-4_DP*alpha)*norm) THEN
+            W=Wt
+            Y=yt
+            lnphi=lnt
+            logB=logBt
+            pb=pbt
+            z=zt
+            r=rt
+            norm=normt
+            accepted=.TRUE.
+            EXIT
+          END IF
+        END IF
+        alpha=0.5_DP*alpha
+      END DO
+      IF (.NOT.accepted) RETURN
+    END DO
+    ierr=PhaseEquilibriumLocalSolveFailure
+  END SUBROUTINE SolvePengRobinsonBubble
+
+  PURE SUBROUTINE PRBubbleDifferential(Y,State,dL,dT,dLogB,dY,ierr)
+    REAL(DP), INTENT(IN) :: Y(:),dL(:),dT
+    TYPE(PhaseEquilibriumResult), INTENT(IN) :: State
+    REAL(DP), INTENT(OUT) :: dLogB,dY(:)
+    INTEGER(I4B), INTENT(OUT) :: ierr
+    REAL(DP) :: dweights(SIZE(Y)),pb,directionScale
+    LOGICAL :: ok
+    ! Bubble equilibrium depends on T and aqueous fugacities, not
+    ! independently on mechanical gas pressure. A dependent equilibrium
+    ! constant's P and T derivatives have already entered dL.
+    dLogB=DOT_PRODUCT(Y,dL)
+    dY=Y*(dL-dLogB)
+    IF (State%PRDiluteBubble) THEN
+      ierr=PhaseEquilibriumOK
+      RETURN
+    END IF
+    ierr=PhaseEquilibriumInvalidState
+    IF (.NOT.ALLOCATED(State%PRBubbleJacobian)) RETURN
+    IF (.NOT.ALLOCATED(State%PRBubbleTemperatureDerivative)) RETURN
+    IF (ANY(SHAPE(State%PRBubbleJacobian)/=[SIZE(Y),SIZE(Y)])) RETURN
+    IF (SIZE(State%PRBubbleTemperatureDerivative)/=SIZE(Y)) RETURN
+    pb=State%PRBubblePressurePa
+    IF (pb<=0.0_DP) RETURN
+    ! Retain the original bubble directional input bounds.
+    ierr=PhaseEquilibriumEOSFailure
+    IF (.NOT.ALL(IEEE_IS_FINITE(dL)) .OR. .NOT.IEEE_IS_FINITE(dT)) RETURN
+    IF (.NOT.IEEE_IS_FINITE(dLogB) .OR. .NOT.ALL(IEEE_IS_FINITE(dY))) RETURN
+    directionScale=MAX(1.0_DP,MAXVAL(ABS(dY)))
+    IF (ABS(SUM(dY/directionScale))>CompositionTolerance) RETURN
+    IF (MAX(ABS(pb*dLogB),ABS(dT),directionScale)>1.0E30_DP) RETURN
+    ! x + ln(phi(x,T)) = L. Differentiate directly in x:
+    ! J*dx = dL - phi_T*dT. No additional EOS evaluation and no
+    ! subtraction of the identity matrix from the cached Jacobian.
+    CALL SolvePRSmallSystem(State%PRBubbleJacobian,dL-dT*State%PRBubbleTemperatureDerivative,dweights,ok)
+    ierr=PhaseEquilibriumLocalSolveFailure
+    IF (.NOT.ok) RETURN
+    dLogB=DOT_PRODUCT(Y,dweights)
+    dY=Y*(dweights-dLogB)
+    IF (.NOT.IEEE_IS_FINITE(dLogB) .OR. .NOT.ALL(IEEE_IS_FINITE(dY))) RETURN
+    ierr=PhaseEquilibriumOK
+  END SUBROUTINE PRBubbleDifferential
 
   PURE SUBROUTINE EvaluateIdealGasActivityJacobian(GasStoichiometry, MoleFraction, &
       SpeciesMolM3, dLnBubble_dLnActivity, GasJacobian, ierr)
