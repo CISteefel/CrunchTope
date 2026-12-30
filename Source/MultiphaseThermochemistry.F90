@@ -68,10 +68,241 @@ MODULE MultiphaseThermochemistry
   REAL(DP), PARAMETER :: Ln10=LOG(10.0_DP), CelsiusOffset=273.15_DP
 
   PUBLIC :: EvaluateEquilibriumConstants, EvaluateDebyeHuckelParameters
+  PUBLIC :: EvaluateIAPWS95WaterGas
   PUBLIC :: SelectActivityModel, EvaluateLogActivities
   PUBLIC :: EvaluateAqueousSpeciation, EvaluateSpeciationDifferential
 
 CONTAINS
+
+  ! Full IAPWS-95 residual Helmholtz equation (R6-95(2018), eq. 6,
+  ! Table 2). Coefficients from the publication; original implementation.
+  ! https://iapws.org/technical-guidance/release/IAPWS-95
+  ! Evaluate ONLY the pure-liquid reference fugacity. The gas EOS, actual
+  ! aqueous activity, bulk liquid density and caloric model are separate.
+  ! No pressure interpolation, no Poynting factor added a second time.
+  PURE SUBROUTINE EvaluateIAPWS95WaterGas(T,P,LnGasK,dLnGasKdT,dLnGasKdP,ierr)
+    REAL(DP), INTENT(IN) :: T,P
+    REAL(DP), INTENT(OUT) :: LnGasK,dLnGasKdT,dLnGasKdP
+    INTEGER(I4B), INTENT(OUT) :: ierr
+    REAL(DP), PARAMETER :: tc=647.096_DP,rhoc=322.0_DP,rs=461.51805_DP,p0=1.0E5_DP
+    REAL(DP), PARAMETER :: tmin=273.15_DP,tmax=573.15_DP,pmax=1.0E8_DP
+    REAL(DP), PARAMETER :: satA(6)=[1.99274064_DP,1.09965342_DP,-0.510839303_DP, &
+        -1.75493479_DP,-45.5170352_DP,-674694.45_DP]
+    REAL(DP), PARAMETER :: satB(6)=[1.0_DP/3,2.0_DP/3,5.0_DP/3,16.0_DP/3,43.0_DP/3,110.0_DP/3]
+    REAL(DP) :: tau,q,rSat,lo,hi,r,rnew,pr,dpdr,ar,ad,at,pTol
+    REAL(DP) :: coef(54)
+    INTEGER :: iter
+    LnGasK=0.0_DP
+    dLnGasKdT=0.0_DP
+    dLnGasKdP=0.0_DP
+    ierr=ThermochemistryInvalidState
+    IF (.NOT.ALL(IEEE_IS_FINITE([T,P]))) RETURN
+    IF (T<tmin .OR. T>tmax .OR. P<=0.0_DP .OR. P>pmax) RETURN
+
+    ! The supplemental saturated-liquid density is only an initial guess
+    ! and a high-density branch selector. It is NOT the pressure EOS.
+    tau=tc/T
+    q=1.0_DP-T/tc
+    rSat=rhoc*(1.0_DP+SUM(satA*q**satB))
+    CALL IAPWS95LiquidResidual(T,tau,rSat,coef,.TRUE.,pr,dpdr,ar,ad,at)
+    lo=0.98_DP*rSat
+    hi=1400.0_DP
+    ! The lower bracket allows a limited locally stable metastable liquid
+    ! below pure-water saturation (salinity, capillarity, Newton trials).
+    ! Do not jump to the low-density gas root or silently clamp P/T.
+    CALL IAPWS95LiquidResidual(T,tau,lo,coef,.FALSE.,pr,dpdr,ar,ad,at)
+    IF (pr>P .OR. dpdr<=0.0_DP) RETURN
+    CALL IAPWS95LiquidResidual(T,tau,hi,coef,.FALSE.,pr,dpdr,ar,ad,at)
+    IF (pr<P .OR. dpdr<=0.0_DP) RETURN
+
+    r=rSat
+    pTol=MAX(1.0E-3_DP,1.0E-10_DP*P)
+    ierr=ThermochemistryNumericRange
+    DO iter=1,40
+      CALL IAPWS95LiquidResidual(T,tau,r,coef,.FALSE.,pr,dpdr,ar,ad,at)
+      IF (.NOT.ALL(IEEE_IS_FINITE([pr,dpdr,ar,ad,at]))) RETURN
+      IF (dpdr<=0.0_DP) RETURN
+      IF (ABS(pr-P)<=pTol) THEN
+        ! Signed natural-log gas constant: +ln(f_pure/1 bar), not the
+        ! raw database dissolution log10 K = -ln(f_pure/1 bar)/ln(10).
+        LnGasK=LOG(r*rs*T/p0)+ar+ad
+        ! Exact isobaric/isothermal partials of the same EOS fugacity.
+        dLnGasKdT=-(ad+at)/T
+        dLnGasKdP=1.0_DP/(r*rs*T)
+        IF (.NOT.ALL(IEEE_IS_FINITE([LnGasK,dLnGasKdT,dLnGasKdP]))) RETURN
+        ierr=ThermochemistryOK
+        RETURN
+      END IF
+      IF (pr<P) THEN
+        lo=r
+      ELSE
+        hi=r
+      END IF
+      rnew=r-(pr-P)/dpdr
+      IF (rnew<=lo .OR. rnew>=hi) rnew=0.5_DP*(lo+hi)
+      r=rnew
+    END DO
+  END SUBROUTINE EvaluateIAPWS95WaterGas
+
+  PURE SUBROUTINE IAPWS95LiquidResidual(T,tau,r,coef,prepare,p,dpdr,ar,ad,at)
+    ! ad=d(alpha_r)/dln(delta), at=d(alpha_r)/dln(tau).
+    ! aal=d(ad)/dln(delta), hence dp/drho=Rs*T*(1+ad+aal).
+    ! Temperature factors are evaluated once per liquid-density solve.
+    REAL(DP), INTENT(IN) :: T,tau,r
+    LOGICAL, INTENT(IN) :: prepare
+    REAL(DP), INTENT(INOUT) :: coef(54)
+    REAL(DP), INTENT(OUT) :: p,dpdr,ar,ad,at
+    REAL(DP), PARAMETER :: rhoc=322.0_DP,rs=461.51805_DP
+    REAL(DP) :: delta,powd(0:15),expd(0:6),u,ld,ldd,lt,dc,aal
+    REAL(DP) :: x,z,theta,theta1,theta2,bigD,d1,d2,betaPower,betaRatio,term
+    INTEGER :: j,k
+    REAL(DP), PARAMETER :: n(51) = [ &
+      1.2533547935523000e-02_DP, 7.8957634722828001e+00_DP, -8.7803203303560995e+00_DP, &
+      3.1802509345418001e-01_DP, -2.6145533859358000e-01_DP, -7.8199751687981003e-03_DP, &
+      8.8089493102134001e-03_DP, -6.6856572307965001e-01_DP, 2.0433810950965001e-01_DP, &
+      -6.6212605039686994e-05_DP, -1.9232721156002000e-01_DP, -2.5709043003437998e-01_DP, &
+      1.6074868486251001e-01_DP, -4.0092828925806998e-02_DP, 3.9343422603254002e-07_DP, &
+      -7.5941377088144000e-06_DP, 5.6250979351888004e-04_DP, -1.5608652257134999e-05_DP, &
+      1.1537996422951000e-09_DP, 3.6582165144204001e-07_DP, -1.3251180074668000e-12_DP, &
+      -6.2639586912453999e-10_DP, -1.0793600908932000e-01_DP, 1.7611491008751999e-02_DP, &
+      2.2132295167546001e-01_DP, -4.0247669763527999e-01_DP, 5.8083399985758999e-01_DP, &
+      4.9969146990805997e-03_DP, -3.1358700712549002e-02_DP, -7.4315929710341000e-01_DP, &
+      4.7807329915480001e-01_DP, 2.0527940895948001e-02_DP, -1.3636435110343001e-01_DP, &
+      1.4180634400617001e-02_DP, 8.3326504880713009e-03_DP, -2.9052336009585001e-02_DP, &
+      3.8615085574206003e-02_DP, -2.0393486513703998e-02_DP, -1.6554050063734001e-03_DP, &
+      1.9955571979541000e-03_DP, 1.5870308324157000e-04_DP, -1.6388568342530000e-05_DP, &
+      4.3613615723810999e-02_DP, 3.4994005463765000e-02_DP, -7.6788197844621001e-02_DP, &
+      2.2446277332006000e-02_DP, -6.2689710414685001e-05_DP, -5.5711118565644997e-10_DP, &
+      -1.9905718354408000e-01_DP, 3.1777497330738003e-01_DP, -1.1841182425981001e-01_DP ]
+    INTEGER, PARAMETER :: id(51) = [ &
+      1, 1, 1, 2, 2, 3, 4, 1, 1, 1, 2, 2, 3, 4, 4, &
+      5, 7, 9, 10, 11, 13, 15, 1, 2, 2, 2, 3, 4, 4, 4, &
+      5, 6, 6, 7, 9, 9, 9, 9, 9, 10, 10, 12, 3, 4, 4, &
+      5, 14, 3, 6, 6, 6 ]
+    REAL(DP), PARAMETER :: exponentT(51) = [ &
+      -5.0000000000000000e-01_DP, 8.7500000000000000e-01_DP, 1.0000000000000000e+00_DP, &
+      5.0000000000000000e-01_DP, 7.5000000000000000e-01_DP, 3.7500000000000000e-01_DP, &
+      1.0000000000000000e+00_DP, 4.0000000000000000e+00_DP, 6.0000000000000000e+00_DP, &
+      1.2000000000000000e+01_DP, 1.0000000000000000e+00_DP, 5.0000000000000000e+00_DP, &
+      4.0000000000000000e+00_DP, 2.0000000000000000e+00_DP, 1.3000000000000000e+01_DP, &
+      9.0000000000000000e+00_DP, 3.0000000000000000e+00_DP, 4.0000000000000000e+00_DP, &
+      1.1000000000000000e+01_DP, 4.0000000000000000e+00_DP, 1.3000000000000000e+01_DP, &
+      1.0000000000000000e+00_DP, 7.0000000000000000e+00_DP, 1.0000000000000000e+00_DP, &
+      9.0000000000000000e+00_DP, 1.0000000000000000e+01_DP, 1.0000000000000000e+01_DP, &
+      3.0000000000000000e+00_DP, 7.0000000000000000e+00_DP, 1.0000000000000000e+01_DP, &
+      1.0000000000000000e+01_DP, 6.0000000000000000e+00_DP, 1.0000000000000000e+01_DP, &
+      1.0000000000000000e+01_DP, 1.0000000000000000e+00_DP, 2.0000000000000000e+00_DP, &
+      3.0000000000000000e+00_DP, 4.0000000000000000e+00_DP, 8.0000000000000000e+00_DP, &
+      6.0000000000000000e+00_DP, 9.0000000000000000e+00_DP, 8.0000000000000000e+00_DP, &
+      1.6000000000000000e+01_DP, 2.2000000000000000e+01_DP, 2.3000000000000000e+01_DP, &
+      2.3000000000000000e+01_DP, 1.0000000000000000e+01_DP, 5.0000000000000000e+01_DP, &
+      4.4000000000000000e+01_DP, 4.6000000000000000e+01_DP, 5.0000000000000000e+01_DP ]
+    INTEGER, PARAMETER :: ic(51) = [ &
+      0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, &
+      1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, &
+      2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, &
+      3, 4, 6, 6, 6, 6 ]
+    REAL(DP), PARAMETER :: gn(3) = [ &
+      -3.1306260323435001e+01_DP, 3.1546140237781000e+01_DP, -2.5213154341694999e+03_DP ]
+    INTEGER, PARAMETER :: gd(3) = [ &
+      3, 3, 3 ]
+    REAL(DP), PARAMETER :: gt(3) = [ &
+      0.0000000000000000e+00_DP, 1.0000000000000000e+00_DP, 4.0000000000000000e+00_DP ]
+    REAL(DP), PARAMETER :: ga(3) = [ &
+      2.0000000000000000e+01_DP, 2.0000000000000000e+01_DP, 2.0000000000000000e+01_DP ]
+    REAL(DP), PARAMETER :: gb(3) = [ &
+      1.5000000000000000e+02_DP, 1.5000000000000000e+02_DP, 2.5000000000000000e+02_DP ]
+    REAL(DP), PARAMETER :: gg(3) = [ &
+      1.2100000000000000e+00_DP, 1.2100000000000000e+00_DP, 1.2500000000000000e+00_DP ]
+    REAL(DP), PARAMETER :: ge(3) = [ &
+      1.0000000000000000e+00_DP, 1.0000000000000000e+00_DP, 1.0000000000000000e+00_DP ]
+    REAL(DP), PARAMETER :: cn(2) = [ &
+      -1.4874640856724000e-01_DP, 3.1806110878443999e-01_DP ]
+    REAL(DP), PARAMETER :: ca(2) = [ &
+      3.5000000000000000e+00_DP, 3.5000000000000000e+00_DP ]
+    REAL(DP), PARAMETER :: cb(2) = [ &
+      8.4999999999999998e-01_DP, 9.4999999999999996e-01_DP ]
+    REAL(DP), PARAMETER :: cBcoef(2) = [ &
+      2.0000000000000001e-01_DP, 2.0000000000000001e-01_DP ]
+    REAL(DP), PARAMETER :: cCcoef(2) = [ &
+      2.8000000000000000e+01_DP, 3.2000000000000000e+01_DP ]
+    REAL(DP), PARAMETER :: cDcoef(2) = [ &
+      7.0000000000000000e+02_DP, 8.0000000000000000e+02_DP ]
+    REAL(DP), PARAMETER :: cAcoef(2) = [ &
+      3.2000000000000001e-01_DP, 3.2000000000000001e-01_DP ]
+    REAL(DP), PARAMETER :: cbeta(2) = [ &
+      2.9999999999999999e-01_DP, 2.9999999999999999e-01_DP ]
+
+    IF (prepare) THEN
+      DO j=1,51
+        coef(j)=n(j)*tau**exponentT(j)
+      END DO
+      DO j=1,3
+        coef(51+j)=gn(j)*tau**gt(j)*EXP(-gb(j)*(tau-gg(j))**2)
+      END DO
+    END IF
+    delta=r/rhoc
+    powd(0)=1.0_DP
+    DO j=1,15
+      powd(j)=powd(j-1)*delta
+    END DO
+    expd(0)=1.0_DP
+    DO j=1,6
+      expd(j)=EXP(-powd(j))
+    END DO
+    ar=0.0_DP
+    ad=0.0_DP
+    at=0.0_DP
+    aal=0.0_DP
+    DO j=1,51
+      k=ic(j)
+      dc=REAL(k,DP)*powd(k)
+      u=coef(j)*powd(id(j))*expd(k)
+      ld=REAL(id(j),DP)-dc
+      ldd=-REAL(k,DP)*dc
+      ar=ar+u
+      ad=ad+u*ld
+      at=at+u*exponentT(j)
+      aal=aal+u*(ld**2+ldd)
+    END DO
+    DO j=1,3
+      u=coef(51+j)*powd(gd(j))*EXP(-ga(j)*(delta-ge(j))**2)
+      ld=REAL(gd(j),DP)-2.0_DP*ga(j)*delta*(delta-ge(j))
+      ldd=-2.0_DP*ga(j)*delta*(2.0_DP*delta-ge(j))
+      lt=gt(j)-2.0_DP*gb(j)*tau*(tau-gg(j))
+      ar=ar+u
+      ad=ad+u*ld
+      at=at+u*lt
+      aal=aal+u*(ld**2+ldd)
+    END DO
+    ! Nonanalytic critical terms. This evaluator never approaches delta=1
+    ! or the critical point: valid high-density liquid branch only.
+    x=delta-1.0_DP
+    z=x*x
+    DO j=1,2
+      betaPower=0.5_DP/cbeta(j)
+      theta=1.0_DP-tau+cAcoef(j)*z**betaPower
+      theta1=2.0_DP*cAcoef(j)*betaPower*x*z**(betaPower-1.0_DP)
+      theta2=2.0_DP*cAcoef(j)*betaPower*(2.0_DP*betaPower-1.0_DP)*z**(betaPower-1.0_DP)
+      bigD=theta**2+cBcoef(j)*z**ca(j)
+      d1=2.0_DP*theta*theta1+2.0_DP*cBcoef(j)*ca(j)*x*z**(ca(j)-1.0_DP)
+      d2=2.0_DP*(theta1**2+theta*theta2)+ &
+          2.0_DP*cBcoef(j)*ca(j)*(2.0_DP*ca(j)-1.0_DP)*z**(ca(j)-1.0_DP)
+      u=cn(j)*delta*bigD**cb(j)*EXP(-cCcoef(j)*z-cDcoef(j)*(tau-1.0_DP)**2)
+      betaRatio=d1/bigD
+      term=cb(j)*betaRatio-2.0_DP*cCcoef(j)*x
+      ld=1.0_DP+delta*term
+      ldd=delta*term+delta**2*(cb(j)*(d2/bigD-betaRatio**2)-2.0_DP*cCcoef(j))
+      lt=tau*(-2.0_DP*cb(j)*theta/bigD-2.0_DP*cDcoef(j)*(tau-1.0_DP))
+      ar=ar+u
+      ad=ad+u*ld
+      at=at+u*lt
+      aal=aal+u*(ld**2+ldd)
+    END DO
+    p=r*rs*T*(1.0_DP+ad)
+    dpdr=rs*T*(1.0_DP+ad+aal)
+  END SUBROUTINE IAPWS95LiquidResidual
+
 
   PURE SUBROUTINE EvaluateEquilibriumConstants(TemperatureK,UseTemperatureFit, &
        DatabaseLog10K,Fit,SignConvention,LnK,dLnKdT,ierr)

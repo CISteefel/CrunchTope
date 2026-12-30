@@ -92,6 +92,8 @@ MODULE InitializeMultiphaseMaterials
     REAL(DP) :: MolarMassGramMol=0.0_DP
     REAL(DP) :: ViscosityRefPaS=0.0_DP,ViscosityExponent=0.0_DP
     REAL(DP) :: EnthalpyRefJMol=0.0_DP,CpJMolK=0.0_DP,ConductivityWmK=0.0_DP
+    ! Optional in the H2O(g) &gas_reference record only.
+    LOGICAL :: UseIAPWS95=.FALSE.
   END TYPE
 
   TYPE, PUBLIC :: MultiphaseMaterialSpec
@@ -222,6 +224,7 @@ CONTAINS
     IF (.NOT.IEEE_IS_FINITE(gasReferenceTemperatureK)) RETURN
     IF (gasReferenceTemperatureK<=0.0_DP) RETURN
     sharedBasis=basis
+    sharedBasis%IAPWSWaterGas=0
     sharedBasis%LiquidFlow=liquidFlow
     sharedBasis%LiquidThermal=liquidThermal
     sharedBasis%GasReferenceTemperature=gasReferenceTemperatureK
@@ -268,6 +271,14 @@ CONTAINS
              p%EnthalpyRefJMol,p%CpJMolK,p%ConductivityWmK]))>1.0E20_DP) RETURN
         IF (p%MolarMassGramMol<1.0E-17_DP .OR. p%ViscosityRefPaS<1.0E-20_DP .OR. &
             p%CpJMolK<=GasConstantSI .OR. p%ConductivityWmK<1.0E-20_DP) RETURN
+        IF (p%UseIAPWS95) THEN
+          diagnostic%FailedStage='IAPWS95 option requires H2O(g) = H2O(l)'
+          IF (TRIM(gasNames(i))/='H2O(g)' .OR. sharedBasis%IAPWSWaterGas/=0) RETURN
+          IF (basis%GasStoich(i,basis%WaterIndex)/=1.0_DP) RETURN
+          IF (ANY(basis%GasStoich(i,:basis%WaterIndex-1)/=0.0_DP)) RETURN
+          IF (ANY(basis%GasStoich(i,basis%WaterIndex+1:)/=0.0_DP)) RETURN
+          sharedBasis%IAPWSWaterGas=i
+        END IF
         sharedBasis%GasMW(i)=1.0E-3_DP*p%MolarMassGramMol
         sharedBasis%GasViscosityRef(i)=p%ViscosityRefPaS
         sharedBasis%GasViscosityExponent(i)=p%ViscosityExponent

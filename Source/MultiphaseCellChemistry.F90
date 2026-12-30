@@ -97,6 +97,8 @@ MODULE MultiphaseCellChemistry
 
   TYPE, PUBLIC :: CellChemistryData
     INTEGER(I4B) :: WaterIndex=0,ActivityModel=ActivityUnity
+    ! Exact gas row for H2O(g), zero keeps the legacy database active.
+    INTEGER(I4B) :: IAPWSWaterGas=0
     LOGICAL :: UseEquilibriumFit=.FALSE.,UseDHFit=.FALSE.
     REAL(DP) :: DHConstant(3)=0.0_DP,DHFit(3,5)=0.0_DP
     ! For a genuinely all-neutral species set, retain log-I row and
@@ -141,6 +143,7 @@ MODULE MultiphaseCellChemistry
     TYPE(ChemicalClosureState) :: Closure
     REAL(DP) :: CapillaryPressurePa=0.0_DP,SaltMolality=0.0_DP,EnergyDensity=0.0_DP
     REAL(DP), ALLOCATABLE :: LnAqK(:),dLnAqKdT(:),LnGasK(:),dLnGasKdT(:)
+    REAL(DP) :: dLnWaterGasKdP=0.0_DP
     REAL(DP), ALLOCATABLE :: LnPrimaryActivity(:),LnGamma(:),LnSpecies(:),SpeciesMolality(:)
     REAL(DP), ALLOCATABLE :: ComponentMolality(:),LnEquilibriumFugacity(:),EOSFugacityPa(:),GasSpeciesMolM3(:)
     REAL(DP), ALLOCATABLE :: MobileInventory(:)
@@ -277,6 +280,13 @@ CONTAINS
     n=nc+ns
     iw=A%WaterIndex
     IF (nc<1 .OR. ng<1 .OR. iw<1 .OR. iw>nc .OR. SIZE(A%GasStoich,2)/=nc) RETURN
+    IF (A%IAPWSWaterGas<0 .OR. A%IAPWSWaterGas>ng) RETURN
+    IF (A%IAPWSWaterGas>0) THEN
+      ! The only supported override is H2O(g) = H2O(l).
+      IF (A%GasStoich(A%IAPWSWaterGas,iw)/=1.0_DP) RETURN
+      IF (ANY(A%GasStoich(A%IAPWSWaterGas,:iw-1)/=0.0_DP)) RETURN
+      IF (ANY(A%GasStoich(A%IAPWSWaterGas,iw+1:)/=0.0_DP)) RETURN
+    END IF
     IF (.NOT.ALLOCATED(A%AqLog10K) .OR. .NOT.ALLOCATED(A%GasLog10K) .OR. &
         .NOT.ALLOCATED(A%AqFit) .OR. .NOT.ALLOCATED(A%GasFit)) RETURN
     IF (SIZE(A%AqLog10K)/=ns .OR. SIZE(A%GasLog10K)/=ng .OR. &
@@ -339,7 +349,7 @@ CONTAINS
     TYPE(PhaseThermalProperties) :: UnusedGasThermal
     TYPE(RockThermalProperties) :: UnusedRockThermal
     REAL(DP), ALLOCATABLE :: dGdI(:),dGdT(:),gasMu(:),gasMuT(:),dPrim(:),diffMol(:)
-    REAL(DP), ALLOCATABLE :: dlf(:),df(:),dgasMol(:),zero(:),dummyTotal(:)
+    REAL(DP), ALLOCATABLE :: dlf(:),df(:),dgasMol(:),zero(:),dummyTotal(:),dGasK(:)
     ierr=CellChemistryInvalidInput
     localOnly=.FALSE.
     IF (PRESENT(ChemistryOnly)) localOnly=ChemistryOnly
@@ -356,6 +366,7 @@ CONTAINS
     C%Ready=.FALSE.
     C%ChemicalReady=.FALSE.
     C%KernelError=0
+    C%dLnWaterGasKdP=0.0_DP
     C%FailedKernel='material data or Newton layout'
     IF (.NOT.ValidData(A,localOnly)) RETURN
     nc=SIZE(A%AqStoich,2)
@@ -413,6 +424,10 @@ CONTAINS
     IF (.NOT.localOnly) THEN
       ALLOCATE(gasMu(ng),gasMuT(ng),diffMol(nc),dlf(ng),df(ng),dgasMol(ng),zero(nc),dummyTotal(nc),STAT=allocError)
       IF (allocError/=0) RETURN
+      IF (derivatives .AND. A%IAPWSWaterGas>0) THEN
+        ALLOCATE(dGasK(ng),STAT=allocError)
+        IF (allocError/=0) RETURN
+      END IF
       IF (.NOT.retain) THEN
         ALLOCATE(C%EOSFugacityPa(ng),C%GasSpeciesMolM3(ng),C%MobileInventory(nc),C%EnergyDirection(ndir), &
           C%Flow%LiquidComponent(nc),C%Flow%GasComponent(nc),C%Flow%LiquidDiffusionCoordinate(nc), &
@@ -431,6 +446,21 @@ CONTAINS
     CALL EvaluateEquilibriumConstants(T,A%UseEquilibriumFit,A%GasLog10K,A%GasFit, &
         EquilibriumAqueousGasSurface,C%LnGasK,C%dLnGasKdT,C%KernelError)
     IF (C%KernelError/=ThermochemistryOK) RETURN
+    IF (A%IAPWSWaterGas>0) THEN
+      ! Override the signed gas constant only; ln(a_w) enters separately
+      ! through gas stoichiometry. Pw, NOT the candidate gas pressure, is
+      ! the thermodynamic pressure of the liquid reference.
+      C%FailedKernel='IAPWS95 water vapor equilibrium'
+      IF (localOnly) THEN
+        ! Early chemistry-only initialization uses a placeholder pressure.
+        ! Its basis must not activate a physical pressure-dependent law.
+        C%KernelError=ThermochemistryInvalidState
+        RETURN
+      END IF
+      j=A%IAPWSWaterGas
+      CALL EvaluateIAPWS95WaterGas(T,Pw,C%LnGasK(j),C%dLnGasKdT(j),C%dLnWaterGasKdP,C%KernelError)
+      IF (C%KernelError/=ThermochemistryOK) RETURN
+    END IF
     C%FailedKernel='Debye-Huckel parameters'
     CALL EvaluateDebyeHuckelParameters(T,A%UseDHFit,A%DHConstant,A%DHFit,dh,ddh,C%KernelError)
     IF (C%KernelError/=ThermochemistryOK) RETURN
@@ -619,7 +649,8 @@ CONTAINS
       C%FailedKernel='aqueous species directional derivatives'
       ! Current K(T), gamma(lnI,T), and independent ln(a_w) imply
       ! exact basis-vector directions at fixed T, I and water activity.
-      ! Revisit these shortcuts when adding pressure-dependent K or
+      ! H2O(g) pressure dependence does not alter aqueous speciation.
+      ! Revisit only when adding aqueous pressure-dependent constants or
       ! explicit composition-dependent activity coefficients.
       IF (structured .AND. (j==iw .OR. j==is)) THEN
         C%dLnPrimaryActivity(:,j)=0.0_DP
@@ -683,9 +714,17 @@ CONTAINS
           D%dGas%Fluid=PhaseFlowDifferential()
         ELSE
           C%FailedKernel='gas phase derivatives'
-          CALL EvaluatePhaseEquilibriumDifferential(GasEOSIdeal,Pg,T,A%GasStoich,A%GasMW,C%Phase, &
-              C%Flow%GasMoleFraction,dPg,dT,dSg,C%dLnPrimaryActivity(:,j),C%dLnGasKdT*dT,PhaseD,dlf, &
-              D%dGasMoleFraction,df,dgasMol,D%dGasComponent,C%KernelError)
+          IF (A%IAPWSWaterGas>0) THEN
+            dGasK=C%dLnGasKdT*dT
+            dGasK(A%IAPWSWaterGas)=dGasK(A%IAPWSWaterGas)+C%dLnWaterGasKdP*dPw
+            CALL EvaluatePhaseEquilibriumDifferential(GasEOSIdeal,Pg,T,A%GasStoich,A%GasMW,C%Phase, &
+                C%Flow%GasMoleFraction,dPg,dT,dSg,C%dLnPrimaryActivity(:,j),dGasK,PhaseD,dlf, &
+                D%dGasMoleFraction,df,dgasMol,D%dGasComponent,C%KernelError)
+          ELSE
+            CALL EvaluatePhaseEquilibriumDifferential(GasEOSIdeal,Pg,T,A%GasStoich,A%GasMW,C%Phase, &
+                C%Flow%GasMoleFraction,dPg,dT,dSg,C%dLnPrimaryActivity(:,j),C%dLnGasKdT*dT,PhaseD,dlf, &
+                D%dGasMoleFraction,df,dgasMol,D%dGasComponent,C%KernelError)
+          END IF
           IF (C%KernelError/=PhaseEquilibriumOK) RETURN
           D%dPhaseResidual=PhaseD%dConstraintResidual
           D%dGasMolarDensity=PhaseD%Gas%dMolarDensity

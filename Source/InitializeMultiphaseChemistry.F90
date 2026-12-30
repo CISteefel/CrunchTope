@@ -513,20 +513,26 @@ CONTAINS
     diagnostic%LogPressureGap=c%Phase%LogPressureGap
     ierr=InitChemistryPhaseMismatch
     IF (seed%PressureFromBubble) THEN
-      ! Ideal-gas mass action at fixed T & chemistry is independent of
-      ! mechanical pressure in current property model. Re-evaluate all
-      ! storage and derivatives at the inferred absolute liquid pressure.
-      lnBubble=LOG(GasFugacityReferencePa)+c%Phase%LnBubblePressureRatio
-      IF (lnBubble>=LOG(HUGE(1.0_DP)) .OR. lnBubble<=LOG(TINY(1.0_DP))) RETURN
-      v(iw)=EXP(lnBubble)-c%CapillaryPressurePa
-      IF (v(iw)<=0.0_DP) RETURN
-      CALL EvaluateCellChemistry(a,v,c,status)
-      IF (status/=CellChemistryOK) THEN
-        diagnostic%FailedStage=c%FailedKernel
-        diagnostic%KernelError=c%KernelError
-        ierr=InitChemistryKernelFailure
-        RETURN
-      END IF
+      ! The original ideal-gas database path is a single evaluation.
+      ! With the water-vapor override, the bubble pressure depends on Pw.
+      ! Iterate Pw=Pbubble(Pw)-Pc at fixed T/chemistry/Sg; evaluate the
+      ! full constitutive state and require the same phase tolerance.
+      ! This is a contraction in the supported liquid range. Reject
+      ! nonconvergence or invalid trial pressures, never silently clip.
+      DO i=1,MERGE(40,1,a%IAPWSWaterGas>0)
+        lnBubble=LOG(GasFugacityReferencePa)+c%Phase%LnBubblePressureRatio
+        IF (lnBubble>=LOG(HUGE(1.0_DP)) .OR. lnBubble<=LOG(TINY(1.0_DP))) RETURN
+        v(iw)=EXP(lnBubble)-c%CapillaryPressurePa
+        IF (v(iw)<=0.0_DP) RETURN
+        CALL EvaluateCellChemistry(a,v,c,status)
+        IF (status/=CellChemistryOK) THEN
+          diagnostic%FailedStage=c%FailedKernel
+          diagnostic%KernelError=c%KernelError
+          ierr=InitChemistryKernelFailure
+          RETURN
+        END IF
+        IF (ABS(c%Phase%LogPressureGap)<=options%PhaseTolerance) EXIT
+      END DO
       CALL InitialSystem(a,seed,c,cols,r,jr,status)
       IF (status/=InitChemistryOK) THEN
         ierr=status

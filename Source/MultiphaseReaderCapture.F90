@@ -44,7 +44,7 @@ MODULE MultiphaseReaderCapture
   USE crunchtype, ONLY: DP,I4B
   USE MultiphaseLegacyInput, ONLY: LegacyConditionTable,LegacyInputDiagnostic, &
        CaptureParsedLegacyConditions,LegacyInputOK,LegacyInputInvalid,LegacyInputAllocation, &
-       LegacyActivity,LegacyFreeSpecies,ImportLegacyThermochemistry,ImportLegacyMineralEquilibria, &
+       LegacyActivity,LegacyFreeSpecies,LegacyGas,ImportLegacyThermochemistry,ImportLegacyMineralEquilibria, &
        LegacyMineralEquilibria,BuildLegacyConditionSeed
   USE MultiphaseCellChemistry, ONLY: CellChemistryData,CellChemistryResult,EvaluateCellChemistry,CellChemistryOK
   USE PhaseEquilibrium, ONLY: GasFugacityReferencePa
@@ -951,6 +951,14 @@ CONTAINS
         RETURN
       END IF
       work%Reference=materials(1)
+      IF (work%Reference%IAPWSWaterGas>0) THEN
+        ! The earlier condition solve precedes knowledge of local Pw.
+        ! Water constrained by a gas fugacity would require re-solving
+        ! that condition at physical pressure. Refuse that combination.
+        diagnostic%FailedStage='IAPWS95: H2O(g)-constrained CONDITION not supported'
+        IF (ANY(s%Conditions%Kind==LegacyGas .AND. s%Conditions%Phase=='H2O(g)')) RETURN
+        WRITE(*,*) 'MULTIPHASE IAPWS95 PRESSURE-DEPENDENT WATER VAPOR ENABLED'
+      END IF
       ALLOCATE(work%Seed(nco),STAT=ios)
       IF (ios/=0) THEN
         ierr=LegacyInputAllocation
