@@ -43,95 +43,34 @@
 !!!      ****************************************
 
 
-SUBROUTINE read_logical(nout,lchar,parchar,parfind, parlogic)
-USE crunchtype
-USE params
-USE strings
-USE StringUtilities, ONLY: convan
+SUBROUTINE read_logical(nout,lchar,parchar,parfind,parlogic)
+  USE crunchtype, ONLY: I4B,LGT
+  USE params, ONLY: mls
+  IMPLICIT NONE
 
-IMPLICIT NONE
+  INTEGER(I4B), INTENT(IN) :: nout
+  INTEGER(I4B), INTENT(OUT) :: lchar
+  CHARACTER(LEN=mls), INTENT(IN) :: parchar
+  CHARACTER(LEN=mls), INTENT(IN OUT) :: parfind
+  LOGICAL(LGT), INTENT(IN OUT) :: parlogic
 
-!  External variables and arrays
+  CHARACTER(LEN=mls) :: section,token,record
+  INTEGER(I4B) :: lineno
 
-INTEGER(I4B), INTENT(IN)                                        :: nout
-INTEGER(I4B), INTENT(OUT)                                       :: lchar
+  ! Keep the original five-argument interface. The caller supplies the
+  ! current block's scratch unit, not the complete input file.
+  section = 'current input block'
+  CALL LegacyFindScalarInput(nout,parchar,section,parfind,lchar,token,lineno,record)
+  IF (lchar == 0) RETURN
 
-CHARACTER (LEN=mls), INTENT(IN)                                 :: parchar
-CHARACTER (LEN=mls), INTENT(IN OUT)                             :: parfind
-LOGICAL(LGT), INTENT(IN OUT)                                    :: parlogic
-
-!  Internal variables and arrays
-
-INTEGER(I4B)                                                    :: id
-INTEGER(I4B)                                                    :: iff
-INTEGER(I4B)                                                    :: ids
-INTEGER(I4B)                                                    :: ls
-INTEGER(I4B)                                                    :: lzs
-INTEGER(I4B)                                                    :: iflaglogic
-
-CHARACTER (LEN=mls)                                             :: LowerCase
-CHARACTER (LEN=mls)                                             :: LowerCase_ssch
-INTEGER(I4B)                                                    :: lenparchar
-
-
-CALL stringlen(parchar,lenparchar)
-
-LowerCase = parchar
-call majuscules(LowerCase,lenparchar)
-
-REWIND nout
-
-iflaglogic = 0
-
-100 READ(nout,'(a)',END=300) zone
-id = 1
-iff = mls
-CALL sschaine(zone,id,iff,ssch,ids,ls)
-IF(ls /= 0) THEN
-  lzs=ls
-  CALL stringtype(ssch,lzs,res)
-END IF
-
-LowerCase_ssch = ssch
-call majuscules(LowerCase_ssch,lzs)
-IF (LowerCase_ssch == LowerCase) THEN
-!!IF (ssch == parchar .OR. ssch == LowerCase) THEN
-!        parfind(1:ls) = parchar(1:ls)
-  parfind = parchar
-  lchar = ls
-  GO TO 200
-ELSE
-  GO TO 100
-END IF
-300 RETURN
-
-200 id = ids + ls
-CALL sschaine(zone,id,iff,ssch,ids,ls)
-IF(ls /= 0) THEN
-  lzs=ls
-  CALL convan(ssch,lzs,res)
-  IF (res /= 'a') THEN
-    WRITE(*,*) ' Initial character string should be followed by a LOGICAL string'
-    READ(*,*)
-    STOP
-  END IF
-  IF (ssch == 'true'.OR.ssch == 'yes'.OR.ssch == 'on') THEN
-    parlogic = .true.
-  ELSE IF (ssch == 'false'.OR.ssch == 'no'.OR.ssch == 'off') THEN
-    parlogic = .false.
-  ELSE
-    WRITE(*,400) zone(1:lchar)
-    WRITE(*,*) ' Should be followed by a true or false or yes or no'
-    READ(*,*)
-    STOP
-  END IF
-  RETURN
-ELSE
-  parfind =  ' '
-END IF
-
-!  400 format(1x,'Parameter ',a<lchar>,' is a logical')
-400 FORMAT(1X,'Parameter ',a35,' is a logical')
-
-RETURN
+  CALL LegacyInputLowerCase(token)
+  SELECT CASE (TRIM(token))
+  CASE ('true','yes','on','.true.')
+    parlogic = .TRUE.
+  CASE ('false','no','off','.false.')
+    parlogic = .FALSE.
+  CASE DEFAULT
+    CALL LegacyScalarInputError(section,parchar,lineno,record, &
+      'Expected true/false, yes/no, on/off, or .true./.false.')
+  END SELECT
 END SUBROUTINE read_logical

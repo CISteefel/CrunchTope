@@ -44,88 +44,238 @@
 
 
 SUBROUTINE read_par(nout,lchar,parchar,parfind,realjunk,section)
-USE crunchtype
-USE CrunchFunctions
-USE params
-USE strings
-USE StringUtilities, ONLY: convan
+  USE crunchtype, ONLY: I4B,DP
+  USE params, ONLY: mls
+  USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
+  IMPLICIT NONE
 
-IMPLICIT NONE
+  INTEGER(I4B), INTENT(IN) :: nout
+  INTEGER(I4B), INTENT(OUT) :: lchar
+  CHARACTER(LEN=mls), INTENT(IN) :: parchar,section
+  CHARACTER(LEN=mls), INTENT(IN OUT) :: parfind
+  REAL(DP), INTENT(IN OUT) :: realjunk
 
-!  External variables and arrays
+  CHARACTER(LEN=mls) :: token,record
+  INTEGER(I4B) :: lineno
+  INTEGER :: ios
+  REAL(DP) :: parsed
 
-INTEGER(I4B), INTENT(IN)                                        :: nout
-INTEGER(I4B), INTENT(OUT)                                       :: lchar
+  ! nout is the block scratch unit produced by readblock/read_condition.
+  ! Only the current block is searched. Absent keywords retain realjunk.
+  CALL LegacyFindScalarInput(nout,parchar,section,parfind,lchar,token,lineno,record)
+  IF (lchar == 0) RETURN
 
-CHARACTER (LEN=mls), INTENT(IN)                                 :: section
-CHARACTER (LEN=mls), INTENT(IN)                                 :: parchar
-CHARACTER (LEN=mls), INTENT(IN OUT)                             :: parfind
-REAL(DP), INTENT(IN OUT)                                        :: realjunk
-
-!  Internal variables and arrays
-
-INTEGER(I4B)                                                    :: id
-INTEGER(I4B)                                                    :: iff
-INTEGER(I4B)                                                    :: ids
-INTEGER(I4B)                                                    :: ls
-INTEGER(I4B)                                                    :: lzs
-INTEGER(I4B)                                                    :: lensection
-INTEGER(I4B)                                                    :: lenparchar
-INTEGER(I4B)                                                    :: nlen1
-
-CHARACTER (LEN=mls)                                             :: LowerCase
-CHARACTER (LEN=mls)                                             :: LowerCase_ssch
-
-
-REWIND nout
-
-CALL stringlen(section,lensection)
-CALL stringlen(parchar,lenparchar)
-
-LowerCase = parchar
-call majuscules(LowerCase,lenparchar)
-
-100 READ(nout,'(a)',END=300) zone
-id = 1
-iff = mls
-CALL sschaine(zone,id,iff,ssch,ids,ls)
-IF(ls /= 0) THEN
-  lzs=ls
-  CALL convan(ssch,lzs,res)
-END IF
-
-LowerCase_ssch = ssch
-call majuscules(LowerCase_ssch,lzs)
-IF (LowerCase_ssch == LowerCase) THEN
-!!IF (ssch == parchar .OR. ssch == LowerCase) THEN
-  parfind = parchar
-  lchar = ls
-  GO TO 200
-ELSE
-  GO TO 100
-END IF
-300 RETURN
-
-200 id = ids + ls
-CALL sschaine(zone,id,iff,ssch,ids,ls)
-IF(ls /= 0) THEN
-  lzs=ls
-  CALL convan(ssch,lzs,res)
-  IF (res /= 'n') THEN
-    WRITE(*,*)
-    WRITE(*,*) ' Parameter should be followed by a numeric value'
-    WRITE(*,*) '   In section: ',section(1:lensection)
-    WRITE(*,*) '   Following parameter: ',parchar(1:lenparchar)
-    WRITE(*,*) ' ABORTING RUN'
-    WRITE(*,*)
-    READ(*,*)
-    STOP
+  ! Validate the entire token before a list-directed internal read. This
+  ! excludes null values, repetition counts, slashes, NaN/Inf and suffixes.
+  IF (.NOT. ValidRealLiteral(token)) THEN
+    CALL LegacyScalarInputError(section,parchar,lineno,record,'Expected one finite numeric value')
   END IF
-  realjunk = DNUM(ssch)
-  RETURN
-ELSE
-  realjunk = 0.00
-END IF
 
-RETURN
+  READ(token,*,IOSTAT=ios) parsed
+  IF (ios /= 0) THEN
+    CALL LegacyScalarInputError(section,parchar,lineno,record,'Numeric conversion failed or value outside range')
+  END IF
+  IF (.NOT. IEEE_IS_FINITE(parsed)) THEN
+    CALL LegacyScalarInputError(section,parchar,lineno,record,'Numeric value is not finite')
+  END IF
+
+  ! Do not silently turn an unrepresentably small nonzero input into zero.
+  IF (parsed == 0.0_DP) THEN
+    IF (NonzeroMantissa(token)) THEN
+      CALL LegacyScalarInputError(section,parchar,lineno,record,'Nonzero numeric value underflowed to zero')
+    END IF
+  END IF
+  realjunk = parsed
+
+CONTAINS
+
+  PURE LOGICAL FUNCTION ValidRealLiteral(s) RESULT(valid)
+    CHARACTER(LEN=*), INTENT(IN) :: s
+    INTEGER :: i,n,ndigits
+    n = LEN_TRIM(s)
+    i = 1
+    valid = .FALSE.
+    IF (n == 0) RETURN
+    IF (INDEX('+-',s(i:i)) > 0) i = i+1
+
+    ndigits = 0
+    DO WHILE (i <= n)
+      IF (INDEX('0123456789',s(i:i)) == 0) EXIT
+      ndigits = ndigits+1
+      i = i+1
+    END DO
+    IF (i <= n) THEN
+      IF (s(i:i) == '.') THEN
+        i = i+1
+        DO WHILE (i <= n)
+          IF (INDEX('0123456789',s(i:i)) == 0) EXIT
+          ndigits = ndigits+1
+          i = i+1
+        END DO
+      END IF
+    END IF
+    IF (ndigits == 0) RETURN
+
+    IF (i <= n) THEN
+      IF (INDEX('eEdD',s(i:i)) == 0) RETURN
+      i = i+1
+      IF (i <= n) THEN
+        IF (INDEX('+-',s(i:i)) > 0) i = i+1
+      END IF
+      ndigits = 0
+      DO WHILE (i <= n)
+        IF (INDEX('0123456789',s(i:i)) == 0) EXIT
+        ndigits = ndigits+1
+        i = i+1
+      END DO
+      IF (ndigits == 0) RETURN
+    END IF
+    valid = (i == n+1)
+  END FUNCTION ValidRealLiteral
+
+  PURE LOGICAL FUNCTION NonzeroMantissa(s) RESULT(nonzero)
+    CHARACTER(LEN=*), INTENT(IN) :: s
+    INTEGER :: i
+    nonzero = .FALSE.
+    DO i = 1,LEN_TRIM(s)
+      IF (INDEX('eEdD',s(i:i)) > 0) RETURN
+      IF (INDEX('123456789',s(i:i)) > 0) THEN
+        nonzero = .TRUE.
+        RETURN
+      END IF
+    END DO
+  END FUNCTION NonzeroMantissa
+
 END SUBROUTINE read_par
+
+
+! Shared external procedure for read_par and read_logical. Both files are
+! already in the legacy build, so no new object or module is required.
+SUBROUTINE LegacyFindScalarInput(nout,parchar,section,parfind,lchar,token,lineno,record)
+  USE crunchtype, ONLY: I4B
+  USE params, ONLY: mls
+  USE, INTRINSIC :: ISO_FORTRAN_ENV, ONLY: IOSTAT_END
+  IMPLICIT NONE
+
+  INTEGER(I4B), INTENT(IN) :: nout
+  INTEGER(I4B), INTENT(OUT) :: lchar,lineno
+  CHARACTER(LEN=mls), INTENT(IN) :: parchar,section
+  CHARACTER(LEN=mls), INTENT(OUT) :: parfind,token,record
+  CHARACTER(LEN=mls) :: line,key,wanted,cleaned,value
+  CHARACTER(LEN=*), PARAMETER :: ws = ' '//ACHAR(9)//ACHAR(13)
+  INTEGER :: ios,p,n,start,comment,iline,i
+
+  parfind = ' '
+  lchar = 0
+  lineno = 0
+  token = ' '
+  record = ' '
+  wanted = parchar
+  CALL LegacyInputLowerCase(wanted)
+  iline = 0
+
+  REWIND(nout,IOSTAT=ios)
+  IF (ios /= 0) CALL LegacyScalarInputError(section,parchar,0_I4B,' ','Cannot rewind input block')
+
+  DO
+    line = ' '
+    READ(nout,'(a)',IOSTAT=ios) line
+    IF (ios == IOSTAT_END) EXIT
+    IF (ios /= 0) CALL LegacyScalarInputError(section,parchar,INT(iline+1,I4B),line,'Cannot read input block')
+    iline = iline+1
+
+    cleaned = line
+    comment = SCAN(cleaned,'!#')
+    IF (comment /= 0) cleaned(comment:) = ' '
+    n = LEN_TRIM(cleaned)
+    p = 1
+    CALL SkipSpace()
+    IF (p > n) CYCLE
+
+    start = p
+    DO WHILE (p <= n)
+      IF (INDEX(ws//'=:',cleaned(p:p)) > 0) EXIT
+      p = p+1
+    END DO
+    IF (p == start) CYCLE
+    key = cleaned(start:p-1)
+    CALL LegacyInputLowerCase(key)
+    IF (key /= wanted) CYCLE
+
+    IF (lineno /= 0) THEN
+      CALL LegacyScalarInputError(section,parchar,INT(iline,I4B),line,'Duplicate keyword in input block')
+    END IF
+    CALL SkipSpace()
+    ! Support the conventional whitespace syntax and one optional = or :.
+    IF (p <= n) THEN
+      IF (INDEX('=:',cleaned(p:p)) > 0) p = p+1
+    END IF
+    CALL SkipSpace()
+    IF (p > n) CALL LegacyScalarInputError(section,parchar,INT(iline,I4B),line,'Missing value')
+
+    start = p
+    DO WHILE (p <= n)
+      IF (INDEX(ws,cleaned(p:p)) > 0) EXIT
+      p = p+1
+    END DO
+    value = cleaned(start:p-1)
+    CALL SkipSpace()
+    IF (p <= n) THEN
+      CALL LegacyScalarInputError(section,parchar,INT(iline,I4B),line,'Expected one scalar value before comment')
+    END IF
+
+    token = value
+    record = line
+    lineno = INT(iline,I4B)
+    lchar = INT(LEN_TRIM(parchar),I4B)
+    parfind = parchar
+    ! Scan the rest of this block for duplicate keys, but leave the unit
+    ! positioned after the matching line on success, like the old reader.
+  END DO
+
+  IF (lineno /= 0) THEN
+    REWIND(nout,IOSTAT=ios)
+    IF (ios /= 0) CALL LegacyScalarInputError(section,parchar,lineno,record,'Cannot restore input position')
+    DO i = 1,lineno
+      READ(nout,'(a)',IOSTAT=ios) line
+      IF (ios /= 0) CALL LegacyScalarInputError(section,parchar,lineno,record,'Cannot restore input position')
+    END DO
+  END IF
+
+CONTAINS
+
+  SUBROUTINE SkipSpace()
+    DO WHILE (p <= n)
+      IF (INDEX(ws,cleaned(p:p)) == 0) EXIT
+      p = p+1
+    END DO
+  END SUBROUTINE SkipSpace
+
+END SUBROUTINE LegacyFindScalarInput
+
+
+PURE SUBROUTINE LegacyInputLowerCase(s)
+  IMPLICIT NONE
+  CHARACTER(LEN=*), INTENT(IN OUT) :: s
+  INTEGER :: i,k
+  DO i = 1,LEN_TRIM(s)
+    k = IACHAR(s(i:i))
+    IF (k >= IACHAR('A') .AND. k <= IACHAR('Z')) s(i:i) = ACHAR(k+32)
+  END DO
+END SUBROUTINE LegacyInputLowerCase
+
+
+SUBROUTINE LegacyScalarInputError(section,key,lineno,record,message)
+  USE crunchtype, ONLY: I4B
+  USE, INTRINSIC :: ISO_FORTRAN_ENV, ONLY: ERROR_UNIT
+  IMPLICIT NONE
+  CHARACTER(LEN=*), INTENT(IN) :: section,key,record,message
+  INTEGER(I4B), INTENT(IN) :: lineno
+
+  WRITE(ERROR_UNIT,'(A)') 'CrunchTope input error: '//TRIM(message)
+  WRITE(ERROR_UNIT,'(A)') '  Block: '//TRIM(section)
+  WRITE(ERROR_UNIT,'(A)') '  Keyword: '//TRIM(key)
+  IF (lineno > 0) WRITE(ERROR_UNIT,'(A,I0)') '  Record within block: ',lineno
+  WRITE(ERROR_UNIT,'(A)') '  Input: '//TRIM(record)
+  ERROR STOP 1
+END SUBROUTINE LegacyScalarInputError
