@@ -401,13 +401,17 @@ DO k = 1,nkin
     checkSaturation = .FALSE.
     UseDissolutionOnly = .FALSE.
 
-    IF (ContactPressureLogical) THEN
+      IF (ContactPressureLogical) THEN
   !!!                                 MPa  *  MPa->Pa  * Vm (m^3/mol) /    (RT)
   !!!   LoadingPressureEffect = EXP( -200.0 * 1000000.0 * 0.00010645   / (8.314*Tk) )
   !!!               MPa * MPa -> Pa
-      StressPrint = 0.0 * 1000000
+  !!!    LoadingPressureEffect = EXP( -stress(jx,jy,jz) * 1000000.0 * 0.00010645   / (8.314*Tk) )
+  !!!               MPa * MPa -> Pa
+      StressPrint = stress(jx,jy,1)
+      StressPrint = 0.d0
       LoadingPressureEffect = DEXP( -StressPrint * volmol(k) / (8.314D0*Tk) )
-      LogLoadingP = LOG(LoadingPressureEffect)
+      !!! LogLoadingP = LOG(LoadingPressureEffect)
+      LogLoadingP = 0.d0
       !!!write(*,*) k, LogLoadingP
       !!!write(*,*)
       !!!read(*,*)
@@ -586,6 +590,7 @@ DO k = 1,nkin
           !!!write(*,*) k, CheckSilog, LogLoadingP
           !!!write(*,*)
           !!!read(*,*)
+
           silog(np,k) = CheckSilog + LogLoadingP/clg
 
           silogGlobal(np,k,jx,jy,jz) = silog(np,k)

@@ -1412,7 +1412,7 @@ DO  ktrial = 1,ntrial
     END DO
     sion_tmp = 0.50D0*sum
     
-    gammawatertmp = gamtmp(ikh2o)
+    gammawatertmp = EXP(gamtmp(ikh2o))
     
     WRITE(iunit2,555) tempc
     WRITE(iunit2,564) PressureCond(nco)
@@ -1825,10 +1825,15 @@ DO  ktrial = 1,ntrial
     DO ik = 1,ncomp+nspec
       spbase(ik) = DLOG10(sptmp10(ik))
 
-      actprint = (sptmp(ik)+gamtmp(ik))/clg
+      IF (ik == ikh2o) THEN
+        actprint = gamtmp(ik)/clg
+      ELSE
+        actprint = (sptmp(ik)+gamtmp(ik))/clg
+      END IF
 
-      actprint10 = 10**(actprint)
-      actcoeffprint = DEXP(gamtmp(ik))
+      actprint10 = EXP(actprint*clg)
+      actcoeffprint = EXP(gamtmp(ik))
+
       WRITE(iunit2,202) ulab(ik),spbase(ik),actprint,sptmp10(ik),actprint10,actcoeffprint,namtemp
     END DO  
 

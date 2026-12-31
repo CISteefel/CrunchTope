@@ -1,10 +1,10 @@
 ALL: CrunchMain
 
+.NOTPARALLEL:
+
 FC = gfortran
 
 FFLAGS = -O3 -march=native -ffree-line-length-none -finit-local-zero -w
-
-AssembleGlobal.o: private override FFLAGS += -fopt-info-vec-all=AssembleGlobal.gnu.vec
 
 SOURCEF = \
           crunchtype.F90\

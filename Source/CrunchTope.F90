@@ -609,7 +609,7 @@ str_sec = 0
 str_millisec = 0
 
 
-IF (MeterScaleFracture_Veins) THEN
+IF (MeterScaleFracture_Veins .OR. nmmLogical) THEN
   
   IF (ALLOCATED(GasFlux_FaceWest)) THEN
     DEALLOCATE(GasFlux_FaceWest)
@@ -2195,7 +2195,7 @@ END DO
         icvg = 1
         iterat = 0 ! number of Newton iterations
 
-        newtonloop:  DO WHILE (icvg == 1 .AND. iterat <= 8)
+        newtonloop:  DO WHILE (icvg == 1 .AND. iterat <= 15)
           NE = NE + 1
           iterat = iterat + 1
           
@@ -3257,12 +3257,12 @@ END IF
         
         WRITE(*,*) 'Time step # ',nn
 
-        IF (MeterScaleFracture_Veins) THEN
+        IF (MeterScaleFracture_Veins .OR. nmmLogical) THEN
 
-!!!          GasFlux_FaceWest = 0.0
-!!!          GasFlux_FaceEast = 0.0
-!!!          GasFlux_FaceSouth = 0.0
-!!!          GasFlux_FaceNorth = 0.0
+          GasFlux_FaceWest = 0.0
+          GasFlux_FaceEast = 0.0
+          GasFlux_FaceSouth = 0.0
+          GasFlux_FaceNorth = 0.0
 
           jz = 1
           jx = 1
@@ -3303,12 +3303,13 @@ END IF
           write(204,2255) time, GasFlux_FaceSouth(1)
           write(205,2255) time, GasFlux_FaceNorth(1)
           
- !!!         AqueousFlux_FaceWest = 0.0
- !!!         AqueousFlux_FaceEast = 0.0
- !!!         AqueousFlux_FaceSouth = 0.0
- !!!         AqueousFlux_FaceNorth = 0.0
+         AqueousFlux_FaceWest = 0.0
+         AqueousFlux_FaceEast = 0.0
+         AqueousFlux_FaceSouth = 0.0
+         AqueousFlux_FaceNorth = 0.0
+
       
-          kk = 6    !!! H2(aq)
+          kk = 23   !!! H2(aq)
       
           jz = 1
           jx = 1

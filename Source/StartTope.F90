@@ -4632,12 +4632,14 @@ END IF
     
   END IF
   
-  IF (ContactPressureLogical .and. SerpentineFracture) THEN
-    
-     write(*,*) ' This was supposed to be Utah Forge'
-     read(*,*)
-     stop
-     
+  IF (ContactPressureLogical .and. nmmlogical) THEN
+
+    IF (ALLOCATED(stress)) THEN
+      DEALLOCATE(stress)
+    END IF
+    ALLOCATE(stress(nx,ny,nz))
+    stress = 0.00
+
   END IF
 
   IF (ReadInitialConditions .and. InitialConditionsFile /= ' ') THEN
@@ -4682,16 +4684,16 @@ END IF
       DO jy = 1,ny
         DO jx= 1,nx
           
-          nhet = nhet + 1  
+          nhet = nhet + 1
           READ(52,*,END=1020) xdum,ydum,zdum,work3(jx,jy,jz),xdum,xdum,xdum,xdum,xdum,sig1,sig3
 !!!                           x      y   bn         mt        sx   sy   txy  dx   dy  sig1 sig3    sigmean
           read(52,*) xdum
           SigMean = (Sig1 + Sig3)/2.00
           IF (DABS(SigMean) > 350.0*1000000.d0) THEN
-            SigMean = SIGN(350.0*1000000.d0,SigMean)
+            SigMean = SIGN(350.0*1000000.d0,dabs(SigMean))
           END IF
-          stress(jx,jy,jz) = SigMean
-          
+          stress(jx,jy,jz) = dabs(SigMean)
+
           if (work3(jx,jy,jz) == 0.0) THEN
             jinit(jx,jy,jz) = 1
           else if (work3(jx,jy,jz) == 1.0) then
